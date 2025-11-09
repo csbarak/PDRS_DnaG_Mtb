@@ -1,0 +1,75 @@
+# General settings
+data_path: "data/primase_Yp_700_OnT7_train_data.csv"
+val_data_path: "data/primase_Yp_700_OnT7_val_data.csv"
+results_path: "results"
+model_path: "models"
+target_column: "F488 Median (Median)"
+sequence_column: "Sequence"
+binding_threshold: 0.3
+test_size: 0.2
+random_state: 42
+verbose: True
+testing: False
+testing_data_path: "data/update_oligo_filtered.csv"
+
+# Feature engineering settings
+feature_engineering:
+  include_one_hot: True
+  include_motifs: True
+  include_positions: True
+  include_ratios: True
+  k_range: [1, 5]
+
+# Feature selection settings
+feature_selection:
+  collinear_threshold: 0.9
+  variance_threshold: 1.0
+  correlation_threshold: 0.1
+  top_n_features: 15
+  use_advanced_selection: True
+  selection_method: "combined"  # Options: "combined", "fast", "mutual_info"
+  n_features_to_select: "auto"  # Can be a number or "auto" to select automatically based on quality
+
+# Model type settings
+model_type: "auto"  # Options: "auto", "regression", "classification"
+# When "auto" is selected, the system will automatically determine:
+# - regression if target_column is "score"
+# - classification if target_column is "binding" or when data is binary (0/1)
+
+# XGBoost model settings
+model:
+  # Common settings
+  common:
+    subsample: 0.8
+    colsample_bytree: 0.8
+    random_state: 42
+  
+  # Regression settings
+  regression:
+    objective: "reg:squarederror"
+    eval_metric: "rmse"
+    n_estimators: 100
+    learning_rate: 0.1
+    max_depth: 5
+  
+  # Classification settings
+  classification:
+    objective: "binary:logistic"
+    eval_metric: "auc"
+    n_estimators: 100
+    learning_rate: 0.1
+    max_depth: 4
+    scale_pos_weight: 1
+
+# Visualization settings
+visualization:
+  figsize: [10, 6]
+  style: "whitegrid"
+  palette: "viridis"
+
+# Swap analysis settings
+swap_analysis:
+  n_samples: 10  # Number of sequences to analyze
+  nucleotides: ["A", "T", "G", "C"]  # Nucleotides to swap with
+  save_plots: True
+  plot_format: "png"
