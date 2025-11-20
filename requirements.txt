@@ -1,3 +1,4 @@
 pymongo
 ipython
 tqdm
+python-dotenv[cli]
