@@ -1,9 +1,9 @@
 # General settings
-data_path: "data/primase_Yp_700_OnT7_train_data.csv"
-val_data_path: "data/primase_Yp_700_OnT7_val_data.csv"
+data_path: "data/primase_Yp_700_train_data.csv"
+val_data_path: "data/primase_Yp_700_val_data.csv"
 results_path: "results"
 model_path: "models"
-target_column: "F488 Median (Median)"
+target_column: "score"
 sequence_column: "Sequence"
 binding_threshold: 0.3
 test_size: 0.2
@@ -11,6 +11,12 @@ random_state: 42
 verbose: True
 testing: False
 testing_data_path: "data/update_oligo_filtered.csv"
+
+# EDA settings
+eda:
+  mid_kmer_size: 3  # Size of k-mers to analyze in middle of sequence
+  top_n_kmers: 20  # Number of top k-mers to report
+  add_mid_kmer_features: False  # Whether to add k-mer features to data
 
 # Feature engineering settings
 feature_engineering:
@@ -73,3 +79,10 @@ swap_analysis:
   nucleotides: ["A", "T", "G", "C"]  # Nucleotides to swap with
   save_plots: True
   plot_format: "png"
+
+# Statistical tests settings
+statistical_tests:
+  top_n_motifs: 10  # Number of top motifs to test from EDA results
+  motif_sort_by: "mean"  # Sort motifs by: "mean", "count", or "std"
+  alpha: 0.05  # Significance level for statistical tests
+  effect_size_threshold: 0.2  # Minimum Cliff's delta for meaningful effect

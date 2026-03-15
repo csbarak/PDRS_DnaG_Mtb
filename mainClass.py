@@ -6,8 +6,16 @@ from src.core.TestingClass import DNASequenceTester
 
 def main():
     parser = argparse.ArgumentParser(description="DNA Sequence Analysis Manager")
-    parser.add_argument("--flow", choices=["eda", "baseline", "features", "extract", "analyze", "compare", "select", "train", "swaps", "test", "all"], 
-                      default="eda", help="Flow to run")
+    parser.add_argument("--flow", 
+                      nargs='+',  
+                      choices=["eda", "stats", "pca_clustering", "model_analysis", "baseline",
+                               "baseline_comp", "baseline_comp_withCV", "enhanced_best", "bio_eda",
+                               "quality_features_training","top_k_important_features_training",
+                               "assign_val_clusters", "cluster_training",
+                               "features", "extract", "analyze", "compare", "select", "train", 
+                               "swaps", "test",'k-mer_window', "residuals", "generate_seq", "all"], 
+                      default= ["eda"],  
+                      help="Flow(s) to run (can specify multiple)")
     parser.add_argument("--config", default="config/DNASequenceAnalysisConfiguration.yaml", help="Path to config file")
     parser.add_argument("--data", help="Path to data file (overrides config)")
     parser.add_argument("--val", help="Path to validation data file (overrides config)")
@@ -94,60 +102,108 @@ def main():
         print(f"ERROR: Data loading failed: {e}")
         return
     
-    # Run flows based on argument
-    print(f"DEBUG: Running flow: {args.flow}")
-    try:
-        if args.flow == "eda":
-            result = manager.run_eda_flow()
-        elif args.flow == "baseline":
-            result = manager.run_baseline_flow()
-        elif args.flow == "extract":
-            result = manager.run_feature_extraction_flow()
-        elif args.flow == "analyze":
-            result = manager.run_analyze_features_flow()
-        elif args.flow == "select":
-            result = manager.run_feature_selection_flow()
-        elif args.flow == "compare":
-            result = manager.run_comparative_model_evaluation()
-        elif args.flow == "train":
-            result = manager.run_train_test_flow()
-        elif args.flow == "swaps":
-            result = manager.run_nucleotide_swap_analysis_flow()
-        elif args.flow == "test":
-            # Multi-model testing: load all available models and predict with each
-            tester = DNASequenceTester(config_path=config_path)
-            # Initialize all models (full/reduced/selected); fallback to single best if multi-model fails
-            if tester.initialize_all_models():
-                if hasattr(manager, 'config') and 'testing_data_path' in manager.config:
-                    test_path = manager.config["testing_data_path"]
-                    print(f"DEBUG: Multi-model testing on file: {test_path}")
-                    if not os.path.exists(test_path):
-                        print(f"ERROR: Testing data file not found at {test_path}")
-                        return
-                    result = tester.test_from_file_multi(test_path)
-                else:
-                    print("ERROR: testing_data_path missing in config for multi-model test")
-                    return
-            else:
-                print("WARNING: Multi-model initialization failed; falling back to single best model")
-                if tester.initialize_for_testing():
-                    if hasattr(manager, 'config') and 'testing_data_path' in manager.config:
-                        result = tester.test_from_file(manager.config["testing_data_path"])
-                    else:
-                        print("ERROR: testing_data_path missing in config")
-                        return
-                else:
-                    print("ERROR: Failed to initialize any tester mode")
-                    return
-        elif args.flow == "all":
-            print("DEBUG: Running all flows in sequence")
-            result = manager.run_all_flows()
+    # Normalize flows to list
+    flows_to_run = args.flow if isinstance(args.flow, list) else [args.flow]
+    
+    print(f"\n{'='*80}")
+    print(f"DEBUG: Will run {len(flows_to_run)} flow(s): {', '.join(flows_to_run)}")
+    print(f"{'='*80}\n")
+    
+    # Run flows in sequence
+    for idx, flow in enumerate(flows_to_run, 1):
+        print(f"\n{'='*80}")
+        print(f">>> Running flow {idx}/{len(flows_to_run)}: {flow}")
+        print(f"{'='*80}\n")
         
-        print(f"SUCCESS: Flow {args.flow} completed successfully")
-    except Exception as e:
-        import traceback
-        print(f"ERROR: Flow {args.flow} failed: {e}")
-        print(f"TRACEBACK: {traceback.format_exc()}")
+        try:
+            if flow == "eda":
+                result = manager.run_eda_flow()
+            elif flow == "stats":
+                result = manager.run_statistical_tests_flow()
+            elif flow == "pca_clustering":
+                result = manager.run_pca_clustering_analysis()
+            elif flow == "model_analysis":
+                result = manager.run_model_deep_analysis(model_type='enhanced')
+            elif flow == "baseline":
+                result = manager.run_baseline_flow()
+            elif flow == "baseline_comp":
+                result = manager.run_baseline_comparison_flow()
+            elif flow == "baseline_comp_withCV":
+                result = manager.run_baseline_comparison_with_cv()
+            elif flow == "enhanced_best":
+                result = manager.run_enhanced_features_on_best_model()
+            elif flow == "bio_eda":
+                result = manager.run_biological_eda_analysis()
+            elif flow == "quality_features_training":
+                result = manager.run_quality_filtered_model()
+            elif flow == "top_k_important_features_training":
+                result = manager.run_top_k_important_features_model()
+            elif flow == "assign_val_clusters":
+                result = manager.assign_validation_to_clusters()
+            elif flow == "cluster_training":
+                result = manager.run_cluster_aware_training(use_enhanced_model=True, temperature=1.0)
+            elif flow == 'k-mer_window':
+                results = manager.analyze_sliding_window_kmers(
+                    k_values=[2, 3, 4],
+                    verbose=True
+                )
+
+                # Access best window
+                best_window = results['best_window']
+                print(f"Recognition site: {best_window['best_kmer']} at positions {best_window['start_position']}-{best_window['end_position']}")
+            elif flow == "residuals":
+                # Step 1: Run residual analysis
+                residual_results = manager.analyze_center_effect_via_residuals(
+                    use_validation=True, 
+                    verbose=True
+                )
+
+                # Step 2: Run rescue mutagenesis validation
+                rescue_results = manager.validate_centers_by_rescue_mutagenesis(
+                    residual_results=residual_results,
+                    model=None,  # Will train a simple model
+                    top_n_high=5,
+                    top_n_low=5,
+                    verbose=True
+                )
+
+            # elif flow == "generate_seq":
+            #     all_candidates = manager.generate_top_binding_candidates(
+            #         n_candidates=10,
+            #         use_cluster_aware=True,
+            #         verbose=True
+            #     )
+
+            #     # sequences_to_validation = manager.select_best_centers_for_validation(
+            #     #     all_candidates,
+            #     #     top_n=5,
+            #     #     min_samples=10,
+            #     #     w_mean=0.60,        
+            #     #     w_consistency=0.25, 
+            #     #     w_sample_size=0.15,
+            #     #     bonus_for_large_n=True,
+            #     #     large_n_threshold=30,
+            #     #     verbose= True
+            #     # )
+
+            elif flow == "all":
+                print("DEBUG: Running all flows in sequence")
+                result = manager.run_all_flows()
+            else:
+                print(f"WARNING: Unknown flow '{flow}', skipping...")
+                continue
+            
+            print(f"\n✅ SUCCESS: Flow '{flow}' completed successfully ({idx}/{len(flows_to_run)})")
+            
+        except Exception as e:
+            import traceback
+            print(f"\n❌ ERROR: Flow '{flow}' failed: {e}")
+            print(f"TRACEBACK: {traceback.format_exc()}")
+            print(f"\nContinuing with remaining flows...")
+    
+    print(f"\n{'='*80}")
+    print(f"🎉 ALL FLOWS COMPLETED: {len(flows_to_run)} flow(s) processed")
+    print(f"{'='*80}")
     
 if __name__ == "__main__":
     main()

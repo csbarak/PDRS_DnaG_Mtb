@@ -226,7 +226,7 @@ class ModelEvaluator:
         else:
             return self.evaluate_regression_model(model, X_val, y_val, model_name)
     
-    def evaluate_regression_model(self, model, X_val, y_val, model_name="Regression Model"):
+    def evaluate_regression_model(self, model, X_val, y_val, model_name="Regression Model", save_dir=None):
         """
         Evaluate regression model performance
         
@@ -240,12 +240,16 @@ class ModelEvaluator:
             Validation target values
         model_name : str, optional
             Name of the model for display
+        save_dir : str, optional
+            Directory to save evaluation results. If None, results are not saved.
             
         Returns:
         --------
         dict
             Dictionary containing evaluation metrics
         """
+        import os
+        
         # Make predictions
         y_pred = model.predict(X_val)
         
@@ -260,6 +264,42 @@ class ModelEvaluator:
         print(f"MAE: {mae:.4f}")
         print(f"R²: {r2:.4f}")
         
+        # Create metrics dictionary
+        metrics = {
+            'rmse': rmse,
+            'mae': mae,
+            'r2': r2,
+            'predictions': y_pred
+        }
+        
+        # Save results if directory is provided
+        if save_dir is not None:
+            os.makedirs(save_dir, exist_ok=True)
+            
+            # Sanitize model name for filename
+            safe_model_name = model_name.replace(' ', '_').replace('/', '_')
+            
+            # Save metrics to CSV
+            metrics_df = pd.DataFrame([{
+                'model': model_name,
+                'rmse': rmse,
+                'mae': mae,
+                'r2': r2
+            }])
+            metrics_path = os.path.join(save_dir, f"{safe_model_name}_metrics.csv")
+            metrics_df.to_csv(metrics_path, index=False)
+            print(f"  → Metrics saved to: {metrics_path}")
+            
+            # Save predictions to CSV
+            predictions_df = pd.DataFrame({
+                'y_true': y_val,
+                'y_pred': y_pred,
+                'residual': y_val - y_pred
+            })
+            predictions_path = os.path.join(save_dir, f"{safe_model_name}_predictions.csv")
+            predictions_df.to_csv(predictions_path, index=False)
+            print(f"  → Predictions saved to: {predictions_path}")
+        
         # Plot predictions vs actual
         plt.figure(figsize=(10, 6))
         plt.scatter(y_val, y_pred, alpha=0.5)
@@ -267,15 +307,25 @@ class ModelEvaluator:
         plt.xlabel('Actual')
         plt.ylabel('Predicted')
         plt.title(f'{model_name}: Predicted vs Actual')
+        
+        # Add metrics text box
+        textstr = f'RMSE: {rmse:.4f}\nMAE: {mae:.4f}\nR²: {r2:.4f}'
+        props = dict(boxstyle='round', facecolor='wheat', alpha=0.5)
+        plt.gca().text(0.05, 0.95, textstr, transform=plt.gca().transAxes, fontsize=10,
+                      verticalalignment='top', bbox=props)
+        
         plt.tight_layout()
         
-        # Return metrics
-        return {
-            'rmse': rmse,
-            'mae': mae,
-            'r2': r2,
-            'predictions': y_pred
-        }
+        # Save plot if directory is provided
+        if save_dir is not None:
+            plot_path = os.path.join(save_dir, f"{safe_model_name}_predictions_plot.png")
+            plt.savefig(plot_path, dpi=300, bbox_inches='tight')
+            print(f"  → Plot saved to: {plot_path}")
+            plt.close()
+        else:
+            plt.show()
+        
+        return metrics
     
     def evaluate_classification_model(self, model, X_val, y_val, model_name="Classification Model"):
         """

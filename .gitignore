@@ -229,3 +229,21 @@ __marimo__/
 data/
 data-pipelines/datasets/
 playgrounds/
+
+# Project-specific outputs (not code)
+models/
+results/
+validation_results/
+_primase_summary_output/
+aligned_outputs/
+cluster_analysis/
+notebook/
+docs/
+desktop.ini
+
+# Generated result files in root
+*.png
+*.csv
+*.txt
+!requirements.txt
+*.zip
