@@ -1,15 +1,18 @@
+import os
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import xgboost as xgb
+import shap
 from sklearn.metrics import (
     mean_squared_error, mean_absolute_percentage_error,
     r2_score, mean_absolute_error, accuracy_score,
+    precision_score, recall_score, f1_score, roc_auc_score,
     classification_report, confusion_matrix
 )
-from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
+from sklearn.inspection import permutation_importance
 
 class ModelEvaluator:
     """Class for evaluating model performance."""
@@ -248,8 +251,6 @@ class ModelEvaluator:
         dict
             Dictionary containing evaluation metrics
         """
-        import os
-        
         # Make predictions
         y_pred = model.predict(X_val)
         
@@ -403,8 +404,8 @@ class ModelEvaluator:
         if auc is not None:
             metrics['auc'] = auc
         
-        return 
-    
+        return metrics
+
         # Helper function to prepare data for XGBoost (removing non-numeric columns)
     def prepare_data_for_xgboost(self,X_train, X_val, y_train, y_val):
         # Keep only numeric columns
@@ -480,9 +481,6 @@ class ModelEvaluator:
                 # Already class predictions
                 y_pred_class = y_pred
             
-            # Import metrics as needed
-            from sklearn.metrics import accuracy_score, f1_score, roc_auc_score, confusion_matrix
-            
             # Calculate classification metrics
             accuracy = accuracy_score(y_true, y_pred_class)
             f1 = f1_score(y_true, y_pred_class, average='weighted')
@@ -500,5 +498,187 @@ class ModelEvaluator:
             except (ValueError, TypeError):
                 # If AUC can't be calculated, just skip it
                 pass
-                
+
             return metrics
+
+    def shap_analysis(self, model, X_val, feature_names=None, save_dir=None,
+                      max_display=20, plot_type="summary"):
+        """
+        Run SHAP analysis on a trained model to explain feature contributions.
+
+        Parameters
+        ----------
+        model : trained model (XGBoost, sklearn, etc.)
+        X_val : pd.DataFrame or np.ndarray
+            Validation features to explain.
+        feature_names : list, optional
+            Feature names (inferred from DataFrame columns if available).
+        save_dir : str, optional
+            Directory to save plots and SHAP values. If None, displays plots.
+        max_display : int
+            Number of top features to show in plots.
+        plot_type : str
+            "summary" for beeswarm, "bar" for bar chart, "both" for both.
+
+        Returns
+        -------
+        dict with keys: 'shap_values', 'expected_value', 'top_features'
+        """
+        print(f"\n{'='*60}")
+        print("SHAP FEATURE IMPORTANCE ANALYSIS")
+        print(f"{'='*60}")
+
+        if feature_names is None and hasattr(X_val, 'columns'):
+            feature_names = list(X_val.columns)
+
+        X_arr = np.array(X_val)
+
+        # Create SHAP explainer based on model type
+        if isinstance(model, (xgb.XGBRegressor, xgb.XGBClassifier, xgb.Booster)):
+            explainer = shap.TreeExplainer(model)
+        else:
+            explainer = shap.TreeExplainer(model)
+
+        shap_values = explainer.shap_values(X_arr)
+        expected_value = explainer.expected_value
+
+        print(f"  SHAP values computed for {X_arr.shape[0]} samples, {X_arr.shape[1]} features")
+
+        # Rank features by mean |SHAP value|
+        mean_abs_shap = np.abs(shap_values).mean(axis=0)
+        if feature_names is not None:
+            feature_importance = pd.DataFrame({
+                'feature': feature_names,
+                'mean_abs_shap': mean_abs_shap
+            }).sort_values('mean_abs_shap', ascending=False)
+        else:
+            feature_importance = pd.DataFrame({
+                'feature': [f'f_{i}' for i in range(len(mean_abs_shap))],
+                'mean_abs_shap': mean_abs_shap
+            }).sort_values('mean_abs_shap', ascending=False)
+
+        top_features = feature_importance.head(max_display)
+        print(f"\n  Top {max_display} features by mean |SHAP|:")
+        for i, row in top_features.iterrows():
+            print(f"    {row['feature']:30s}  {row['mean_abs_shap']:.6f}")
+
+        if save_dir:
+            os.makedirs(save_dir, exist_ok=True)
+
+        # Summary plot (beeswarm)
+        if plot_type in ("summary", "both"):
+            fig, ax = plt.subplots(figsize=(12, 8))
+            shap.summary_plot(shap_values, X_arr, feature_names=feature_names,
+                              max_display=max_display, show=False)
+            plt.title("SHAP Summary (Beeswarm)")
+            plt.tight_layout()
+            if save_dir:
+                path = os.path.join(save_dir, "shap_summary_beeswarm.png")
+                plt.savefig(path, dpi=150, bbox_inches='tight')
+                print(f"  Saved: {path}")
+                plt.close()
+            else:
+                plt.show()
+
+        # Bar plot
+        if plot_type in ("bar", "both"):
+            fig, ax = plt.subplots(figsize=(10, 8))
+            shap.summary_plot(shap_values, X_arr, feature_names=feature_names,
+                              max_display=max_display, plot_type="bar", show=False)
+            plt.title("SHAP Feature Importance (Bar)")
+            plt.tight_layout()
+            if save_dir:
+                path = os.path.join(save_dir, "shap_importance_bar.png")
+                plt.savefig(path, dpi=150, bbox_inches='tight')
+                print(f"  Saved: {path}")
+                plt.close()
+            else:
+                plt.show()
+
+        # Save SHAP values and feature importance to CSV
+        if save_dir:
+            feature_importance.to_csv(
+                os.path.join(save_dir, "shap_feature_importance.csv"),
+                index=False, float_format="%.6f"
+            )
+            print(f"  Saved: {os.path.join(save_dir, 'shap_feature_importance.csv')}")
+
+        return {
+            'shap_values': shap_values,
+            'expected_value': expected_value,
+            'top_features': feature_importance
+        }
+
+    def permutation_importance_analysis(self, model, X_val, y_val,
+                                         n_repeats=10, save_dir=None,
+                                         max_display=20, scoring='r2'):
+        """
+        Compute permutation importance — measures how much shuffling each
+        feature hurts model performance.
+
+        Parameters
+        ----------
+        model : trained model
+        X_val : pd.DataFrame or np.ndarray
+        y_val : array-like
+        n_repeats : int
+            Number of permutation rounds per feature.
+        save_dir : str, optional
+        max_display : int
+        scoring : str
+            Metric to use ('r2', 'neg_mean_squared_error', etc.)
+
+        Returns
+        -------
+        pd.DataFrame with columns: feature, importance_mean, importance_std
+        """
+        print(f"\n{'='*60}")
+        print("PERMUTATION FEATURE IMPORTANCE")
+        print(f"{'='*60}")
+
+        feature_names = list(X_val.columns) if hasattr(X_val, 'columns') else None
+
+        result = permutation_importance(
+            model, X_val, y_val,
+            n_repeats=n_repeats, scoring=scoring, random_state=42
+        )
+
+        if feature_names:
+            names = feature_names
+        else:
+            names = [f'f_{i}' for i in range(result.importances_mean.shape[0])]
+
+        importance_df = pd.DataFrame({
+            'feature': names,
+            'importance_mean': result.importances_mean,
+            'importance_std': result.importances_std
+        }).sort_values('importance_mean', ascending=False)
+
+        top = importance_df.head(max_display)
+        print(f"\n  Top {max_display} features (scoring={scoring}):")
+        for _, row in top.iterrows():
+            print(f"    {row['feature']:30s}  {row['importance_mean']:.6f} +/- {row['importance_std']:.6f}")
+
+        # Plot
+        fig, ax = plt.subplots(figsize=(10, 8))
+        top_plot = importance_df.head(max_display).iloc[::-1]
+        ax.barh(top_plot['feature'], top_plot['importance_mean'],
+                xerr=top_plot['importance_std'], color='#4C78A8', alpha=0.8)
+        ax.set_xlabel(f'Importance ({scoring})')
+        ax.set_title(f'Permutation Importance (top {max_display})')
+        plt.tight_layout()
+
+        if save_dir:
+            os.makedirs(save_dir, exist_ok=True)
+            path = os.path.join(save_dir, "permutation_importance.png")
+            plt.savefig(path, dpi=150, bbox_inches='tight')
+            print(f"  Saved: {path}")
+            plt.close()
+            importance_df.to_csv(
+                os.path.join(save_dir, "permutation_importance.csv"),
+                index=False, float_format="%.6f"
+            )
+        else:
+            plt.show()
+
+        return importance_df
