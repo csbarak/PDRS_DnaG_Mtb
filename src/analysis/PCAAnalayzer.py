@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.decomposition import PCA
+from sklearn.feature_selection import mutual_info_regression
 
 
 # ============================================================================
@@ -109,10 +110,11 @@ class PCAAnalyzer:
     and visualizes binding score patterns.
     """
     
-    def __init__(self, kmer_results, scores, n_components=None, variance_threshold=0.90):
+    def __init__(self, kmer_results, scores, n_components=None, variance_threshold=0.90,
+                 mi_top_n=None):
         """
         Initialize PCA analyzer.
-        
+
         Parameters:
         -----------
         kmer_results : dict
@@ -126,12 +128,18 @@ class PCAAnalyzer:
         variance_threshold : float
             Minimum cumulative variance to explain (default: 0.90 = 90%)
             Only used if n_components is None
+        mi_top_n : int or None
+            If set, keep only the top N k-mer features ranked by mutual information
+            with the binding scores BEFORE running PCA. This concentrates variance
+            into fewer components and dramatically reduces the components needed
+            for 90% explained variance. Recommended: 50-100.
         """
         self.kmer_results = kmer_results
         self.scores = np.array(scores)
         self.n_components = n_components  # Can be None for auto-detection
         self.variance_threshold = variance_threshold
-        
+        self.mi_top_n = mi_top_n
+
         self.X = None
         self.X_scaled = None
         self.X_pca = None
@@ -139,6 +147,7 @@ class PCAAnalyzer:
         self.scaler = None
         self.feature_names = None
         self.optimal_n_components = None  # Will be set after fitting
+        self.mi_scores = None  # Mutual information scores per feature
         
     def prepare_features(self, kmer_lengths=[2, 3, 4], 
                         use_filtered_only=True, verbose=True):
@@ -196,15 +205,36 @@ class PCAAnalyzer:
         
         if len(feature_dfs) == 0:
             raise ValueError("No k-mer features were selected!")
-        
+
         self.X = pd.concat(feature_dfs, axis=1)
+
+        # MI-based feature selection: keep only the most informative k-mers
+        if self.mi_top_n is not None and self.mi_top_n < self.X.shape[1]:
+            if verbose:
+                print(f"\n--- Mutual Information Feature Selection ---")
+                print(f"  Computing MI for {self.X.shape[1]} features...")
+
+            mi = mutual_info_regression(self.X.values, self.scores, random_state=42)
+            self.mi_scores = pd.Series(mi, index=self.X.columns).sort_values(ascending=False)
+
+            top_features = self.mi_scores.head(self.mi_top_n).index.tolist()
+            n_before = self.X.shape[1]
+            self.X = self.X[top_features]
+
+            if verbose:
+                print(f"  Kept top {self.mi_top_n} features by MI (from {n_before})")
+                print(f"  Top 10 MI scores:")
+                for kmer, score in self.mi_scores.head(10).items():
+                    print(f"    {kmer}: {score:.4f}")
+                print(f"  MI cutoff: {self.mi_scores.iloc[self.mi_top_n - 1]:.4f}")
+
         self.feature_names = self.X.columns.tolist()
-        
+
         if verbose:
             print(f"\n✓ Total feature matrix: {self.X.shape}")
             print(f"  Sequences: {self.X.shape[0]}")
             print(f"  Features (k-mer counts): {self.X.shape[1]}")
-        
+
         return self
     
     def normalize(self, verbose=True):
@@ -548,6 +578,9 @@ class PCAAnalyzer:
             print("✓ PCA VISUALIZATION COMPLETE")
             print("="*70)
             print(f"\n📊 Summary:")
+            if self.mi_top_n is not None:
+                print(f"  - MI pre-selection: top {self.mi_top_n} features")
+            print(f"  - Features used: {len(self.feature_names)}")
             print(f"  - Components used: {self.optimal_n_components}")
             print(f"  - Variance explained: {np.sum(self.pca.explained_variance_ratio_):.1%}")
             print("\n⚠️  Note: For clustering, use K-means on One-Hot Encoded sequences separately!")

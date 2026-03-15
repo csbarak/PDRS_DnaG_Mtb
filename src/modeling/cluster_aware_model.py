@@ -8,8 +8,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
-from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error, silhouette_score
-from sklearn.cluster import KMeans
+from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
 from sklearn.preprocessing import MinMaxScaler
 from scipy.spatial.distance import cdist
 import xgboost as xgb
@@ -113,18 +112,28 @@ def assign_sequences_to_clusters(sequences,
             if verbose:
                 print(f"  Applied Standard normalization")
         
+        elif encoding_method == 'MI_Filtered':
+            if scaler is None:
+                raise ValueError("Scaler required for MI_Filtered!")
+            X_counts_df = pd.concat(kmer_counts_list, axis=1)
+            mi_cols = scaler.feature_names_in_
+            X = scaler.transform(X_counts_df[mi_cols].values)
+
+            if verbose:
+                print(f"  Applied MI filtering ({len(mi_cols)} features) + MinMax normalization")
+
         elif encoding_method == 'Counts_PCA':
             if scaler is None or pca_model is None:
                 raise ValueError("Both scaler and PCA required for Counts_PCA!")
-            
+
             # First normalize
             X_norm = scaler.transform(X_counts)
             # Then PCA
             X = pca_model.transform(X_norm)
-            
+
             if verbose:
                 print(f"  Applied MinMax + PCA: {X.shape}")
-        
+
         else:
             raise ValueError(f"Unknown encoding method: {encoding_method}")
     
@@ -181,104 +190,6 @@ class ClusterAwareModel:
             }
         else:
             self.model_params = model_params
-
-    @staticmethod
-    def auto_select_k(X, k_range=(2, 12), save_dir=None, verbose=True):
-        """
-        Automatically select optimal number of clusters using silhouette score,
-        Calinski-Harabasz index, and Davies-Bouldin index.
-
-        Parameters
-        ----------
-        X : np.ndarray or pd.DataFrame
-            Feature matrix to cluster.
-        k_range : tuple
-            (min_k, max_k) range to search.
-        save_dir : str, optional
-            Directory to save the comparison plot.
-        verbose : bool
-
-        Returns
-        -------
-        dict with keys: 'best_k', 'scores', 'all_results'
-        """
-        from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score
-
-        X_arr = np.array(X)
-        k_values = list(range(k_range[0], k_range[1] + 1))
-        results = []
-
-        if verbose:
-            print(f"\n{'='*60}")
-            print(f"AUTO K SELECTION (k={k_range[0]}..{k_range[1]})")
-            print(f"{'='*60}")
-
-        for k in k_values:
-            km = KMeans(n_clusters=k, random_state=42, n_init=10)
-            labels = km.fit_predict(X_arr)
-            sil = silhouette_score(X_arr, labels)
-            ch = calinski_harabasz_score(X_arr, labels)
-            db = davies_bouldin_score(X_arr, labels)
-            inertia = km.inertia_
-            results.append({
-                'k': k, 'silhouette': sil,
-                'calinski_harabasz': ch, 'davies_bouldin': db,
-                'inertia': inertia
-            })
-            if verbose:
-                print(f"  k={k:2d}  silhouette={sil:.4f}  CH={ch:.1f}  DB={db:.4f}")
-
-        results_df = pd.DataFrame(results)
-        best_k = int(results_df.loc[results_df['silhouette'].idxmax(), 'k'])
-
-        if verbose:
-            print(f"\n  >>> Best k = {best_k} (highest silhouette = "
-                  f"{results_df['silhouette'].max():.4f})")
-
-        # Plot comparison
-        fig, axes = plt.subplots(1, 3, figsize=(15, 4))
-
-        axes[0].plot(results_df['k'], results_df['silhouette'], 'o-', color='#4C78A8')
-        axes[0].axvline(best_k, color='red', linestyle='--', alpha=0.7, label=f'best k={best_k}')
-        axes[0].set_xlabel('k')
-        axes[0].set_ylabel('Silhouette Score')
-        axes[0].set_title('Silhouette (higher = better)')
-        axes[0].legend()
-
-        axes[1].plot(results_df['k'], results_df['calinski_harabasz'], 'o-', color='#E45756')
-        axes[1].axvline(best_k, color='red', linestyle='--', alpha=0.7)
-        axes[1].set_xlabel('k')
-        axes[1].set_ylabel('Calinski-Harabasz')
-        axes[1].set_title('CH Index (higher = better)')
-
-        axes[2].plot(results_df['k'], results_df['davies_bouldin'], 'o-', color='#72B7B2')
-        axes[2].axvline(best_k, color='red', linestyle='--', alpha=0.7)
-        axes[2].set_xlabel('k')
-        axes[2].set_ylabel('Davies-Bouldin')
-        axes[2].set_title('DB Index (lower = better)')
-
-        fig.suptitle('Cluster Quality Metrics', fontsize=14)
-        plt.tight_layout()
-
-        if save_dir:
-            os.makedirs(save_dir, exist_ok=True)
-            path = os.path.join(save_dir, "auto_k_selection.png")
-            plt.savefig(path, dpi=150, bbox_inches='tight')
-            plt.close()
-            if verbose:
-                print(f"  Saved: {path}")
-            results_df.to_csv(
-                os.path.join(save_dir, "auto_k_selection.csv"),
-                index=False, float_format="%.6f"
-            )
-        else:
-            plt.show()
-
-        return {
-            'best_k': best_k,
-            'scores': results_df,
-            'all_results': results
-        }
 
     def fit(self, X_train, y_train, cluster_labels_train, 
             X_val=None, y_val=None, cluster_labels_val=None,

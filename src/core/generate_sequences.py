@@ -32,9 +32,10 @@ X_TRAIN_FILES = ["C:/Users/Gal/Desktop/Ben Gurion/Barak/Project/project to githu
 # ============================================================================
 USE_CLUSTER_MODEL = True  # ← Set to False to use regular model
 
-# Regular model paths
+# Regular model paths (switch to optuna-tuned model after running optuna_tuning flow)
 MODEL_FILES = [
     "results/primase_MT_500_train_data/enhanced_best_model/model_enhanced_XGBoost_Combined.pkl"#,
+    # "results/primase_MT_500_train_data/optuna_tuning/xgb_optuna_best.pkl"  # ← Optuna-tuned alternative
     # "results/primase_BA_600_train_data/enhanced_best_model/model_enhanced_Linear_Regression_Combined.pkl",
     # "results/primase_Yp_700_train_data/enhanced_best_model/model_enhanced_Linear_Regression_Combined.pkl",
     # "results/primase_SA_500_train_data/enhanced_best_model/model_enhanced_XGBoost_Combined.pkl"
@@ -89,7 +90,7 @@ CLUSTER_PATHS = [
 SEQ_LENGTH = 30
 CENTER_START = 15
 CENTER_END = 18
-N_EPISODES_PER_CENTER = 10
+N_EPISODES_PER_CENTER = 50
 
 # =============================================================================
 # MAIN WORKFLOW

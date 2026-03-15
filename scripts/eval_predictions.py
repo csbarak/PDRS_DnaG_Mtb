@@ -1,119 +1,3 @@
-import argparse
-import csv
-import json
-import math
-from statistics import mean
-from pathlib import Path
-
-
-def read_sequences_lengths(csv_path, seq_col="Sequence"):
-    lens = []
-    with open(csv_path, newline='', encoding='utf-8') as f:
-        rdr = csv.DictReader(f)
-        for r in rdr:
-            s = r.get(seq_col)
-            if not s:
-                continue
-            lens.append(len(s.strip()))
-    return lens
-
-
-def read_true_pred(csv_path, y_col="Binding Affinity", yhat_col="Predicted_Score"):
-    ys, yps = [], []
-    with open(csv_path, newline='', encoding='utf-8') as f:
-        rdr = csv.DictReader(f)
-        for r in rdr:
-            try:
-                y = float(r[y_col])
-                yp = float(r[yhat_col])
-            except Exception:
-                continue
-            ys.append(y)
-            yps.append(yp)
-    return ys, yps
-
-
-def rmse_r2(y, yp):
-    n = len(y)
-    if n == 0:
-        return float('nan'), float('nan')
-    mse = sum((a - b) ** 2 for a, b in zip(y, yp)) / n
-    rmse = math.sqrt(mse)
-    ybar = mean(y)
-    ss_res = sum((a - b) ** 2 for a, b in zip(y, yp))
-    ss_tot = sum((a - ybar) ** 2 for a in y)
-    r2 = (1 - ss_res / ss_tot) if ss_tot else float('nan')
-    return rmse, r2
-
-
-def five_num_summary(values):
-    if not values:
-        return {"count": 0}
-    vals = sorted(values)
-    n = len(vals)
-    def pct(p):
-        if n == 1:
-            return vals[0]
-        idx = (n - 1) * p
-        lo = math.floor(idx)
-        hi = math.ceil(idx)
-        if lo == hi:
-            return vals[int(idx)]
-        return vals[lo] + (vals[hi] - vals[lo]) * (idx - lo)
-    return {
-        "count": n,
-        "min": vals[0],
-        "q1": pct(0.25),
-        "median": pct(0.5),
-        "q3": pct(0.75),
-        "max": vals[-1],
-        "mean": mean(vals),
-    }
-
-
-def main():
-    ap = argparse.ArgumentParser(description="Evaluate external predictions vs. binding affinity and compare sequence lengths.")
-    ap.add_argument("--pred_csv", required=True, help="Path to predictions CSV with Binding Affinity and Predicted_Score")
-    ap.add_argument("--train_csv", required=False, help="Path to training CSV (for length baseline)")
-    ap.add_argument("--val_csv", required=False, help="Path to validation CSV (for length baseline)")
-    ap.add_argument("--out_json", default="results/predictions/eval_summary.json", help="Output JSON path for summary")
-    args = ap.parse_args()
-
-    # Metrics on predictions file
-    y, yp = read_true_pred(args.pred_csv)
-    rmse, r2 = rmse_r2(y, yp)
-
-    # Length diagnostics
-    lengths_pred = read_sequences_lengths(args.pred_csv)
-    lengths_train = read_sequences_lengths(args.train_csv) if args.train_csv else []
-    lengths_val = read_sequences_lengths(args.val_csv) if args.val_csv else []
-
-    summary = {
-        "predictions_file": str(args.pred_csv),
-        "count": len(y),
-        "rmse": rmse,
-        "r2": r2,
-        "lengths": {
-            "pred": five_num_summary(lengths_pred),
-            "train": five_num_summary(lengths_train) if lengths_train else None,
-            "val": five_num_summary(lengths_val) if lengths_val else None,
-        },
-        "notes": [
-            "Compare rmse/r2 with validation benchmarks (RMSE≈8904.8, R²≈0.691).",
-            "Inspect length shifts: pronounced shifts can explain generalization gaps.",
-        ],
-    }
-
-    out_path = Path(args.out_json)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(summary, f, ensure_ascii=False, indent=2)
-
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    main()
 import sys
 import csv
 import math
@@ -238,11 +122,11 @@ def main():
     interpretation = []
     if not math.isnan(m_r2):
         if m_r2 >= 0.7:
-            interpretation.append('Model shows strong generalization on this set (high R²).')
+            interpretation.append('Model shows strong generalization on this set (high R2).')
         elif m_r2 >= 0.5:
-            interpretation.append('Model shows moderate generalization (R² is decent).')
+            interpretation.append('Model shows moderate generalization (R2 is decent).')
         else:
-            interpretation.append('Model struggles to generalize well on this set (low R²).')
+            interpretation.append('Model struggles to generalize well on this set (low R2).')
     # Length shift note
     if train_lens and pred_lens:
         if abs(mean(pred_lens) - mean(train_lens)) > 2 or (min(pred_lens) < min(train_lens)) or (max(pred_lens) > max(train_lens)):

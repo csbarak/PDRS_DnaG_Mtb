@@ -12,18 +12,19 @@ import json
 from collections import Counter
 from itertools import product
 from sklearn.model_selection import train_test_split, cross_validate, KFold
-from sklearn.metrics import (mean_squared_error, r2_score, mean_absolute_error, 
-                            accuracy_score, f1_score, precision_recall_fscore_support, 
-                            roc_auc_score, roc_curve, confusion_matrix, make_scorer)
+from sklearn.metrics import (mean_squared_error, r2_score, mean_absolute_error,
+                            accuracy_score, f1_score, precision_recall_fscore_support,
+                            roc_auc_score, make_scorer)
 from scipy.stats import mannwhitneyu, pearsonr, spearmanr, ttest_1samp, chi2, kendalltau
 from scipy import stats
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from sklearn.feature_selection import mutual_info_regression
+from sklearn.linear_model import Ridge
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score, calinski_harabasz_score, davies_bouldin_score
 from sklearn.decomposition import PCA
 from sklearn.pipeline import Pipeline
 from matplotlib.patches import Ellipse
-from matplotlib.colors import LogNorm
 # Import your custom classes from the project
 from src.analysis.EDAClass import ExploratoryDataAnalysis
 from src.preprocessing.AddingFeaturesClass import addingFeaturesToData as FeatureAdder
@@ -179,6 +180,139 @@ class SequenceAnalysisManager:
                 print(f"DEBUG: Saved {name} to {path}")
         except Exception as e:
             print(f"ERROR: Error saving {name}: {e}")
+
+    # ----------------------------------------------------------------
+    # Shared model helpers — single source of truth for training logic
+    # ----------------------------------------------------------------
+
+    def _default_xgb_params(self):
+        """Return XGBoost hyperparameters from config, with sensible defaults."""
+        defaults = {
+            'n_estimators': 100,
+            'max_depth': 3,
+            'learning_rate': 0.1,
+            'min_child_weight': 5,
+            'subsample': 0.8,
+            'colsample_bytree': 0.8,
+            'gamma': 0.1,
+            'reg_alpha': 0.1,
+            'reg_lambda': 1.0,
+            'random_state': 42,
+            'early_stopping_rounds': 10,
+        }
+        overrides = self.config.get('xgboost_params', {})
+        defaults.update(overrides)
+        return defaults
+
+    def _create_xgb_model(self):
+        """Create a new XGBRegressor with params from config."""
+        return xgb.XGBRegressor(**self._default_xgb_params())
+
+    def _create_ridge_pipeline(self, alpha=1.0):
+        """Create a StandardScaler + Ridge regression pipeline."""
+        return Pipeline([('scaler', StandardScaler()), ('ridge', Ridge(alpha=alpha))])
+
+    @staticmethod
+    def _cv_scoring():
+        """Standard CV scoring metrics dict."""
+        return {
+            'r2': 'r2',
+            'rmse': make_scorer(lambda y, yp: -np.sqrt(mean_squared_error(y, yp))),
+            'mae': 'neg_mean_absolute_error'
+        }
+
+    @staticmethod
+    def _cv_splitter(n_splits=5):
+        """Standard KFold cross-validation splitter."""
+        return KFold(n_splits=n_splits, shuffle=True, random_state=42)
+
+    def _train_model(self, model, X_train, y_train, X_val, y_val, model_name="Model"):
+        """Train a model (XGBoost or sklearn pipeline). Returns the trained model."""
+        is_xgb = isinstance(model, (xgb.XGBRegressor, xgb.XGBClassifier))
+        if is_xgb:
+            model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
+        else:
+            model.fit(X_train, y_train)
+        return model
+
+    def _evaluate_model(self, model, X_train, y_train, X_val, y_val,
+                        model_name="Model", feature_type="", save_dir=None):
+        """
+        Evaluate a trained model on train and val sets.
+        Returns dict with all metrics + predictions.
+        Optionally runs SHAP analysis and saves results.
+        """
+        y_train_pred = model.predict(X_train)
+        y_val_pred = model.predict(X_val)
+
+        train_rmse = np.sqrt(mean_squared_error(y_train, y_train_pred))
+        train_r2 = r2_score(y_train, y_train_pred)
+        train_mae = mean_absolute_error(y_train, y_train_pred)
+        val_rmse = np.sqrt(mean_squared_error(y_val, y_val_pred))
+        val_r2 = r2_score(y_val, y_val_pred)
+        val_mae = mean_absolute_error(y_val, y_val_pred)
+
+        r2_gap = train_r2 - val_r2
+        rmse_ratio = val_rmse / (train_rmse + 1e-10)
+
+        overfit = 'High' if r2_gap > 0.15 else 'Moderate' if r2_gap > 0.05 else 'Low'
+        print(f"\n  {model_name} ({feature_type}):")
+        print(f"    Train — RMSE: {train_rmse:.4f}, R²: {train_r2:.4f}, MAE: {train_mae:.4f}")
+        print(f"    Val   — RMSE: {val_rmse:.4f}, R²: {val_r2:.4f}, MAE: {val_mae:.4f}")
+        print(f"    Overfitting: {overfit} (R² gap={r2_gap:.4f}, RMSE ratio={rmse_ratio:.4f})")
+
+        metrics = {
+            'model': model_name, 'features': feature_type,
+            'train_rmse': train_rmse, 'train_r2': train_r2, 'train_mae': train_mae,
+            'val_rmse': val_rmse, 'val_r2': val_r2, 'val_mae': val_mae,
+            'r2_gap': r2_gap, 'rmse_ratio': rmse_ratio,
+            'overfitting_status': overfit,
+        }
+
+        if save_dir:
+            os.makedirs(save_dir, exist_ok=True)
+            safe_name = f"{model_name}_{feature_type}".replace(' ', '_')
+
+            # Save model
+            model_path = os.path.join(save_dir, f"model_{safe_name}.pkl")
+            with open(model_path, 'wb') as f:
+                pickle.dump(model, f)
+
+            # Save predictions
+            pd.DataFrame({'y_true': y_val, 'y_pred': y_val_pred}).to_csv(
+                os.path.join(save_dir, f"predictions_{safe_name}.csv"), index=False
+            )
+
+            # SHAP analysis (for tree models)
+            if hasattr(model, 'feature_importances_'):
+                try:
+                    evaluator = ModelEvaluator()
+                    feature_names = list(X_val.columns) if hasattr(X_val, 'columns') else None
+                    evaluator.shap_analysis(
+                        model, X_val, feature_names=feature_names,
+                        save_dir=os.path.join(save_dir, f"shap_{safe_name}"),
+                        max_display=20, plot_type="both"
+                    )
+                except Exception as e:
+                    print(f"    SHAP analysis skipped: {e}")
+
+        return metrics
+
+    def _extract_feature_importance(self, model, feature_names, model_name="Model"):
+        """Extract feature importance from any model type. Returns pd.DataFrame."""
+        if hasattr(model, 'feature_importances_'):
+            importance = model.feature_importances_
+        elif hasattr(model, 'named_steps') and hasattr(model.named_steps.get('ridge', None), 'coef_'):
+            importance = np.abs(model.named_steps['ridge'].coef_)
+        elif hasattr(model, 'coef_'):
+            importance = np.abs(model.coef_)
+        else:
+            return pd.DataFrame()
+
+        return pd.DataFrame({
+            'feature': feature_names[:len(importance)],
+            'importance': importance
+        }).sort_values('importance', ascending=False)
 
     def _load_cached_full_features(self) -> bool:
         """Try to load cached full feature data (X_train_full/X_val_full/y_train/y_val) from disk.
@@ -1028,7 +1162,22 @@ class SequenceAnalysisManager:
         methods_to_test['Fractions'] = {'X': X_fractions, 'scaler': None}
         if verbose:
             print(f"  ✓ Fractions: {X_fractions.shape}")
-                        
+
+        # 4. MI-Filtered K-mer Counts — keep only top binding-predictive k-mers
+        mi_top_n = 80
+        X_counts_df = pd.concat(kmer_counts_list, axis=1)
+        mi_scores = mutual_info_regression(X_counts_df.values, scores, random_state=42)
+        mi_series = pd.Series(mi_scores, index=X_counts_df.columns).sort_values(ascending=False)
+        top_mi_features = mi_series.head(mi_top_n).index.tolist()
+        X_mi_filtered = X_counts_df[top_mi_features].values
+        scaler_mi = MinMaxScaler()
+        X_mi_norm = scaler_mi.fit_transform(X_mi_filtered)
+        methods_to_test['MI_Filtered'] = {'X': X_mi_norm, 'scaler': scaler_mi}
+        if verbose:
+            print(f"  ✓ MI_Filtered: {X_mi_norm.shape} (top {mi_top_n} of {X_counts_df.shape[1]} by MI)")
+            print(f"    Top 5 MI k-mers: {', '.join(mi_series.head(5).index)} "
+                  f"(MI: {', '.join(f'{v:.3f}' for v in mi_series.head(5).values)})")
+
         # ===== For each method, find optimal k =====
         
         results = {}
@@ -1344,7 +1493,7 @@ class SequenceAnalysisManager:
             print("STEP 2: Running PCA (visualization only)...")
             print("=" * 80)
             
-            pca_analyzer = PCAAnalyzer(kmer_results, scores, n_components=10)
+            pca_analyzer = PCAAnalyzer(kmer_results, scores, n_components=10, mi_top_n=80)
             
             pca_output = self._path("pca_analysis")
             os.makedirs(pca_output, exist_ok=True)
@@ -2240,118 +2389,30 @@ class SequenceAnalysisManager:
             
             # ===== MODEL TRAINING =====
             print("\n=== Training Models with Regularization ===")
-            
+
             results = []
             trained_models = {}
-            
-            # Model configurations with proper regularization
+
             models_config = [
-                ("Linear Regression", "Structural", Pipeline([
-                ('scaler', StandardScaler()),
-                ('ridge', Ridge(alpha=1.0))
-            ]), X_train_struct_filtered, X_val_struct_filtered),
-                ("Linear Regression", "Statistical", Pipeline([
-                ('scaler', StandardScaler()),
-                ('ridge', Ridge(alpha=1.0))
-            ]), X_train_stats_filtered, X_val_stats_filtered),
-                ("XGBoost", "Structural", xgb.XGBRegressor(
-                    n_estimators=100,
-                    max_depth=3,              # Limit tree depth to prevent overfitting
-                    learning_rate=0.1,        # Moderate learning rate
-                    min_child_weight=5,       # Regularization parameter,
-                    subsample=0.8,            # Row sampling
-                    colsample_bytree=0.8,     # Feature sampling
-                    gamma=0.1,                # Min loss reduction for split
-                    reg_alpha=0.1,            # L1 regularization
-                    reg_lambda=1.0,           # L2 regularization
-                    random_state=42,
-                    early_stopping_rounds=10
-                ), X_train_struct_filtered, X_val_struct_filtered),
-                ("XGBoost", "Statistical", xgb.XGBRegressor(
-                    n_estimators=100,
-                    max_depth=3,              # Limit tree depth to prevent overfitting
-                    learning_rate=0.1,        # Moderate learning rate
-                    min_child_weight=5,       # Regularization parameter
-                    subsample=0.8,            # Row sampling
-                    colsample_bytree=0.8,     # Feature sampling
-                    gamma=0.1,                # Min loss reduction for split
-                    reg_alpha=0.1,            # L1 regularization
-                    reg_lambda=1.0,           # L2 regularization
-                    random_state=42,
-                    early_stopping_rounds=10
-                ), X_train_stats_filtered, X_val_stats_filtered),
+                ("Linear Regression", "Structural", self._create_ridge_pipeline(),
+                 X_train_struct_filtered, X_val_struct_filtered),
+                ("Linear Regression", "Statistical", self._create_ridge_pipeline(),
+                 X_train_stats_filtered, X_val_stats_filtered),
+                ("XGBoost", "Structural", self._create_xgb_model(),
+                 X_train_struct_filtered, X_val_struct_filtered),
+                ("XGBoost", "Statistical", self._create_xgb_model(),
+                 X_train_stats_filtered, X_val_stats_filtered),
             ]
-            
+
             for model_name, feature_type, model, X_train, X_val in models_config:
-                print(f"\n{'='*60}")
-                print(f"Training {model_name} on {feature_type} features...")
-                print(f"{'='*60}")
-                
-                # Train model with early stopping for XGBoost
-                if model_name == "XGBoost":
-                    print("DEBUG: Training with early stopping validation...")
-                    model.fit(
-                        X_train, y_train,
-                        eval_set=[(X_val, y_val)],
-                        verbose=False
-                    )
-                    print(f"DEBUG: Best iteration: {model.best_iteration}")
-                else:
-                    model.fit(X_train, y_train)
-                
-                # Make predictions
-                y_train_pred = model.predict(X_train)
-                y_val_pred = model.predict(X_val)
-                
-                # Calculate metrics
-                train_rmse = np.sqrt(mean_squared_error(y_train, y_train_pred))
-                train_r2 = r2_score(y_train, y_train_pred)
-                train_mae = mean_absolute_error(y_train, y_train_pred)
-                
-                val_rmse = np.sqrt(mean_squared_error(y_val, y_val_pred))
-                val_r2 = r2_score(y_val, y_val_pred)
-                val_mae = mean_absolute_error(y_val, y_val_pred)
-                
-                # Calculate overfitting metrics
-                r2_gap = train_r2 - val_r2
-                rmse_ratio = val_rmse / train_rmse
-                
-                print(f"\n📊 METRICS:")
-                print(f"  Train - RMSE: {train_rmse:.4f}, R²: {train_r2:.4f}, MAE: {train_mae:.4f}")
-                print(f"  Val   - RMSE: {val_rmse:.4f}, R²: {val_r2:.4f}, MAE: {val_mae:.4f}")
-                print(f"\n🔍 OVERFITTING ANALYSIS:")
-                print(f"  R² Gap (Train - Val): {r2_gap:.4f} {'⚠️ HIGH OVERFITTING!' if r2_gap > 0.15 else '✓ OK' if r2_gap < 0.05 else '⚠️ Moderate'}")
-                print(f"  RMSE Ratio (Val/Train): {rmse_ratio:.4f} {'⚠️ OVERFITTING!' if rmse_ratio > 1.15 else '✓ OK'}")
-                
-                results.append({
-                    'model': model_name,
-                    'features': feature_type,
-                    'train_rmse': train_rmse,
-                    'train_r2': train_r2,
-                    'train_mae': train_mae,
-                    'val_rmse': val_rmse,
-                    'val_r2': val_r2,
-                    'val_mae': val_mae,
-                    'r2_gap': r2_gap,
-                    'rmse_ratio': rmse_ratio,
-                    'overfitting_status': 'High' if r2_gap > 0.15 else 'Moderate' if r2_gap > 0.05 else 'Low'
-                })
-                
-                model_filename = f"model_{model_name.replace(' ', '_')}_{feature_type}.pkl"
-                model_path = os.path.join(output_path, model_filename)
-                with open(model_path, 'wb') as f:
-                    pickle.dump(model, f)
-                print(f"✓ Saved model: {model_filename}")
-                
-                # Store trained model
+                self._train_model(model, X_train, y_train, X_val, y_val, model_name)
+                metrics = self._evaluate_model(
+                    model, X_train, y_train, X_val, y_val,
+                    model_name=model_name, feature_type=feature_type,
+                    save_dir=output_path
+                )
+                results.append(metrics)
                 trained_models[f"{model_name}_{feature_type}"] = model
-                
-                # Save predictions
-                pred_df = pd.DataFrame({
-                    'y_true': y_val,
-                    'y_pred': y_val_pred
-                })
-                pred_df.to_csv(os.path.join(output_path, f"predictions_{model_name.replace(' ', '_')}_{feature_type}.csv"), index=False)
             
             # ===== FEATURE IMPORTANCE (ALL MODELS) =====
             print("\n" + "="*80)
@@ -2361,35 +2422,12 @@ class SequenceAnalysisManager:
             fig, axes = plt.subplots(2, 2, figsize=(22, 18))
             
             for idx, (model_name, feature_type, model, X_train, X_val) in enumerate(models_config):
-                print(f"\n{'='*60}")
-                print(f"Feature Importance: {model_name} - {feature_type}")
-                print(f"{'='*60}")
-                
-                # Get feature importance based on model type
-                if model_name == "Linear Regression":
-                    if hasattr(model, 'named_steps'):
-                        importance = np.abs(model.named_steps['ridge'].coef_)
-                    else:
-                        importance = np.abs(model.coef_)
-                    print("DEBUG: Extracted importance from Linear Regression coefficients")
-                else:  # XGBoost
-                    # For XGBoost: use built-in feature_importances_
-                    importance = model.feature_importances_
-                    print("DEBUG: Extracted importance from XGBoost feature_importances_")
-                
-                # Create importance DataFrame
-                importance_df = pd.DataFrame({
-                    'feature': X_train.columns,
-                    'importance': importance
-                }).sort_values('importance', ascending=False)
-                
-                # Save to CSV
+                print(f"\nFeature Importance: {model_name} - {feature_type}")
+
+                importance_df = self._extract_feature_importance(model, X_train.columns, model_name)
                 importance_file = os.path.join(output_path, f"feature_importance_{model_name.replace(' ', '_')}_{feature_type}.csv")
                 importance_df.to_csv(importance_file, index=False)
-                print(f"SUCCESS: Saved to {importance_file}")
-                
-                # Print top 10 features
-                print(f"\n🎯 TOP 10 IMPORTANT FEATURES:")
+                print(f"  Saved to {importance_file}")
                 print(importance_df.head(10).to_string(index=False))
                 
                 # Plot top 20 features
@@ -2451,10 +2489,10 @@ class SequenceAnalysisManager:
             print(f"\n✓ Saved BEST model: {best_filename}")
 
             print(f"\n🏆 BEST MODEL:")
-            print(f"  {best_model['model']} with {best_model['features']} features")
-            print(f"  Validation R²: {best_model['val_r2']:.4f}")
-            print(f"  Validation RMSE: {best_model['val_rmse']:.4f}")
-            print(f"  Overfitting: {best_model['overfitting_status']}")
+            print(f"  {best_row['model']} with {best_row['features']} features")
+            print(f"  Validation R²: {best_row['val_r2']:.4f}")
+            print(f"  Validation RMSE: {best_row['val_rmse']:.4f}")
+            print(f"  Overfitting: {best_row['overfitting_status']}")
             
             # ===== VISUALIZATION =====
             print("\n=== Creating Visualizations ===")
@@ -2744,44 +2782,23 @@ class SequenceAnalysisManager:
             print("="*80)
             
             # 5-Fold CV (shuffle for better coverage)
-            cv = KFold(n_splits=5, shuffle=True, random_state=42)
-            
-            # Scoring metrics
-            scoring = {
-                'r2': 'r2',
-                'rmse': make_scorer(lambda y, yp: -np.sqrt(mean_squared_error(y, yp))),
-                'mae': 'neg_mean_absolute_error'
-            }
+            cv = self._cv_splitter()
+            scoring = self._cv_scoring()
             
             # Model configurations
             models_config = [
-                ("Linear Regression", "Structural", Pipeline([
-                ('scaler', StandardScaler()),
-                ('ridge', Ridge(alpha=1.0))
-            ]), X_train_struct_filtered, X_val_struct_filtered),
-                ("Linear Regression", "Statistical", Pipeline([
-                ('scaler', StandardScaler()),
-                ('ridge', Ridge(alpha=1.0))
-            ]), X_train_stats_filtered, X_val_stats_filtered),
-                ("Linear Regression", "Combined", Pipeline([
-                ('scaler', StandardScaler()),
-                ('ridge', Ridge(alpha=1.0))
-            ]), X_train_combined_filtered, X_val_combined_filtered),
-                ("XGBoost", "Structural", xgb.XGBRegressor(
-                    n_estimators=100, max_depth=3, learning_rate=0.1,
-                    min_child_weight=5, subsample=0.8, colsample_bytree=0.8,
-                    gamma=0.1, reg_alpha=0.1, reg_lambda=1.0, random_state=42
-                ), X_train_struct_filtered, X_val_struct_filtered),
-                ("XGBoost", "Statistical", xgb.XGBRegressor(
-                    n_estimators=100, max_depth=3, learning_rate=0.1,
-                    min_child_weight=5, subsample=0.8, colsample_bytree=0.8,
-                    gamma=0.1, reg_alpha=0.1, reg_lambda=1.0, random_state=42
-                ), X_train_stats_filtered, X_val_stats_filtered),
-                ("XGBoost", "Combined", xgb.XGBRegressor(
-                    n_estimators=100, max_depth=3, learning_rate=0.1,
-                    min_child_weight=5, subsample=0.8, colsample_bytree=0.8,
-                    gamma=0.1, reg_alpha=0.1, reg_lambda=1.0, random_state=42
-                ), X_train_combined_filtered, X_val_combined_filtered),
+                ("Linear Regression", "Structural", self._create_ridge_pipeline(),
+                 X_train_struct_filtered, X_val_struct_filtered),
+                ("Linear Regression", "Statistical", self._create_ridge_pipeline(),
+                 X_train_stats_filtered, X_val_stats_filtered),
+                ("Linear Regression", "Combined", self._create_ridge_pipeline(),
+                 X_train_combined_filtered, X_val_combined_filtered),
+                ("XGBoost", "Structural", self._create_xgb_model(),
+                 X_train_struct_filtered, X_val_struct_filtered),
+                ("XGBoost", "Statistical", self._create_xgb_model(),
+                 X_train_stats_filtered, X_val_stats_filtered),
+                ("XGBoost", "Combined", self._create_xgb_model(),
+                 X_train_combined_filtered, X_val_combined_filtered),
             ]
             
             cv_results = []
@@ -2870,14 +2887,7 @@ class SequenceAnalysisManager:
                 print(f"\n📊 Holdout Validation (index % 5 == 3)...")
                 
                 # Train on full train set
-                if model_name == "XGBoost":
-                    model.fit(
-                        X_train, y_train,
-                        eval_set=[(X_val, y_val)],
-                        verbose=False
-                    )
-                else:
-                    model.fit(X_train, y_train)
+                self._train_model(model, X_train, y_train, X_val, y_val, model_name)
                 
                 # Predict on holdout validation
                 y_train_pred = model.predict(X_train)
@@ -2954,24 +2964,9 @@ class SequenceAnalysisManager:
             print("=== EXTRACTING FEATURE IMPORTANCE FOR BEST MODEL ===")
             print("="*80)
             
-            # Find best model by CV R²
-            best_cv_idx = 0
-            best_r2 = -1
-            for idx, (model_name, feature_type, model, X_train, X_val) in enumerate(models_config):
-                # Calculate CV R² for this model
-                cv_scores = cross_validate(
-                    model, X_train, y_train,
-                    cv=cv,
-                    scoring={'r2': 'r2'},
-                    return_train_score=False
-                )
-                mean_r2 = cv_scores['test_r2'].mean()
-                
-                if mean_r2 > best_r2:
-                    best_r2 = mean_r2
-                    best_cv_idx = idx
-            
-            # Extract best model info
+            # Find best model by CV R² (from already-computed results)
+            best_cv_idx = max(range(len(cv_results)), key=lambda i: cv_results[i]['cv_val_r2_mean'])
+            best_r2 = cv_results[best_cv_idx]['cv_val_r2_mean']
             best_model_name, best_feature_type, best_model, best_X_train, best_X_val = models_config[best_cv_idx]
             
             print(f"\n🏆 BEST MODEL BY CV R²:")
@@ -2979,22 +2974,7 @@ class SequenceAnalysisManager:
             print(f"   CV R²: {best_r2:.4f}")
             print(f"{'='*60}")
             
-            # Get feature importance based on model type
-            if best_model_name == "Linear Regression":
-                if hasattr(best_model, 'named_steps'):
-                    importance = np.abs(best_model.named_steps['ridge'].coef_)
-                else:
-                    importance = np.abs(best_model.coef_)
-                print("DEBUG: Extracted importance from Linear Regression coefficients")
-            else:  # XGBoost
-                importance = best_model.feature_importances_
-                print("DEBUG: Extracted importance from XGBoost feature_importances_")
-            
-            # Create importance DataFrame
-            importance_df = pd.DataFrame({
-                'feature': best_X_train.columns,
-                'importance': importance
-            }).sort_values('importance', ascending=False)
+            importance_df = self._extract_feature_importance(best_model, best_X_train.columns, best_model_name)
             
             # Save to CSV
             importance_file = os.path.join(output_path, f"feature_importance_BEST_{best_model_name.replace(' ', '_')}_{best_feature_type}.csv")
@@ -3037,27 +3017,12 @@ class SequenceAnalysisManager:
             print(f"\n✅ SUCCESS: Feature importance plot saved to:")
             print(f"   {importance_plot_file}")
             
-            # Also save all models' importance to CSV (but no plot)
-            print("\n" + "="*80)
-            print("=== SAVING ALL MODELS' FEATURE IMPORTANCE (CSV only) ===")
-            print("="*80)
-            for idx, (model_name, feature_type, model, X_train, X_val) in enumerate(models_config):
-                if model_name == "Linear Regression":
-                    if hasattr(model, 'named_steps'):
-                        importance = np.abs(model.named_steps['ridge'].coef_)
-                    else:
-                        importance = np.abs(model.coef_)
-                else:
-                    importance = model.feature_importances_
-                
-                importance_df = pd.DataFrame({
-                    'feature': X_train.columns,
-                    'importance': importance
-                }).sort_values('importance', ascending=False)
-                
-                importance_file = os.path.join(output_path, f"feature_importance_{model_name.replace(' ', '_')}_{feature_type}.csv")
-                importance_df.to_csv(importance_file, index=False)
-                print(f"  ✓ Saved: {model_name} - {feature_type}")
+            # Save all models' importance to CSV
+            print("\nSaving all models' feature importance (CSV)...")
+            for model_name, feature_type, model, X_train, X_val in models_config:
+                imp_df = self._extract_feature_importance(model, X_train.columns, model_name)
+                imp_df.to_csv(os.path.join(output_path, f"feature_importance_{model_name.replace(' ', '_')}_{feature_type}.csv"), index=False)
+                print(f"  Saved: {model_name} - {feature_type}")
             
             # ===== COMBINED RESULTS =====
             print("\n" + "="*80)
@@ -3406,23 +3371,6 @@ class SequenceAnalysisManager:
         print(f"  ✓ Single flanks: 8 features")
         print(f"  ✓ Extended flanks: 32 features")
         
-        # # ===== 4. PURINE/PYRIMIDINE FEATURES (4 features) ===== ✨ NEW!
-        # print("DEBUG: Calculating purine/pyrimidine features...")
-        
-        # # Purine (R) = A, G (larger, double ring)
-        # # Pyrimidine (Y) = C, T (smaller, single ring)
-        
-        # # --- Overall composition (3 features) ---
-        # features['purine_frac'] = sequences.apply(
-        #     lambda s: (s.count('A') + s.count('G')) / len(s)
-        # )
-        # features['pyrimidine_frac'] = sequences.apply(
-        #     lambda s: (s.count('C') + s.count('T')) / len(s)
-        # )
-        # features['purine_pyrimidine_ratio'] = features['purine_frac'] / (
-        #     features['pyrimidine_frac'] + 1e-10
-        # )
-        
         # --- RY/YR bias (1 feature) ---
         # SOURCE: Calladine & Drew (1984), Olson et al. (1998)
         # RY steps = flexible (purine → pyrimidine)
@@ -3584,17 +3532,6 @@ class SequenceAnalysisManager:
         
         # ===== 10. STRUCTURAL FEATURES (6 features) ===== ✨ NEW!
         print("DEBUG: Calculating structural features...")
-        
-        # A-tracts (AA, TT) - important for DNA bending
-        # features['AA_count'] = sequences.str.count('AA')
-        # features['TT_count'] = sequences.str.count('TT')
-        
-        # # Stacking interactions (GG, CC)
-        # features['GG_count'] = sequences.str.count('GG')
-        # features['CC_count'] = sequences.str.count('CC')
-        
-        # # CpG islands
-        # features['CG_count'] = sequences.str.count('CG')
         
         # Palindrome check (reverse complement similarity)
         def calc_palindrome_score(seq):
@@ -3823,26 +3760,14 @@ class SequenceAnalysisManager:
             print("STEP 5: Running CV on enhanced model...")
             print("=" * 80)
             
-            cv = KFold(n_splits=5, shuffle=True, random_state=42)
-            
-            scoring = {
-                'r2': 'r2',
-                'rmse': make_scorer(lambda y, yp: -np.sqrt(mean_squared_error(y, yp))),
-                'mae': 'neg_mean_absolute_error'
-            }
+            cv = self._cv_splitter()
+            scoring = self._cv_scoring()
             
             # Create model instance
             if best_model_name == "Linear Regression":
-                model = Pipeline([
-                ('scaler', StandardScaler()),
-                ('ridge', Ridge(alpha=1.0))
-            ])
-            else:  # XGBoost
-                model = xgb.XGBRegressor(
-                    n_estimators=100, max_depth=3, learning_rate=0.1,
-                    min_child_weight=5, subsample=0.8, colsample_bytree=0.8,
-                    gamma=0.1, reg_alpha=0.1, reg_lambda=1.0, random_state=42
-                )
+                model = self._create_ridge_pipeline()
+            else:
+                model = self._create_xgb_model()
             
             print(f"\nRunning 5-Fold CV on {best_model_name} with Enhanced Features...")
             
@@ -3879,14 +3804,7 @@ class SequenceAnalysisManager:
             print("=" * 80)
             
             # Train on full train set
-            if best_model_name == "XGBoost":
-                model.fit(
-                    X_train_combined, y_train,
-                    eval_set=[(X_val_combined, y_val)],
-                    verbose=False
-                )
-            else:
-                model.fit(X_train_combined, y_train)
+            self._train_model(model, X_train_combined, y_train, X_val_combined, y_val, best_model_name)
             
             # Predictions
             y_train_pred = model.predict(X_train_combined)
@@ -3927,18 +3845,7 @@ class SequenceAnalysisManager:
             print("STEP 7: Extracting feature importance...")
             print("=" * 80)
             
-            if best_model_name == "Linear Regression":
-                if hasattr(model, 'named_steps'):
-                    importance = np.abs(model.named_steps['ridge'].coef_)
-                else:
-                    importance = np.abs(model.coef_)
-            else:
-                importance = model.feature_importances_
-            
-            importance_df = pd.DataFrame({
-                'feature': X_train_combined.columns,
-                'importance': importance
-            }).sort_values('importance', ascending=False)
+            importance_df = self._extract_feature_importance(model, X_train_combined.columns, best_model_name)
             
             importance_df.to_csv(os.path.join(output_path, "feature_importance_enhanced.csv"), index=False)
             
@@ -4100,10 +4007,270 @@ class SequenceAnalysisManager:
             traceback.print_exc()
             return None
     
+    def run_optuna_tuning(self, n_trials=100, feature_set='combined'):
+        """
+        Hyperparameter tuning for XGBoost using Optuna with Bayesian optimization.
+
+        Searches over learning_rate, max_depth, n_estimators, subsample,
+        colsample_bytree, min_child_weight, gamma, reg_alpha, reg_lambda.
+        Uses 5-fold CV on training data, then validates on holdout.
+
+        Parameters:
+        -----------
+        n_trials : int
+            Number of Optuna trials (default: 100)
+        feature_set : str
+            Which features to use: 'structural', 'statistical', 'combined' (default)
+        """
+        import optuna
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+        print("=" * 80)
+        print(f"=== Optuna Hyperparameter Tuning ({n_trials} trials) ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        filter = CorrelationFilter(verbose=False)
+        if self.data is None or self.val_data is None:
+            data, val_data = self.load_data()
+            if data is None or val_data is None:
+                return None
+
+        try:
+            output_path = self._path("optuna_tuning")
+            os.makedirs(output_path, exist_ok=True)
+
+            score_column = self.config.get("score_column", "score")
+            y_train = self.data[score_column].values
+            y_val = self.val_data[score_column].values
+
+            # ===== FEATURE EXTRACTION =====
+            print("\n--- Extracting features ---")
+
+            X_train_struct = self.extract_structural_features_from_id(self.data)
+            X_val_struct = self.extract_structural_features_from_id(self.val_data)
+
+            filter_struct = filter.remove_correlated_features(
+                X_train_struct, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False
+            )
+            X_train_struct_f = filter_struct['X_filtered']
+            X_val_struct_f = X_val_struct[filter_struct['kept_features']]
+
+            X_train_stats, train_motifs = self.extract_statistical_features(
+                self.data, is_training=True, motif_list=None
+            )
+            X_val_stats, _ = self.extract_statistical_features(
+                self.val_data, is_training=False, motif_list=train_motifs
+            )
+
+            filter_stats = filter.remove_correlated_features(
+                X_train_stats, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False
+            )
+            X_train_stats_f = filter_stats['X_filtered']
+            X_val_stats_f = X_val_stats[filter_stats['kept_features']]
+
+            X_train_combined = pd.concat([X_train_struct_f, X_train_stats_f], axis=1)
+            X_val_combined = pd.concat([X_val_struct_f, X_val_stats_f], axis=1)
+
+            filter_combined = filter.remove_correlated_features(
+                X_train_combined, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False
+            )
+            X_train_combined_f = filter_combined['X_filtered']
+            X_val_combined_f = X_val_combined[filter_combined['kept_features']]
+
+            # Select feature set
+            feature_sets = {
+                'structural': (X_train_struct_f, X_val_struct_f),
+                'statistical': (X_train_stats_f, X_val_stats_f),
+                'combined': (X_train_combined_f, X_val_combined_f),
+            }
+            X_train_sel, X_val_sel = feature_sets[feature_set]
+            print(f"Using '{feature_set}' features: {X_train_sel.shape[1]} features")
+
+            # Convert to numpy for speed
+            X_tr = X_train_sel.values if hasattr(X_train_sel, 'values') else X_train_sel
+            X_va = X_val_sel.values if hasattr(X_val_sel, 'values') else X_val_sel
+
+            # ===== OPTUNA OBJECTIVE =====
+            cv = self._cv_splitter()
+
+            def objective(trial):
+                params = {
+                    'n_estimators': trial.suggest_int('n_estimators', 50, 500),
+                    'max_depth': trial.suggest_int('max_depth', 3, 10),
+                    'learning_rate': trial.suggest_float('learning_rate', 0.01, 0.3, log=True),
+                    'subsample': trial.suggest_float('subsample', 0.6, 1.0),
+                    'colsample_bytree': trial.suggest_float('colsample_bytree', 0.5, 1.0),
+                    'min_child_weight': trial.suggest_int('min_child_weight', 1, 10),
+                    'gamma': trial.suggest_float('gamma', 0.0, 1.0),
+                    'reg_alpha': trial.suggest_float('reg_alpha', 1e-8, 10.0, log=True),
+                    'reg_lambda': trial.suggest_float('reg_lambda', 1e-8, 10.0, log=True),
+                    'random_state': 42,
+                }
+
+                model = xgb.XGBRegressor(**params)
+                scores = cross_validate(
+                    model, X_tr, y_train, cv=cv,
+                    scoring='r2', return_train_score=False, n_jobs=-1
+                )
+                return scores['test_score'].mean()
+
+            # ===== RUN OPTIMIZATION =====
+            print(f"\n--- Running {n_trials} trials ---")
+            study = optuna.create_study(direction='maximize')
+            study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
+
+            best_params = study.best_params
+            best_cv_r2 = study.best_value
+
+            print(f"\n--- Best trial ---")
+            print(f"  CV R²: {best_cv_r2:.6f}")
+            print(f"  Parameters:")
+            for k, v in best_params.items():
+                print(f"    {k}: {v}")
+
+            # ===== TRAIN FINAL MODEL WITH BEST PARAMS =====
+            print("\n--- Training final model with best parameters ---")
+            best_params['random_state'] = 42
+            best_model = xgb.XGBRegressor(**best_params)
+            best_model.fit(X_tr, y_train)
+
+            y_train_pred = best_model.predict(X_tr)
+            y_val_pred = best_model.predict(X_va)
+
+            train_r2 = r2_score(y_train, y_train_pred)
+            val_r2 = r2_score(y_val, y_val_pred)
+            train_rmse = np.sqrt(mean_squared_error(y_train, y_train_pred))
+            val_rmse = np.sqrt(mean_squared_error(y_val, y_val_pred))
+            val_mae = mean_absolute_error(y_val, y_val_pred)
+
+            print(f"\n  Final model performance:")
+            print(f"    Train R²:  {train_r2:.4f}")
+            print(f"    Val R²:    {val_r2:.4f}")
+            print(f"    Val RMSE:  {val_rmse:.4f}")
+            print(f"    Val MAE:   {val_mae:.4f}")
+            print(f"    R² gap:    {train_r2 - val_r2:.4f}")
+
+            # Compare with default (no early_stopping for CV compatibility)
+            default_params = self._default_xgb_params()
+            default_params.pop('early_stopping_rounds', None)
+            default_model = xgb.XGBRegressor(**default_params)
+            default_cv = cross_validate(
+                default_model, X_tr, y_train, cv=cv,
+                scoring='r2', return_train_score=False, n_jobs=-1
+            )
+            default_cv_r2 = default_cv['test_score'].mean()
+            default_model.fit(X_tr, y_train)
+            default_val_r2 = r2_score(y_val, default_model.predict(X_va))
+
+            improvement_cv = best_cv_r2 - default_cv_r2
+            improvement_holdout = val_r2 - default_val_r2
+
+            print(f"\n--- Improvement over default XGBoost ---")
+            print(f"  CV R²:      {default_cv_r2:.4f} -> {best_cv_r2:.4f} ({improvement_cv:+.4f})")
+            print(f"  Holdout R²: {default_val_r2:.4f} -> {val_r2:.4f} ({improvement_holdout:+.4f})")
+
+            # ===== SAVE RESULTS =====
+            # Trial history
+            trials_df = study.trials_dataframe()
+            trials_df.to_csv(os.path.join(output_path, "optuna_trials.csv"), index=False)
+
+            # Best params
+            results_df = pd.DataFrame([{
+                'feature_set': feature_set,
+                'n_features': X_train_sel.shape[1],
+                'n_trials': n_trials,
+                'default_cv_r2': default_cv_r2,
+                'best_cv_r2': best_cv_r2,
+                'best_val_r2': val_r2,
+                'best_val_rmse': val_rmse,
+                'best_val_mae': val_mae,
+                'default_val_r2': default_val_r2,
+                'improvement_cv': improvement_cv,
+                'improvement_holdout': improvement_holdout,
+                **best_params
+            }])
+            results_df.to_csv(os.path.join(output_path, "best_params.csv"), index=False)
+
+            # Save tuned model
+            model_path = os.path.join(output_path, "xgb_optuna_best.pkl")
+            with open(model_path, 'wb') as f:
+                pickle.dump(best_model, f)
+
+            # Save predictions
+            pred_df = pd.DataFrame({'y_true': y_val, 'y_pred': y_val_pred})
+            pred_df.to_csv(os.path.join(output_path, "predictions_optuna.csv"), index=False)
+
+            # Feature importance
+            importance = self._extract_feature_importance(best_model, X_train_sel)
+            if importance is not None:
+                importance.to_csv(os.path.join(output_path, "feature_importance_optuna.csv"), index=False)
+
+            # Optimization history plot
+            fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+
+            # Plot 1: Trial values over time
+            trial_values = [t.value for t in study.trials if t.value is not None]
+            axes[0].plot(trial_values, 'b.', alpha=0.4, markersize=4)
+            # Running best
+            running_best = [max(trial_values[:i+1]) for i in range(len(trial_values))]
+            axes[0].plot(running_best, 'r-', linewidth=2, label='Best so far')
+            axes[0].axhline(default_cv_r2, color='gray', linestyle='--', label=f'Default ({default_cv_r2:.4f})')
+            axes[0].set_xlabel('Trial', fontsize=12)
+            axes[0].set_ylabel('CV R²', fontsize=12)
+            axes[0].set_title('Optuna Optimization History', fontsize=14, fontweight='bold')
+            axes[0].legend()
+            axes[0].grid(alpha=0.3)
+
+            # Plot 2: Parameter importance
+            try:
+                from optuna.importance import get_param_importances
+                importances = get_param_importances(study)
+                params_sorted = sorted(importances.items(), key=lambda x: x[1], reverse=True)
+                names = [p[0] for p in params_sorted]
+                values = [p[1] for p in params_sorted]
+                axes[1].barh(range(len(names)), values, color='#4ECDC4', edgecolor='black')
+                axes[1].set_yticks(range(len(names)))
+                axes[1].set_yticklabels(names)
+                axes[1].invert_yaxis()
+                axes[1].set_xlabel('Importance', fontsize=12)
+                axes[1].set_title('Hyperparameter Importance', fontsize=14, fontweight='bold')
+                axes[1].grid(alpha=0.3, axis='x')
+            except Exception:
+                axes[1].text(0.5, 0.5, 'Parameter importance\nnot available',
+                           ha='center', va='center', fontsize=14)
+
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_path, "optuna_history.png"), dpi=150, bbox_inches='tight')
+            plt.close()
+
+            end_time = time.time()
+
+            print(f"\n{'='*80}")
+            print(f"=== Optuna Tuning completed in {end_time - start_time:.1f} seconds ===")
+            print(f"{'='*80}")
+            print(f"\nResults saved to: {output_path}")
+            print(f"  - best_params.csv")
+            print(f"  - optuna_trials.csv ({n_trials} trials)")
+            print(f"  - xgb_optuna_best.pkl (trained model)")
+            print(f"  - predictions_optuna.csv")
+            print(f"  - feature_importance_optuna.csv")
+            print(f"  - optuna_history.png")
+
+            return results_df
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
     def run_biological_eda_analysis(self):
         """
         Run EDA adapted for biological features.
-        
+
         Analyzes structural, statistical, and enhanced features with:
         - Binary features (one-hot/multi-hot) analysis
         - Continuous features (fractions, interactions) analysis
@@ -4375,22 +4542,12 @@ class SequenceAnalysisManager:
             print("\n" + "=" * 80)
             print("STEP 4: Training XGBoost with quality-filtered features...")
             print("=" * 80)
-            
-            # XGBoost model
-            model = xgb.XGBRegressor(
-                n_estimators=100, max_depth=3, learning_rate=0.1,
-                min_child_weight=5, subsample=0.8, colsample_bytree=0.8,
-                gamma=0.1, reg_alpha=0.1, reg_lambda=1.0, random_state=42
-            )
+
+            model = self._create_xgb_model()
             
             # Cross-validation
-            cv = KFold(n_splits=5, shuffle=True, random_state=42)
-            
-            scoring = {
-                'r2': 'r2',
-                'rmse': make_scorer(lambda y, yp: -np.sqrt(mean_squared_error(y, yp))),
-                'mae': 'neg_mean_absolute_error'
-            }
+            cv = self._cv_splitter()
+            scoring = self._cv_scoring()
             
             print(f"\nRunning 5-Fold CV with {len(available_features)} quality features...")
             
@@ -4422,12 +4579,8 @@ class SequenceAnalysisManager:
             print("\n" + "=" * 80)
             print("STEP 5: Holdout validation...")
             print("=" * 80)
-            
-            model.fit(
-                X_train_quality, y_train,
-                eval_set=[(X_val_quality, y_val)],
-                verbose=False
-            )
+
+            self._train_model(model, X_train_quality, y_train, X_val_quality, y_val)
             
             y_train_pred = model.predict(X_train_quality)
             y_val_pred = model.predict(X_val_quality)
@@ -4874,22 +5027,12 @@ class SequenceAnalysisManager:
             print("\n" + "=" * 80)
             print(f"STEP 4: Training XGBoost with top-{top_k} features...")
             print("=" * 80)
-            
-            # XGBoost model
-            model = xgb.XGBRegressor(
-                n_estimators=100, max_depth=3, learning_rate=0.1,
-                min_child_weight=5, subsample=0.8, colsample_bytree=0.8,
-                gamma=0.1, reg_alpha=0.1, reg_lambda=1.0, random_state=42
-            )
+
+            model = self._create_xgb_model()
             
             # Cross-validation
-            cv = KFold(n_splits=5, shuffle=True, random_state=42)
-            
-            scoring = {
-                'r2': 'r2',
-                'rmse': make_scorer(lambda y, yp: -np.sqrt(mean_squared_error(y, yp))),
-                'mae': 'neg_mean_absolute_error'
-            }
+            cv = self._cv_splitter()
+            scoring = self._cv_scoring()
             
             print(f"\nRunning 5-Fold CV with {len(available_features)} features...")
             
@@ -4921,12 +5064,8 @@ class SequenceAnalysisManager:
             print("\n" + "=" * 80)
             print("STEP 5: Holdout validation...")
             print("=" * 80)
-            
-            model.fit(
-                X_train_topk, y_train,
-                eval_set=[(X_val_topk, y_val)],
-                verbose=False
-            )
+
+            self._train_model(model, X_train_topk, y_train, X_val_topk, y_val)
             
             y_train_pred = model.predict(X_train_topk)
             y_val_pred = model.predict(X_val_topk)
@@ -6464,25 +6603,8 @@ class SequenceAnalysisManager:
         
         if use_validation:
             # Train on full training set, evaluate on validation
-            bg_model = xgb.XGBRegressor(
-                n_estimators=100,
-                max_depth=3,
-                learning_rate=0.1,
-                min_child_weight=5,
-                subsample=0.8,
-                colsample_bytree=0.8,
-                gamma=0.1,
-                reg_alpha=0.1,
-                reg_lambda=1.0,
-                random_state=42,
-                early_stopping_rounds=10
-            )
-            
-            bg_model.fit(
-                X_train, y_train,
-                eval_set=[(X_val, y_val)],
-                verbose=False
-            )
+            bg_model = self._create_xgb_model()
+            self._train_model(bg_model, X_train, y_train, X_val, y_val)
             
             y_train_pred = bg_model.predict(X_train)
             y_val_pred = bg_model.predict(X_val)
@@ -6514,25 +6636,8 @@ class SequenceAnalysisManager:
                 X_train, y_train, test_size=0.2, random_state=42
             )
             
-            bg_model = xgb.XGBRegressor(
-                n_estimators=100,
-                max_depth=3,
-                learning_rate=0.1,
-                min_child_weight=5,
-                subsample=0.8,
-                colsample_bytree=0.8,
-                gamma=0.1,
-                reg_alpha=0.1,
-                reg_lambda=1.0,
-                random_state=42,
-                early_stopping_rounds=10
-            )
-            
-            bg_model.fit(
-                X_train_split, y_train_split,
-                eval_set=[(X_test_split, y_test_split)],
-                verbose=False
-            )
+            bg_model = self._create_xgb_model()
+            self._train_model(bg_model, X_train_split, y_train_split, X_test_split, y_test_split)
             
             y_train_pred = bg_model.predict(X_train_split)
             y_test_pred = bg_model.predict(X_test_split)
@@ -7760,13 +7865,6 @@ class SequenceAnalysisManager:
                         
             residuals_df = pd.read_csv(residual_file)
             top_centers = residuals_df.head(15)['center'].tolist()
-            
-            # Extract ALL unique 3-mers from control sequence
-            # control_seq = "CCGACCCGTCCGTAATACAGAGGTAATTGTCACGGT"
-            # control_3mers = set()
-            # for i in range(len(control_seq) - 2):
-            #     control_3mers.add(control_seq[i:i+3])
-            # control_centers = sorted(list(control_3mers))
             
             # Define groups
             top_5_pca = top_centers[:5]
@@ -9430,15 +9528,7 @@ class SequenceAnalysisManager:
         sequence_column = self.config.get("sequence_column", "Sequence")
         target_column = self.config.get("target_column", "score")
 
-        # # Get sample sequences for analysis
-        # n_samples = self.config.get("swap_analysis", {}).get("n_samples", 10)
-        # print(f"DEBUG: Analyzing {n_samples} sample sequences")
-
         try:
-            # Sample sequences from training data
-            # sample_data = features_df.sample(n=min(n_samples, len(features_df)), 
-            #                                 random_state=self.config.get("random_state", 42))
-
             # Run individual swap analysis
             print("DEBUG: Running individual swap analysis...")
             individual_results = swap_analyzer.analyze_individual_swaps(
@@ -9938,157 +10028,6 @@ class SequenceAnalysisManager:
             print(f"ERROR: Failed to load model: {e}")
             return False
 
-
-        #     # Analyze feature correlations
-        #     print("DEBUG: Analyzing feature correlations...")
-
-        #     correlation_matrix = self.X_train_full.corr()
-            
-        #     # Plot correlation heatmap
-        #     plt.figure(figsize=(20, 16))
-        #     mask = np.triu(np.ones_like(correlation_matrix, dtype=bool))
-        #     sns.heatmap(correlation_matrix, mask=mask, annot=False, cmap='coolwarm', center=0)
-        #     plt.title('Feature Correlation Matrix')
-        #     plt.tight_layout()
-            
-        #     # Save correlation plot
-        #     corr_path = os.path.join(self.config.get("results_path", "results"), "features", "correlation_matrix.png")
-        #     plt.savefig(corr_path, dpi=300, bbox_inches='tight')
-        #     plt.close()
-        #     print(f"DEBUG: Saved correlation matrix to {corr_path}")
-            
-        #     # Analyze feature variance
-        #     print("DEBUG: Analyzing feature variance...")
-        #     feature_variance = self.X_train_full.var().sort_values(ascending=False)
-            
-        #     # Plot top variance features
-        #     plt.figure(figsize=(12, 8))
-        #     feature_variance.head(20).plot(kind='bar')
-        #     plt.title('Top 20 Features by Variance')
-        #     plt.xlabel('Features')
-        #     plt.ylabel('Variance')
-        #     plt.xticks(rotation=45, ha='right')
-        #     plt.tight_layout()
-            
-        #     # Save variance plot
-        #     var_path = os.path.join(self.config.get("results_path", "results"), "features", "feature_variance.png")
-        #     plt.savefig(var_path, dpi=300, bbox_inches='tight')
-        #     plt.close()
-        #     print(f"DEBUG: Saved feature variance plot to {var_path}")
-            
-        #     # Analyze feature importance using trained model (if available)
-        #     if hasattr(self, 'model') and self.model is not None:
-        #         print("DEBUG: Analyzing feature importance from trained model...")
-                
-        #         # Get feature importance from the model
-        #         if hasattr(self, 'X_train_selected'):
-        #             feature_names = self.X_train_selected.columns
-        #             feature_importance = self.model.feature_importances_
-        #         else:
-        #             feature_names = self.X_train_full.columns
-        #             # Train a quick model if needed
-        #             temp_model = xgb.XGBRegressor(n_estimators=50, random_state=42)
-        #             temp_model.fit(self.X_train_full, self.y_train)
-        #             feature_importance = temp_model.feature_importances_
-                
-        #         # Create feature importance dataframe
-        #         importance_df = pd.DataFrame({
-        #             'feature': feature_names,
-        #             'importance': feature_importance
-        #         }).sort_values('importance', ascending=False)
-                
-        #         # Plot feature importance
-        #         plt.figure(figsize=(12, 10))
-        #         importance_df.head(20).plot(x='feature', y='importance', kind='bar')
-        #         plt.title('Top 20 Feature Importance (XGBoost)')
-        #         plt.xlabel('Features')
-        #         plt.ylabel('Importance')
-        #         plt.xticks(rotation=45, ha='right')
-        #         plt.tight_layout()
-                
-        #         # Save importance plot
-        #         imp_path = os.path.join(self.config.get("results_path", "results"), "features", "model_feature_importance.png")
-        #         plt.savefig(imp_path, dpi=300, bbox_inches='tight')
-        #         plt.close()
-        #         print(f"DEBUG: Saved feature importance plot to {imp_path}")
-                
-        #         # Save importance data
-        #         importance_df.to_csv(os.path.join(self.config.get("results_path", "results"), "features", "feature_importance.csv"), index=False)
-            
-        #     # Analyze k-mer patterns (if available)
-        #     if hasattr(self, 'X_train_kmers') and self.X_train_kmers is not None:
-        #         print("DEBUG: Analyzing k-mer patterns...")
-                
-        #         # Group k-mers by length
-        #         kmer_analysis = {}
-        #         for col in self.X_train_kmers.columns:
-        #             k_len = len(col)
-        #             if k_len not in kmer_analysis:
-        #                 kmer_analysis[k_len] = []
-        #             kmer_analysis[k_len].append({
-        #                 'kmer': col,
-        #                 'mean': self.X_train_kmers[col].mean(),
-        #                 'std': self.X_train_kmers[col].std(),
-        #                 'max': self.X_train_kmers[col].max()
-        #             })
-                
-        #         # Save k-mer analysis
-        #         for k_len, kmers in kmer_analysis.items():
-        #             kmer_df = pd.DataFrame(kmers).sort_values('mean', ascending=False)
-        #             kmer_df.to_csv(
-        #                 os.path.join(self.config.get("results_path", "results"), "features", f"kmer_{k_len}_analysis.csv"), 
-        #                 index=False
-        #             )
-        #             print(f"DEBUG: Saved {k_len}-mer analysis with {len(kmers)} k-mers")
-            
-        #     # Statistical analysis with target
-        #     print("DEBUG: Performing statistical analysis with target variable...")
-        #     statistical_tester = StatisticalTester()
-            
-        #     # Select a subset of features for statistical testing (to avoid too many tests)
-        #     feature_subset = self.X_train_full.columns[:100]  # Limit to first 100 features
-            
-        #     statistical_results = []
-        #     for feature in feature_subset:
-        #         try:
-        #             # Perform correlation test
-        #             correlation, p_value = statistical_tester.calculate_correlation(
-        #                 self.X_train_full[feature], 
-        #                 self.y_train
-        #             )
-                    
-        #             statistical_results.append({
-        #                 'feature': feature,
-        #                 'correlation': correlation,
-        #                 'p_value': p_value,
-        #                 'significant': p_value < 0.05
-        #             })
-        #         except Exception as e:
-        #             print(f"DEBUG: Failed statistical test for {feature}: {e}")
-            
-        #     # Save statistical results
-        #     if statistical_results:
-        #         stats_df = pd.DataFrame(statistical_results).sort_values('correlation', key=abs, ascending=False)
-        #         stats_df.to_csv(
-        #             os.path.join(self.config.get("results_path", "results"), "features", "statistical_analysis.csv"), 
-        #             index=False
-        #         )
-        #         print(f"DEBUG: Saved statistical analysis for {len(statistical_results)} features")
-            
-        #     end_time = time.time()
-        #     print(f"SUCCESS: Feature analysis flow completed in {end_time - start_time:.2f} seconds")
-            
-        #     return {
-        #         'correlation_matrix': correlation_matrix,
-        #         'feature_variance': feature_variance,
-        #         'statistical_results': statistical_results if statistical_results else None,
-        #         'kmer_analysis': kmer_analysis if hasattr(self, 'X_train_kmers') else None
-        #     }
-            
-       
-
-
-            
     # Update the run_all_flows method to include the missing flows
     def run_all_flows(self):
         """Run all analysis flows in sequence"""

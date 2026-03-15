@@ -1,23 +1,15 @@
-from fileinput import filename
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import logomaker
 import os
-from itertools import product
-from scipy.stats import mannwhitneyu, ttest_ind, f_oneway, chi2
-from statsmodels.stats.multicomp import pairwise_tukeyhsd
-from cliffs_delta import cliffs_delta
-from sympy import re
-from matplotlib.lines import Line2D
-import pandas as pd
-import numpy as np
-from pathlib import Path
 import glob
-from scipy import stats
+from itertools import product
 from pathlib import Path
-from scipy.stats import pearsonr, spearmanr
+from scipy.stats import mannwhitneyu, chi2, pearsonr, spearmanr
+from scipy import stats
+from matplotlib.lines import Line2D
 
 
 class ExploratoryDataAnalysis:

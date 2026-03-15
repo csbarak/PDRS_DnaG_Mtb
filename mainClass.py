@@ -11,8 +11,8 @@ def main():
                       choices=["eda", "stats", "pca_clustering", "model_analysis", "baseline",
                                "baseline_comp", "baseline_comp_withCV", "enhanced_best", "bio_eda",
                                "quality_features_training","top_k_important_features_training",
-                               "assign_val_clusters", "cluster_training",
-                               "features", "extract", "analyze", "compare", "select", "train", 
+                               "assign_val_clusters", "cluster_training", "optuna_tuning",
+                               "features", "extract", "analyze", "compare", "select", "train",
                                "swaps", "test",'k-mer_window', "residuals", "generate_seq", "all"], 
                       default= ["eda"],  
                       help="Flow(s) to run (can specify multiple)")
@@ -142,6 +142,8 @@ def main():
                 result = manager.assign_validation_to_clusters()
             elif flow == "cluster_training":
                 result = manager.run_cluster_aware_training(use_enhanced_model=True, temperature=1.0)
+            elif flow == "optuna_tuning":
+                result = manager.run_optuna_tuning(n_trials=100, feature_set='combined')
             elif flow == 'k-mer_window':
                 results = manager.analyze_sliding_window_kmers(
                     k_values=[2, 3, 4],
