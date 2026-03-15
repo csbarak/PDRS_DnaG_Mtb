@@ -8,34 +8,22 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import traceback
 import pickle
+import json
 from collections import Counter
 from itertools import product
 from sklearn.model_selection import train_test_split, cross_validate, KFold
 from sklearn.metrics import (mean_squared_error, r2_score, mean_absolute_error, 
                             accuracy_score, f1_score, precision_recall_fscore_support, 
                             roc_auc_score, roc_curve, confusion_matrix, make_scorer)
-from sklearn.linear_model import LinearRegression, ridge_regression
-from sklearn.linear_model import Ridge
-from sklearn.ensemble import GradientBoostingRegressor
-from scipy.stats import mannwhitneyu, pearsonr, spearmanr, ttest_1samp
+from scipy.stats import mannwhitneyu, pearsonr, spearmanr, ttest_1samp, chi2, kendalltau
 from scipy import stats
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score, calinski_harabasz_score, davies_bouldin_score
 from sklearn.decomposition import PCA
+from sklearn.pipeline import Pipeline
 from matplotlib.patches import Ellipse
 from matplotlib.colors import LogNorm
-from scipy.stats import chi2
-from scipy.stats import kendalltau
-from sklearn.model_selection import train_test_split
-from scipy import stats
-from collections import Counter
-import xgboost as xgb
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import os
-from sklearn.pipeline import Pipeline
 # Import your custom classes from the project
 from src.analysis.EDAClass import ExploratoryDataAnalysis
 from src.preprocessing.AddingFeaturesClass import addingFeaturesToData as FeatureAdder
@@ -558,7 +546,6 @@ class SequenceAnalysisManager:
             end_time = time.time()
             return eda
         except Exception as e:
-            import traceback
             print(f"ERROR: Error in EDA flow: {e}")
             print(f"TRACEBACK: {traceback.format_exc()}")
             
@@ -695,9 +682,7 @@ class SequenceAnalysisManager:
             DataFrame with 68 features (baseline) or 196 features (with full OHE)
         """
         print("DEBUG: Extracting structural features from ID column...")
-        
-        from itertools import product
-        
+
         # Generate all possible 3-mer combinations
         nucleotides = ['A', 'C', 'G', 'T']
         all_3mers = [''.join(mer) for mer in product(nucleotides, repeat=3)]
@@ -1006,11 +991,6 @@ class SequenceAnalysisManager:
         
         Returns best method with its optimal k.
         """
-        from sklearn.preprocessing import MinMaxScaler, StandardScaler
-        from sklearn.cluster import KMeans
-        from sklearn.metrics import silhouette_score, calinski_harabasz_score, davies_bouldin_score
-        from sklearn.decomposition import PCA
-        
         print("="*80)
         print("COMPARING ENCODING METHODS (WITH OPTIMAL k FOR EACH)")
         print("="*80)
@@ -1415,7 +1395,6 @@ class SequenceAnalysisManager:
                 best_k = n_clusters
                 encoding_comparison = None
                 
-                from sklearn.cluster import KMeans
                 kmeans_model = KMeans(n_clusters=best_k, random_state=42, n_init=10)
                 cluster_labels = kmeans_model.fit_predict(X_best)
             
@@ -1441,7 +1420,6 @@ class SequenceAnalysisManager:
             
             # PCA visualization 1: Fixed k=4 for consistency across runs
             print(f"\nCreating PCA visualization with k=4 (fixed for consistency)...")
-            from sklearn.cluster import KMeans
             kmeans_viz_fixed = KMeans(n_clusters=4, random_state=42, n_init=10)
             cluster_labels_viz_fixed = kmeans_viz_fixed.fit_predict(X_best)
             
@@ -1620,7 +1598,6 @@ class SequenceAnalysisManager:
                 
         except Exception as e:
             print(f"ERROR: {e}")
-            import traceback
             traceback.print_exc()
             return None
 
@@ -1628,8 +1605,6 @@ class SequenceAnalysisManager:
         """
         Plot comparison - FOCUS ON SEPARATION!
         """
-        import matplotlib.pyplot as plt
-        
         fig = plt.figure(figsize=(20, 14))
         gs = fig.add_gridspec(4, 3, hspace=0.35, wspace=0.3)
         
@@ -1739,8 +1714,6 @@ class SequenceAnalysisManager:
         """
         Violin plots - FOCUS ON THE GAP!
         """
-        import matplotlib.pyplot as plt
-        
         methods = comparison_df['Method'].values
         n_methods = len(methods)
         
@@ -1906,8 +1879,6 @@ class SequenceAnalysisManager:
         """
         Plot violin plots of binding scores for each cluster (like Paper Panel C).
         """
-        import matplotlib.pyplot as plt
-        
         fig, ax = plt.subplots(figsize=(12, 8))
         
         # Prepare data for violin plot
@@ -1997,10 +1968,8 @@ class SequenceAnalysisManager:
         transparent_bg : bool, optional
             If True, saves the figure with a transparent background (default: True)
         """
-        from matplotlib.patches import Ellipse
         from matplotlib.colors import PowerNorm
-        from scipy.stats import chi2
-        
+
         if pca_analyzer.X_pca is None:
             raise ValueError("PCA must be fitted first!")
         
@@ -2677,9 +2646,7 @@ class SequenceAnalysisManager:
         """
         print("=== Starting Baseline Comparison with CV + Holdout ===")
         start_time = time.time()
-        
-        import pickle  # ✅ הוספה!
-        
+
         filter = CorrelationFilter(verbose=True)
         if self.data is None or self.val_data is None:
             data, val_data = self.load_data()
@@ -3365,10 +3332,7 @@ class SequenceAnalysisManager:
         
         # ===== 2. SEQUENCE COMPLEXITY (1 feature) =====
         print("DEBUG: Calculating sequence complexity...")
-        
-        from collections import Counter
-        import numpy as np
-        
+
         def calc_entropy(seq):
             """Calculate Shannon entropy"""
             counts = Counter(seq)
@@ -5288,7 +5252,6 @@ class SequenceAnalysisManager:
         start_time = time.time()
         
         try:
-            import pickle            
             # ===== STEP 1: DETERMINE MODEL PATHS =====
             print("\n" + "=" * 80)
             print("STEP 1: Loading model and data...")
@@ -5458,7 +5421,6 @@ class SequenceAnalysisManager:
             
         except Exception as e:
             print(f"ERROR: {e}")
-            import traceback
             traceback.print_exc()
             return None
 
@@ -6058,7 +6020,6 @@ class SequenceAnalysisManager:
 
         except Exception as e:
             print(f"❌ ERROR: {e}")
-            import traceback
             traceback.print_exc()
             return None
 
@@ -6157,7 +6118,7 @@ class SequenceAnalysisManager:
                     try:
                         pearson_r, pearson_p = pearsonr(kmer_encoded, scores_for_analysis)
                         spearman_r, spearman_p = spearmanr(kmer_encoded, scores_for_analysis)
-                    except:
+                    except (ValueError, TypeError):
                         pearson_r, pearson_p = np.nan, np.nan
                         spearman_r, spearman_p = np.nan, np.nan
                     
@@ -6253,9 +6214,7 @@ class SequenceAnalysisManager:
             print(f"\n{'='*80}")
             print("Creating visualizations...")
             print(f"{'='*80}")
-        
-        import matplotlib.pyplot as plt
-        
+
         fig, axes = plt.subplots(len(k_values), 1, figsize=(14, 4*len(k_values)))
         
         if len(k_values) == 1:
@@ -6342,8 +6301,6 @@ class SequenceAnalysisManager:
         """
         Analyze center effects via residuals using separate train/validation sets.
         """
-        from sklearn.metrics import r2_score, mean_squared_error
-        
         # ===== HELPER: SIMPLE FEATURE EXTRACTION =====
         def extract_features(sequences):
             """Extract simple k-mer and composition features."""
@@ -7165,12 +7122,10 @@ class SequenceAnalysisManager:
                 print(f"\n  Training simple global model...")
             
             # Use the same feature extraction as in residuals
-            from collections import Counter
-            
             def extract_features(sequences):
                 """Extract simple k-mer and composition features."""
                 features_list = []
-                
+
                 for seq in sequences:
                     features = {}
                     
@@ -7197,7 +7152,6 @@ class SequenceAnalysisManager:
             X_train = extract_features(df['full_sequence'].values)
             y_train = df['score'].values
             
-            import xgboost as xgb
             model = xgb.XGBRegressor(
                 n_estimators=60,
                 max_depth=3,
@@ -7211,7 +7165,6 @@ class SequenceAnalysisManager:
         else:
             # Use provided feature extraction
             def extract_features(sequences):
-                from collections import Counter
                 features_list = []
                 
                 for seq in sequences:
@@ -7543,10 +7496,6 @@ class SequenceAnalysisManager:
         list
             Top GT-only k-mers sorted by correlation
         """
-        import pandas as pd
-        import os
-        from itertools import product
-        
         kmer_names = {
             2: 'dinucleotide',
             3: 'trinucleotide',
@@ -7614,8 +7563,6 @@ class SequenceAnalysisManager:
         str
             Generated sequence (100% GT)
         """
-        import numpy as np
-        
         center_start, center_end = center_positions
         
         # Initialize with center
@@ -8350,10 +8297,9 @@ class SequenceAnalysisManager:
 
             return candidates_df
 
-            
+
         except Exception as e:
             print(f"❌ ERROR: {e}")
-            import traceback
             traceback.print_exc()
             return None
 
@@ -8398,10 +8344,6 @@ class SequenceAnalysisManager:
         pd.DataFrame
             Top centers with statistics and ranking
         """
-        import pandas as pd
-        import numpy as np
-        from scipy import stats
-        
         if verbose:
             print("="*80)
             print("AUTOMATED CENTER SELECTION FOR VALIDATION")
@@ -9706,7 +9648,6 @@ class SequenceAnalysisManager:
                 "bottom_kmers": bottom_kmers
             }
             try:
-                import json
                 with open(os.path.join(analyze_dir, "mid_kmer_significance.json"), 'w', encoding='utf-8') as f:
                     json.dump(summary, f, ensure_ascii=False, indent=2)
             except Exception as _:
@@ -9714,8 +9655,6 @@ class SequenceAnalysisManager:
 
             # Plots: histogram by group with threshold line
             try:
-                import matplotlib.pyplot as plt
-                import seaborn as sns
                 plots_dir = os.path.join(analyze_dir, "plots")
                 os.makedirs(plots_dir, exist_ok=True)
                 plt.figure(figsize=(10,6))
@@ -9734,7 +9673,6 @@ class SequenceAnalysisManager:
                 pass
 
         except Exception as e:
-            import traceback
             print(f"ERROR: Error in feature analysis: {e}")
             print(f"TRACEBACK: {traceback.format_exc()}")
             return None
@@ -9795,7 +9733,6 @@ class SequenceAnalysisManager:
         tuned_params_path = os.path.join(results_path, 'models', 'tuned_params.json')
         if tuning_cfg.get('use_tuned_params', True) and os.path.exists(tuned_params_path):
             try:
-                import json
                 with open(tuned_params_path, 'r') as f:
                     tuned_blob = json.load(f)
                 params.update(tuned_blob.get('params', {}))
@@ -9857,7 +9794,6 @@ class SequenceAnalysisManager:
             # Metrics
             y_pred_raw = model_obj.predict(dval)
             if is_classification:
-                from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
                 y_prob = y_pred_raw
                 y_pred_cls = (y_prob > 0.5).astype(int)
                 metrics = {
@@ -9940,7 +9876,6 @@ class SequenceAnalysisManager:
         # Save all + best
         models_dir = os.path.join(results_path, 'models')
         os.makedirs(models_dir, exist_ok=True)
-        import json as _json
         for m_type, entry in results.items():
             try:
                 model_obj = entry['model']
@@ -9953,7 +9888,7 @@ class SequenceAnalysisManager:
                     'model_path': save_path
                 }
                 with open(os.path.join(models_dir, f"{m_type}_model_info.json"), 'w') as f:
-                    _json.dump(meta, f, indent=4)
+                    json.dump(meta, f, indent=4)
                 print(f"Saved {m_type} model to {save_path}")
             except Exception as e:
                 print(f"WARNING: Failed saving {m_type}: {e}")
@@ -9963,7 +9898,7 @@ class SequenceAnalysisManager:
         best_model_path = os.path.join(models_dir, 'best_model.json')
         self.model.save_model(best_model_path)
         with open(os.path.join(models_dir,'best_model_info.json'),'w') as f:
-            _json.dump({
+            json.dump({
                 'best_model_type': best_model_type,
                 'best_features_type': best_model_type,
                 'metrics': self.model_metrics,
@@ -9981,7 +9916,6 @@ class SequenceAnalysisManager:
             # Load model info
             info_path = self._path("models", "best_model_info.json")
             if os.path.exists(info_path):
-                import json
                 with open(info_path, 'r') as f:
                     model_info = json.load(f)
                 

@@ -365,7 +365,7 @@ class ModelEvaluator:
         # Calculate AUC only if we have probability predictions
         try:
             auc = roc_auc_score(y_val, y_prob)
-        except:
+        except (ValueError, TypeError):
             auc = None
         
         # Confusion matrix
@@ -497,7 +497,7 @@ class ModelEvaluator:
                 if len(np.unique(y_true)) == 2:  # Binary classification
                     auc = roc_auc_score(y_true, y_pred)
                     metrics['auc'] = auc
-            except:
+            except (ValueError, TypeError):
                 # If AUC can't be calculated, just skip it
                 pass
                 

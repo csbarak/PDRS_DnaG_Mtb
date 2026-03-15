@@ -625,7 +625,7 @@ class FeatureSelector:
             try:
                 backward_features = self.fast_feature_selection(X, y, n_features_backward, effective_model_type)
                 print(f"Fallback feature selection complete. Selected {len(backward_features)} features.")
-            except:
+            except Exception:
                 print("Fallback also failed. Using forward features only.")
                 backward_features = []
         

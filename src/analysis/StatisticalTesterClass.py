@@ -450,7 +450,7 @@ class StatisticalTester:
             # Effect size (Cliff's delta)
             try:
                 cliff_d, _ = cliffs_delta(scores_above, scores_below)
-            except:
+            except (ValueError, TypeError):
                 cliff_d = np.nan
             
             # Determine significance and direction
@@ -666,7 +666,7 @@ class StatisticalTester:
             # Effect size (Cliff's delta)
             try:
                 cliff_d, _ = cliffs_delta(scores_above, scores_below)
-            except:
+            except (ValueError, TypeError):
                 cliff_d = np.nan
             
             # Determine significance and direction
@@ -861,7 +861,7 @@ class StatisticalTester:
             # Effect size (Cliff's delta)
             try:
                 cliff_d, _ = cliffs_delta(scores_present, scores_absent)
-            except:
+            except (ValueError, TypeError):
                 cliff_d = np.nan
             
             # Determine significance and direction

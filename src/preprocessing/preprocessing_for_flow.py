@@ -46,10 +46,10 @@ class FlowPreprocessor:
 
         Returns a new DataFrame with a "Sequence" column (placed right after id_col).
         """
-        map_df = pd.read_csv(seq_csv_path)
-        
         # Auto-detect separator (TSV vs CSV)
-        if seq_csv_path.endswith('.txt') or '\t' in open(seq_csv_path, 'r').readline():
+        with open(seq_csv_path, 'r') as f:
+            has_tab = '\t' in f.readline()
+        if seq_csv_path.endswith('.txt') or has_tab:
             map_df = pd.read_csv(seq_csv_path, sep='\t')
         else:
             map_df = pd.read_csv(seq_csv_path)
