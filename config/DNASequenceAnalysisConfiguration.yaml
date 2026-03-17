@@ -1,6 +1,6 @@
 # General settings
-data_path: "data/primase_Yp_700_train_data.csv"
-val_data_path: "data/primase_Yp_700_val_data.csv"
+data_path: "data/primase_MT_500_train_data.csv"
+val_data_path: "data/primase_MT_500_val_data.csv"
 results_path: "results"
 model_path: "models"
 target_column: "score"

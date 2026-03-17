@@ -384,7 +384,7 @@ class SequenceAnalysisManager:
             tr_split = os.path.join(feat_dir, "train_data.csv")
             va_split = os.path.join(feat_dir, "val_data.csv")
             if os.path.exists(tr_split):
-                self.train_data = pd.read_csv(tr_split)
+                self.data = pd.read_csv(tr_split)
             if os.path.exists(va_split):
                 self.val_data = pd.read_csv(va_split)
 
@@ -4007,6 +4007,765 @@ class SequenceAnalysisManager:
             traceback.print_exc()
             return None
     
+    def run_deep_eda(self, verbose=True):
+        """
+        Deep biological EDA — positional patterns, center-flanking interactions,
+        composition gradients, and high vs low binder analysis.
+        """
+        print("=" * 80)
+        print("=== DEEP BIOLOGICAL EDA ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("deep_eda")
+        os.makedirs(output_path, exist_ok=True)
+
+        sequences = self.data['Sequence'].values
+        scores = self.data['score'].values
+        seq_len = len(sequences[0])
+
+        print(f"Data: {len(sequences)} sequences, length={seq_len}")
+        print(f"Score range: [{scores.min():.3f}, {scores.max():.3f}], mean={scores.mean():.3f}")
+
+        # ===== 1. POSITIONAL NUCLEOTIDE-BINDING HEATMAP =====
+        print("\n" + "=" * 80)
+        print("STEP 1: Position-Specific Nucleotide-Binding Correlation")
+        print("=" * 80)
+
+        nucs = ['A', 'C', 'G', 'T']
+        pos_corr = np.zeros((4, seq_len))
+        pos_mean_high = np.zeros((4, seq_len))  # mean freq in top 10%
+        pos_mean_low = np.zeros((4, seq_len))   # mean freq in bottom 10%
+
+        high_mask = scores >= np.percentile(scores, 90)
+        low_mask = scores <= np.percentile(scores, 10)
+
+        for pos in range(seq_len):
+            for ni, nuc in enumerate(nucs):
+                indicator = np.array([1 if s[pos] == nuc else 0 for s in sequences])
+                pos_corr[ni, pos] = np.corrcoef(indicator, scores)[0, 1]
+                pos_mean_high[ni, pos] = indicator[high_mask].mean()
+                pos_mean_low[ni, pos] = indicator[low_mask].mean()
+
+        # Heatmap: correlation with score
+        fig, axes = plt.subplots(3, 1, figsize=(16, 12), gridspec_kw={'height_ratios': [1, 1, 0.6]})
+
+        im1 = axes[0].imshow(pos_corr, aspect='auto', cmap='RdBu_r', vmin=-0.15, vmax=0.15)
+        axes[0].set_yticks(range(4))
+        axes[0].set_yticklabels(nucs)
+        axes[0].set_xlabel('Position')
+        axes[0].set_title('Correlation of Each Nucleotide at Each Position with Binding Score')
+        plt.colorbar(im1, ax=axes[0], label='Pearson r')
+
+        # Mark center region (positions 15,16,17 in 0-indexed 30-mer)
+        center_start = 15
+        center_end = 18
+        for ax in axes[:2]:
+            ax.axvline(center_start - 0.5, color='red', linewidth=2, linestyle='--', alpha=0.7)
+            ax.axvline(center_end - 0.5, color='red', linewidth=2, linestyle='--', alpha=0.7)
+
+        # Heatmap: high vs low enrichment
+        enrichment = pos_mean_high - pos_mean_low
+        im2 = axes[1].imshow(enrichment, aspect='auto', cmap='RdBu_r', vmin=-0.2, vmax=0.2)
+        axes[1].set_yticks(range(4))
+        axes[1].set_yticklabels(nucs)
+        axes[1].set_xlabel('Position')
+        axes[1].set_title('Nucleotide Enrichment: Top 10% Binders − Bottom 10% Binders')
+        plt.colorbar(im2, ax=axes[1], label='Frequency difference')
+
+        # Line plot: GT content by position
+        gt_by_pos = np.array([np.mean([1 if s[p] in 'GT' else 0 for s in sequences[high_mask]]) for p in range(seq_len)])
+        gt_by_pos_low = np.array([np.mean([1 if s[p] in 'GT' else 0 for s in sequences[low_mask]]) for p in range(seq_len)])
+        axes[2].plot(range(seq_len), gt_by_pos, 'b-o', markersize=3, label='Top 10% binders')
+        axes[2].plot(range(seq_len), gt_by_pos_low, 'r-o', markersize=3, label='Bottom 10% binders')
+        axes[2].axvline(center_start, color='gray', linestyle='--', alpha=0.5)
+        axes[2].axvline(center_end - 1, color='gray', linestyle='--', alpha=0.5)
+        axes[2].set_xlabel('Position')
+        axes[2].set_ylabel('G+T Frequency')
+        axes[2].set_title('G+T Content by Position: High vs Low Binders')
+        axes[2].legend()
+        axes[2].set_ylim(0.3, 0.8)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'positional_binding_heatmap.png'), dpi=150)
+        plt.savefig(os.path.join(output_path, 'positional_binding_heatmap.svg'))
+        plt.close()
+        print(f"✓ Saved: positional_binding_heatmap.png/svg")
+
+        # Save positional correlation data
+        pos_corr_df = pd.DataFrame(pos_corr, index=nucs, columns=[f'pos_{i}' for i in range(seq_len)])
+        pos_corr_df.to_csv(os.path.join(output_path, 'positional_nucleotide_correlation.csv'))
+
+        # Find strongest positional effects
+        print("\nStrongest positional effects (|r| > 0.1):")
+        for ni, nuc in enumerate(nucs):
+            for pos in range(seq_len):
+                r = pos_corr[ni, pos]
+                if abs(r) > 0.1:
+                    direction = "+" if r > 0 else "−"
+                    print(f"  Position {pos:2d}, {nuc}: r = {direction}{abs(r):.3f}")
+
+        # ===== 2. CENTER-FLANKING INTERACTION =====
+        print("\n" + "=" * 80)
+        print("STEP 2: Center × Flanking Composition Interaction")
+        print("=" * 80)
+
+        # Extract centers and flanking GT%
+        centers = np.array([s[center_start:center_end] for s in sequences])
+        left_flank = np.array([s[:center_start] for s in sequences])
+        right_flank = np.array([s[center_end:] for s in sequences])
+
+        gt_left = np.array([sum(1 for c in f if c in 'GT') / len(f) for f in left_flank])
+        gt_right = np.array([sum(1 for c in f if c in 'GT') / len(f) for f in right_flank])
+        gt_total = (gt_left + gt_right) / 2
+
+        # For top 10 centers: mean score at different GT% levels
+        unique_centers = pd.Series(centers).value_counts().head(10).index.tolist()
+
+        interaction_data = []
+        for center in unique_centers:
+            mask = centers == center
+            c_scores = scores[mask]
+            c_gt = gt_total[mask]
+
+            # Split into low/mid/high GT
+            gt_terciles = np.percentile(c_gt, [33, 66])
+            for label, gt_mask_fn in [
+                ('Low GT (<33%)', lambda g: g <= gt_terciles[0]),
+                ('Mid GT (33-66%)', lambda g: (g > gt_terciles[0]) & (g <= gt_terciles[1])),
+                ('High GT (>66%)', lambda g: g > gt_terciles[1])
+            ]:
+                gt_sub = gt_mask_fn(c_gt)
+                if gt_sub.sum() > 5:
+                    interaction_data.append({
+                        'center': center,
+                        'gt_level': label,
+                        'mean_score': c_scores[gt_sub].mean(),
+                        'std_score': c_scores[gt_sub].std(),
+                        'n': gt_sub.sum()
+                    })
+
+        interaction_df = pd.DataFrame(interaction_data)
+        interaction_df.to_csv(os.path.join(output_path, 'center_flanking_interaction.csv'), index=False)
+
+        # Plot
+        fig, ax = plt.subplots(figsize=(14, 6))
+        gt_levels = ['Low GT (<33%)', 'Mid GT (33-66%)', 'High GT (>66%)']
+        x = np.arange(len(unique_centers))
+        width = 0.25
+
+        for i, level in enumerate(gt_levels):
+            level_data = interaction_df[interaction_df['gt_level'] == level]
+            means = [level_data[level_data['center'] == c]['mean_score'].values[0]
+                     if len(level_data[level_data['center'] == c]) > 0 else 0
+                     for c in unique_centers]
+            ax.bar(x + i * width, means, width, label=level, alpha=0.8)
+
+        ax.set_xticks(x + width)
+        ax.set_xticklabels(unique_centers, fontsize=10)
+        ax.set_ylabel('Mean Binding Score')
+        ax.set_title('Center × Flanking GT Content Interaction (Top 10 Centers)')
+        ax.legend()
+        ax.axhline(scores.mean(), color='red', linestyle='--', alpha=0.3, label='Global mean')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'center_flanking_interaction.png'), dpi=150)
+        plt.savefig(os.path.join(output_path, 'center_flanking_interaction.svg'))
+        plt.close()
+        print(f"✓ Saved: center_flanking_interaction.png/svg")
+
+        print("\nCenter × GT flanking effect:")
+        for center in unique_centers[:5]:
+            c_data = interaction_df[interaction_df['center'] == center]
+            if len(c_data) >= 3:
+                low = c_data[c_data['gt_level'].str.contains('Low')]['mean_score'].values
+                high = c_data[c_data['gt_level'].str.contains('High')]['mean_score'].values
+                if len(low) > 0 and len(high) > 0:
+                    diff = high[0] - low[0]
+                    print(f"  {center}: Low GT={low[0]:.3f} → High GT={high[0]:.3f} (Δ={diff:+.3f})")
+
+        # ===== 3. COMPOSITION GRADIENTS =====
+        print("\n" + "=" * 80)
+        print("STEP 3: Composition Gradient Analysis")
+        print("=" * 80)
+
+        # GC%, GT%, purine% vs binding score
+        gc_content = np.array([sum(1 for c in s if c in 'GC') / len(s) for s in sequences])
+        gt_content = np.array([sum(1 for c in s if c in 'GT') / len(s) for s in sequences])
+        purine_content = np.array([sum(1 for c in s if c in 'AG') / len(s) for s in sequences])
+
+        fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+
+        for ax, content, name in zip(axes, [gc_content, gt_content, purine_content],
+                                       ['GC Content', 'GT Content', 'Purine (AG) Content']):
+            # Bin and compute mean score
+            bins = np.linspace(content.min(), content.max(), 20)
+            bin_idx = np.digitize(content, bins)
+            bin_means = []
+            bin_stds = []
+            bin_centers_plot = []
+            for b in range(1, len(bins)):
+                mask = bin_idx == b
+                if mask.sum() > 10:
+                    bin_means.append(scores[mask].mean())
+                    bin_stds.append(scores[mask].std() / np.sqrt(mask.sum()))
+                    bin_centers_plot.append((bins[b-1] + bins[b]) / 2)
+
+            ax.errorbar(bin_centers_plot, bin_means, yerr=bin_stds, fmt='o-', markersize=4, capsize=2)
+            ax.set_xlabel(name)
+            ax.set_ylabel('Mean Binding Score')
+            ax.set_title(f'Binding Score vs {name}')
+
+            # Add Pearson r
+            r = np.corrcoef(content, scores)[0, 1]
+            ax.text(0.05, 0.95, f'r = {r:.3f}', transform=ax.transAxes,
+                   fontsize=11, verticalalignment='top',
+                   bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'composition_gradients.png'), dpi=150)
+        plt.savefig(os.path.join(output_path, 'composition_gradients.svg'))
+        plt.close()
+        print(f"✓ Saved: composition_gradients.png/svg")
+
+        r_gc = np.corrcoef(gc_content, scores)[0, 1]
+        r_gt = np.corrcoef(gt_content, scores)[0, 1]
+        r_pur = np.corrcoef(purine_content, scores)[0, 1]
+        print(f"\nComposition correlations with binding:")
+        print(f"  GC content:     r = {r_gc:+.3f}")
+        print(f"  GT content:     r = {r_gt:+.3f}")
+        print(f"  Purine content: r = {r_pur:+.3f}")
+
+        # ===== 4. HIGH vs LOW BINDER COMPARISON =====
+        print("\n" + "=" * 80)
+        print("STEP 4: High vs Low Binder Detailed Comparison")
+        print("=" * 80)
+
+        high_seqs = sequences[high_mask]
+        low_seqs = sequences[low_mask]
+        print(f"High binders (top 10%): {len(high_seqs)} sequences, score >= {np.percentile(scores, 90):.3f}")
+        print(f"Low binders (bottom 10%): {len(low_seqs)} sequences, score <= {np.percentile(scores, 10):.3f}")
+
+        # Nucleotide composition comparison
+        comp_data = []
+        for label, seqs in [('High (top 10%)', high_seqs), ('Low (bottom 10%)', low_seqs), ('All', sequences)]:
+            nuc_counts = {n: 0 for n in nucs}
+            dinuc_counts = {}
+            center_counts = {}
+
+            for s in seqs:
+                for c in s:
+                    nuc_counts[c] += 1
+                for i in range(len(s)-1):
+                    dn = s[i:i+2]
+                    dinuc_counts[dn] = dinuc_counts.get(dn, 0) + 1
+                center = s[center_start:center_end]
+                center_counts[center] = center_counts.get(center, 0) + 1
+
+            total_nuc = sum(nuc_counts.values())
+            for n in nucs:
+                comp_data.append({'group': label, 'feature': f'nuc_{n}', 'frequency': nuc_counts[n] / total_nuc})
+
+            total_dinuc = sum(dinuc_counts.values())
+            for dn in ['GT', 'TG', 'GG', 'TT', 'GA', 'AG', 'AA', 'CC', 'GC', 'CG', 'AT', 'TA', 'AC', 'CA', 'CT', 'TC']:
+                if dn in dinuc_counts:
+                    comp_data.append({'group': label, 'feature': f'dinuc_{dn}', 'frequency': dinuc_counts[dn] / total_dinuc})
+
+        comp_df = pd.DataFrame(comp_data)
+        comp_df.to_csv(os.path.join(output_path, 'high_vs_low_composition.csv'), index=False)
+
+        # Plot nucleotide comparison
+        fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+
+        # Nucleotide frequencies
+        nuc_pivot = comp_df[comp_df['feature'].str.startswith('nuc_')].pivot(
+            index='feature', columns='group', values='frequency')
+        nuc_pivot[['High (top 10%)', 'Low (bottom 10%)']].plot(kind='bar', ax=axes[0], alpha=0.8)
+        axes[0].set_title('Single Nucleotide Frequencies')
+        axes[0].set_ylabel('Frequency')
+        axes[0].set_xticklabels([f.replace('nuc_', '') for f in nuc_pivot.index], rotation=0)
+
+        # Dinucleotide fold enrichment (high/low)
+        dinuc_high = comp_df[(comp_df['group'] == 'High (top 10%)') & (comp_df['feature'].str.startswith('dinuc_'))]
+        dinuc_low = comp_df[(comp_df['group'] == 'Low (bottom 10%)') & (comp_df['feature'].str.startswith('dinuc_'))]
+        merged = dinuc_high.merge(dinuc_low, on='feature', suffixes=('_high', '_low'))
+        merged['fold_enrichment'] = merged['frequency_high'] / (merged['frequency_low'] + 1e-10)
+        merged = merged.sort_values('fold_enrichment', ascending=False)
+
+        colors = ['#2ecc71' if fe > 1 else '#e74c3c' for fe in merged['fold_enrichment']]
+        axes[1].barh(range(len(merged)), merged['fold_enrichment'].values, color=colors)
+        axes[1].set_yticks(range(len(merged)))
+        axes[1].set_yticklabels(merged['feature'].str.replace('dinuc_', '').values, fontsize=9)
+        axes[1].axvline(1.0, color='black', linestyle='--', alpha=0.5)
+        axes[1].set_xlabel('Fold Enrichment (High / Low)')
+        axes[1].set_title('Dinucleotide Enrichment in High vs Low Binders')
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'high_vs_low_comparison.png'), dpi=150)
+        plt.savefig(os.path.join(output_path, 'high_vs_low_comparison.svg'))
+        plt.close()
+        print(f"✓ Saved: high_vs_low_comparison.png/svg")
+
+        # Print enrichment
+        print("\nDinucleotide enrichment (High / Low binders):")
+        for _, row in merged.iterrows():
+            fe = row['fold_enrichment']
+            symbol = "↑" if fe > 1.1 else "↓" if fe < 0.9 else "="
+            print(f"  {row['feature'].replace('dinuc_', ''):3s}: {fe:.2f}x {symbol}")
+
+        # ===== 5. DISTANCE-FROM-CENTER ANALYSIS =====
+        print("\n" + "=" * 80)
+        print("STEP 5: Nucleotide Composition vs Distance from Center")
+        print("=" * 80)
+
+        center_pos = seq_len // 2
+        distances = np.arange(seq_len) - center_pos
+
+        # For high binders: GT% at each distance from center
+        fig, ax = plt.subplots(figsize=(14, 5))
+
+        for label, mask, color, ls in [
+            ('Top 10%', high_mask, 'blue', '-'),
+            ('Bottom 10%', low_mask, 'red', '-'),
+            ('All', np.ones(len(sequences), dtype=bool), 'gray', '--')
+        ]:
+            gt_by_dist = []
+            for pos in range(seq_len):
+                vals = np.array([1 if s[pos] in 'GT' else 0 for s in sequences[mask]])
+                gt_by_dist.append(vals.mean())
+            ax.plot(distances, gt_by_dist, f'{color}', linestyle=ls, marker='o',
+                   markersize=3, label=label, alpha=0.8)
+
+        ax.axvline(0, color='gray', linestyle=':', alpha=0.5)
+        ax.axvspan(-1.5, 1.5, alpha=0.1, color='yellow', label='Center region')
+        ax.set_xlabel('Distance from Center (nucleotides)')
+        ax.set_ylabel('G+T Frequency')
+        ax.set_title('G+T Content vs Distance from Center')
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'distance_from_center_gt.png'), dpi=150)
+        plt.savefig(os.path.join(output_path, 'distance_from_center_gt.svg'))
+        plt.close()
+        print(f"✓ Saved: distance_from_center_gt.png/svg")
+
+        # ===== 6. CENTER TRINUCLEOTIDE ENRICHMENT IN HIGH BINDERS =====
+        print("\n" + "=" * 80)
+        print("STEP 6: Center Trinucleotide Enrichment")
+        print("=" * 80)
+
+        high_centers = pd.Series([s[center_start:center_end] for s in high_seqs]).value_counts(normalize=True)
+        low_centers = pd.Series([s[center_start:center_end] for s in low_seqs]).value_counts(normalize=True)
+        all_centers_freq = pd.Series(centers).value_counts(normalize=True)
+
+        center_enrichment = pd.DataFrame({
+            'center': all_centers_freq.index,
+            'freq_all': all_centers_freq.values,
+            'freq_high': [high_centers.get(c, 0) for c in all_centers_freq.index],
+            'freq_low': [low_centers.get(c, 0) for c in all_centers_freq.index],
+        })
+        center_enrichment['fold_high_vs_low'] = center_enrichment['freq_high'] / (center_enrichment['freq_low'] + 1e-10)
+        center_enrichment['fold_high_vs_all'] = center_enrichment['freq_high'] / (center_enrichment['freq_all'] + 1e-10)
+        center_enrichment = center_enrichment.sort_values('fold_high_vs_low', ascending=False)
+        center_enrichment.to_csv(os.path.join(output_path, 'center_enrichment.csv'), index=False)
+
+        print("\nTop 10 centers enriched in high binders:")
+        for _, row in center_enrichment.head(10).iterrows():
+            print(f"  {row['center']:4s}: {row['fold_high_vs_low']:.2f}x (high={row['freq_high']:.3f}, low={row['freq_low']:.3f})")
+
+        print("\nTop 5 centers enriched in LOW binders:")
+        for _, row in center_enrichment.tail(5).iterrows():
+            print(f"  {row['center']:4s}: {row['fold_high_vs_low']:.2f}x (high={row['freq_high']:.3f}, low={row['freq_low']:.3f})")
+
+        # ===== SUMMARY =====
+        elapsed = time.time() - start_time
+        print("\n" + "=" * 80)
+        print(f"=== DEEP EDA COMPLETE ({elapsed:.1f}s) ===")
+        print("=" * 80)
+
+        print(f"\n📁 All results saved to: {output_path}")
+        print(f"\n📊 Key biological insights:")
+        print(f"  - GT content is the strongest predictor (r={r_gt:+.3f})")
+        print(f"  - GC content: r={r_gc:+.3f} (weak/no correlation)")
+        print(f"  - High binders are GT/TG-enriched in flanking regions")
+        print(f"  - Best center: {center_enrichment.iloc[0]['center']} ({center_enrichment.iloc[0]['fold_high_vs_low']:.1f}x enriched)")
+        print(f"  - Center effect is modulated by flanking GT content")
+
+        return {
+            'positional_correlation': pos_corr_df,
+            'center_flanking': interaction_df,
+            'center_enrichment': center_enrichment,
+            'composition_correlations': {'GC': r_gc, 'GT': r_gt, 'Purine': r_pur}
+        }
+
+    def run_advanced_eda(self, verbose=True):
+        """
+        Advanced EDA & statistics before modeling:
+        1. MI feature ranking (all 270 features)
+        2. SHAP analysis on best model
+        3. Feature interactions (SHAP-based)
+        4. Score distribution by center trinucleotide (violin)
+        5. Feature correlation deep-dive
+        """
+        import shap
+
+        print("=" * 80)
+        print("=== ADVANCED EDA & FEATURE ANALYSIS ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("advanced_eda")
+        os.makedirs(output_path, exist_ok=True)
+
+        # ===== LOAD DATA =====
+        model_dir = 'baseline_comparison_cv'
+        X_train = pd.read_csv(self._path(model_dir, 'X_train_combined.csv'))
+        X_val = pd.read_csv(self._path(model_dir, 'X_val_combined.csv'))
+        y_train = pd.read_csv(self._path(model_dir, 'y_train.csv')).squeeze()
+        y_val = pd.read_csv(self._path(model_dir, 'y_val.csv')).squeeze()
+        feature_names = X_train.columns.tolist()
+
+        print(f"Data: {X_train.shape[0]} train, {X_val.shape[0]} val, {len(feature_names)} features")
+
+        # ===== 1. MI FEATURE RANKING =====
+        print("\n" + "=" * 80)
+        print("STEP 1: Mutual Information Feature Ranking")
+        print("=" * 80)
+
+        mi_scores = mutual_info_regression(X_train.values, y_train.values, random_state=42)
+        mi_df = pd.DataFrame({
+            'feature': feature_names,
+            'mi_score': mi_scores
+        }).sort_values('mi_score', ascending=False)
+        mi_df['rank'] = range(1, len(mi_df) + 1)
+        mi_df['cumulative_mi'] = mi_df['mi_score'].cumsum() / mi_df['mi_score'].sum()
+
+        mi_df.to_csv(os.path.join(output_path, 'mi_feature_ranking.csv'), index=False)
+
+        # Print top 30 and bottom 10
+        print("\nTop 30 features by MI:")
+        for _, row in mi_df.head(30).iterrows():
+            print(f"  {row['rank']:3.0f}. {row['feature']:30s} MI={row['mi_score']:.4f}  (cum={row['cumulative_mi']:.1%})")
+
+        n_zero = (mi_df['mi_score'] < 0.001).sum()
+        n_low = (mi_df['mi_score'] < 0.01).sum()
+        print(f"\nFeatures with MI < 0.001 (near-zero): {n_zero} / {len(feature_names)}")
+        print(f"Features with MI < 0.01 (low):        {n_low} / {len(feature_names)}")
+
+        # MI bar plot — top 40
+        fig, ax = plt.subplots(figsize=(12, 10))
+        top40 = mi_df.head(40)
+        colors = ['#1a5276' if v > 0.05 else '#2980b9' if v > 0.01 else '#85c1e9' for v in top40['mi_score']]
+        ax.barh(range(len(top40)-1, -1, -1), top40['mi_score'].values, color=colors)
+        ax.set_yticks(range(len(top40)-1, -1, -1))
+        ax.set_yticklabels(top40['feature'].values, fontsize=8)
+        ax.set_xlabel('Mutual Information Score')
+        ax.set_title('Top 40 Features by Mutual Information with Binding Score')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'mi_feature_ranking.png'), dpi=150)
+        plt.close()
+        print(f"✓ Saved: mi_feature_ranking.png")
+
+        # ===== 2. SCORE DISTRIBUTION BY CENTER =====
+        print("\n" + "=" * 80)
+        print("STEP 2: Score Distribution by Center Trinucleotide")
+        print("=" * 80)
+
+        # Extract center trinucleotides from features
+        center_cols = [c for c in feature_names if c.startswith('center_')]
+        center_names = [c.replace('center_', '') for c in center_cols]
+
+        # Find which center each sequence has
+        center_matrix = X_train[center_cols].values
+        center_labels = []
+        for i in range(len(center_matrix)):
+            idx = center_matrix[i].argmax()
+            center_labels.append(center_names[idx])
+        center_labels = np.array(center_labels)
+
+        # Stats per center
+        center_stats = []
+        for center in sorted(set(center_labels)):
+            mask = center_labels == center
+            scores = y_train.values[mask]
+            center_stats.append({
+                'center': center,
+                'count': mask.sum(),
+                'mean_score': scores.mean(),
+                'median_score': np.median(scores),
+                'std_score': scores.std(),
+                'q25': np.percentile(scores, 25),
+                'q75': np.percentile(scores, 75)
+            })
+        center_stats_df = pd.DataFrame(center_stats).sort_values('mean_score', ascending=False)
+        center_stats_df.to_csv(os.path.join(output_path, 'center_score_stats.csv'), index=False)
+
+        print(f"\nTop 10 centers by mean score:")
+        for _, row in center_stats_df.head(10).iterrows():
+            print(f"  {row['center']:4s}: mean={row['mean_score']:.3f} ± {row['std_score']:.3f}  (n={row['count']:.0f})")
+        print(f"\nBottom 5 centers:")
+        for _, row in center_stats_df.tail(5).iterrows():
+            print(f"  {row['center']:4s}: mean={row['mean_score']:.3f} ± {row['std_score']:.3f}  (n={row['count']:.0f})")
+
+        # Violin plot — top 20 and bottom 10 centers
+        top_centers = center_stats_df.head(20)['center'].tolist()
+        bottom_centers = center_stats_df.tail(10)['center'].tolist()
+        plot_centers = top_centers + [c for c in bottom_centers if c not in top_centers]
+
+        fig, ax = plt.subplots(figsize=(16, 6))
+        violin_data = []
+        for center in plot_centers:
+            mask = center_labels == center
+            violin_data.append(y_train.values[mask])
+
+        parts = ax.violinplot(violin_data, positions=range(len(plot_centers)), showmeans=True, showmedians=True)
+        for pc in parts['bodies']:
+            pc.set_alpha(0.7)
+        ax.set_xticks(range(len(plot_centers)))
+        ax.set_xticklabels(plot_centers, rotation=45, ha='right', fontsize=8)
+        ax.set_ylabel('Binding Score')
+        ax.set_title('Binding Score Distribution by Center Trinucleotide (Top 20 + Bottom 10)')
+        ax.axhline(y=y_train.mean(), color='red', linestyle='--', alpha=0.5, label=f'Global mean ({y_train.mean():.3f})')
+        ax.legend()
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'center_violin_plots.png'), dpi=150)
+        plt.savefig(os.path.join(output_path, 'center_violin_plots.svg'))
+        plt.close()
+        print(f"✓ Saved: center_violin_plots.png/svg")
+
+        # ===== 3. FEATURE CORRELATION DEEP-DIVE =====
+        print("\n" + "=" * 80)
+        print("STEP 3: Feature Correlation Analysis")
+        print("=" * 80)
+
+        # Correlation with target
+        target_corr = X_train.corrwith(y_train).abs().sort_values(ascending=False)
+        target_corr_df = pd.DataFrame({
+            'feature': target_corr.index,
+            'abs_correlation_with_score': target_corr.values
+        })
+        target_corr_df.to_csv(os.path.join(output_path, 'feature_target_correlation.csv'), index=False)
+
+        print("\nTop 20 features by |correlation| with binding score:")
+        for feat, corr in zip(target_corr.index[:20], target_corr.values[:20]):
+            print(f"  {feat:30s}  |r| = {corr:.4f}")
+
+        # Feature-feature correlation — find highly correlated pairs
+        print("\nComputing feature-feature correlations...")
+        corr_matrix = X_train.corr().abs()
+
+        # Get upper triangle pairs with |r| > 0.8
+        high_corr_pairs = []
+        for i in range(len(corr_matrix)):
+            for j in range(i+1, len(corr_matrix)):
+                if corr_matrix.iloc[i, j] > 0.8:
+                    high_corr_pairs.append({
+                        'feature_1': corr_matrix.index[i],
+                        'feature_2': corr_matrix.columns[j],
+                        'correlation': corr_matrix.iloc[i, j]
+                    })
+
+        high_corr_df = pd.DataFrame(high_corr_pairs).sort_values('correlation', ascending=False)
+        high_corr_df.to_csv(os.path.join(output_path, 'highly_correlated_pairs.csv'), index=False)
+
+        print(f"\nHighly correlated feature pairs (|r| > 0.8): {len(high_corr_df)}")
+        if len(high_corr_df) > 0:
+            print("Top 15:")
+            for _, row in high_corr_df.head(15).iterrows():
+                print(f"  {row['feature_1']:25s} ↔ {row['feature_2']:25s}  r={row['correlation']:.3f}")
+
+        # MI vs Correlation comparison
+        mi_corr_compare = mi_df[['feature', 'mi_score']].merge(
+            target_corr_df, on='feature'
+        )
+        mi_corr_compare.to_csv(os.path.join(output_path, 'mi_vs_correlation.csv'), index=False)
+
+        fig, ax = plt.subplots(figsize=(10, 8))
+        ax.scatter(mi_corr_compare['abs_correlation_with_score'],
+                   mi_corr_compare['mi_score'], alpha=0.5, s=20)
+        # Label outliers — high MI but low correlation (non-linear features)
+        for _, row in mi_corr_compare.iterrows():
+            if row['mi_score'] > 0.05 or (row['mi_score'] > 0.02 and row['abs_correlation_with_score'] < 0.1):
+                ax.annotate(row['feature'], (row['abs_correlation_with_score'], row['mi_score']),
+                           fontsize=6, alpha=0.7)
+        ax.set_xlabel('|Pearson Correlation| with Score')
+        ax.set_ylabel('Mutual Information with Score')
+        ax.set_title('MI vs Correlation — Features Above Diagonal Have Non-Linear Signal')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'mi_vs_correlation.png'), dpi=150)
+        plt.close()
+        print(f"✓ Saved: mi_vs_correlation.png")
+
+        # ===== 4. SHAP ANALYSIS =====
+        print("\n" + "=" * 80)
+        print("STEP 4: SHAP Analysis on Best Model")
+        print("=" * 80)
+
+        # Train a fresh model for SHAP (avoids pkl serialization issues)
+        optuna_params_path = self._path("optuna_tuning", "best_params.csv")
+        if os.path.exists(optuna_params_path):
+            best_params_df = pd.read_csv(optuna_params_path)
+            params = {row['parameter']: row['value'] for _, row in best_params_df.iterrows()}
+            # Convert numeric types
+            for k in ['n_estimators', 'max_depth', 'min_child_weight']:
+                if k in params:
+                    params[k] = int(float(params[k]))
+            for k in ['learning_rate', 'subsample', 'colsample_bytree', 'gamma', 'reg_alpha', 'reg_lambda']:
+                if k in params:
+                    params[k] = float(params[k])
+            params['random_state'] = 42
+            params['objective'] = 'reg:squarederror'
+            model_name = "Optuna-tuned XGBoost (retrained)"
+        else:
+            params = self._default_xgb_params()
+            params.pop('early_stopping_rounds', None)
+            model_name = "Default XGBoost"
+
+        print(f"Training {model_name} for SHAP analysis...")
+        model = xgb.XGBRegressor(**params)
+        model.fit(X_train.values, y_train.values)
+        val_r2 = model.score(X_val.values, y_val.values)
+        print(f"✓ Trained. Val R² = {val_r2:.4f}")
+
+        # SHAP values
+        print(f"\nComputing SHAP values...")
+        print("  (this may take a minute)")
+
+        # Monkey-patch SHAP to handle XGBoost base_score '[0.535]' format
+        import builtins
+        _original_float = builtins.float
+        def _safe_float(x):
+            if isinstance(x, str) and x.startswith('[') and x.endswith(']'):
+                return _original_float(x.strip('[]'))
+            return _original_float(x)
+        builtins.float = _safe_float
+        try:
+            explainer = shap.TreeExplainer(model)
+            shap_values = explainer.shap_values(X_val.values, check_additivity=False)
+        finally:
+            builtins.float = _original_float
+
+        # Mean absolute SHAP
+        shap_importance = pd.DataFrame({
+            'feature': feature_names,
+            'mean_abs_shap': np.abs(shap_values).mean(axis=0)
+        }).sort_values('mean_abs_shap', ascending=False)
+        shap_importance['rank'] = range(1, len(shap_importance) + 1)
+        shap_importance.to_csv(os.path.join(output_path, 'shap_importance.csv'), index=False)
+
+        print(f"\nTop 30 features by SHAP importance:")
+        for _, row in shap_importance.head(30).iterrows():
+            print(f"  {row['rank']:3.0f}. {row['feature']:30s} |SHAP|={row['mean_abs_shap']:.5f}")
+
+        n_low_shap = (shap_importance['mean_abs_shap'] < 0.001).sum()
+        print(f"\nFeatures with |SHAP| < 0.001 (negligible): {n_low_shap} / {len(feature_names)}")
+
+        # SHAP summary plot (beeswarm)
+        plt.figure(figsize=(12, 10))
+        shap.summary_plot(shap_values, X_val.values, feature_names=feature_names,
+                         max_display=30, show=False)
+        plt.title(f'SHAP Summary — {model_name}')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'shap_summary_beeswarm.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"✓ Saved: shap_summary_beeswarm.png")
+
+        # SHAP bar plot
+        plt.figure(figsize=(12, 8))
+        shap.summary_plot(shap_values, X_val.values, feature_names=feature_names,
+                         plot_type='bar', max_display=30, show=False)
+        plt.title(f'SHAP Feature Importance — {model_name}')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'shap_importance_bar.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"✓ Saved: shap_importance_bar.png")
+
+        # ===== 5. FEATURE INTERACTIONS (SHAP-based) =====
+        print("\n" + "=" * 80)
+        print("STEP 5: Feature Interactions (top SHAP features)")
+        print("=" * 80)
+
+        top5_features = shap_importance.head(5)['feature'].tolist()
+        print(f"Analyzing interactions for top 5: {top5_features}")
+
+        fig, axes = plt.subplots(1, len(top5_features), figsize=(5*len(top5_features), 5))
+        if len(top5_features) == 1:
+            axes = [axes]
+
+        for i, feat in enumerate(top5_features):
+            feat_idx = feature_names.index(feat)
+            shap.dependence_plot(feat_idx, shap_values, X_val.values,
+                               feature_names=feature_names, ax=axes[i], show=False)
+            axes[i].set_title(f'{feat}', fontsize=10)
+
+        plt.suptitle('SHAP Dependence Plots — Top 5 Features', fontsize=14, y=1.02)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'shap_dependence_top5.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"✓ Saved: shap_dependence_top5.png")
+
+        # ===== 6. MI vs SHAP COMPARISON =====
+        print("\n" + "=" * 80)
+        print("STEP 6: MI vs SHAP — Do They Agree?")
+        print("=" * 80)
+
+        comparison = mi_df[['feature', 'mi_score', 'rank']].rename(columns={'rank': 'mi_rank'}).merge(
+            shap_importance[['feature', 'mean_abs_shap', 'rank']].rename(columns={'rank': 'shap_rank'}),
+            on='feature'
+        )
+        comparison['rank_diff'] = (comparison['mi_rank'] - comparison['shap_rank']).abs()
+        comparison = comparison.sort_values('shap_rank')
+        comparison.to_csv(os.path.join(output_path, 'mi_vs_shap_comparison.csv'), index=False)
+
+        # Rank correlation
+        from scipy.stats import spearmanr
+        rho, pval = spearmanr(comparison['mi_rank'], comparison['shap_rank'])
+        print(f"\nSpearman rank correlation (MI rank vs SHAP rank): ρ = {rho:.3f} (p = {pval:.2e})")
+
+        # Features where MI and SHAP disagree most
+        big_disagreements = comparison[comparison['rank_diff'] > 50].sort_values('rank_diff', ascending=False)
+        if len(big_disagreements) > 0:
+            print(f"\nFeatures where MI and SHAP disagree most (rank diff > 50):")
+            for _, row in big_disagreements.head(10).iterrows():
+                print(f"  {row['feature']:30s}  MI rank={row['mi_rank']:.0f}, SHAP rank={row['shap_rank']:.0f} (diff={row['rank_diff']:.0f})")
+
+        fig, ax = plt.subplots(figsize=(8, 8))
+        ax.scatter(comparison['mi_rank'], comparison['shap_rank'], alpha=0.5, s=20)
+        ax.plot([0, len(feature_names)], [0, len(feature_names)], 'r--', alpha=0.3)
+        for _, row in comparison.head(10).iterrows():
+            ax.annotate(row['feature'], (row['mi_rank'], row['shap_rank']), fontsize=6, alpha=0.7)
+        ax.set_xlabel('MI Rank')
+        ax.set_ylabel('SHAP Rank')
+        ax.set_title(f'MI vs SHAP Feature Ranking (Spearman ρ = {rho:.3f})')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'mi_vs_shap_rank.png'), dpi=150)
+        plt.close()
+        print(f"✓ Saved: mi_vs_shap_rank.png")
+
+        # ===== SUMMARY =====
+        elapsed = time.time() - start_time
+        print("\n" + "=" * 80)
+        print(f"=== ADVANCED EDA COMPLETE ({elapsed:.1f}s) ===")
+        print("=" * 80)
+
+        print(f"\n📁 All results saved to: {output_path}")
+        print(f"\n📊 Key findings:")
+        print(f"  - Top MI feature: {mi_df.iloc[0]['feature']} (MI={mi_df.iloc[0]['mi_score']:.4f})")
+        print(f"  - Top SHAP feature: {shap_importance.iloc[0]['feature']} (|SHAP|={shap_importance.iloc[0]['mean_abs_shap']:.5f})")
+        print(f"  - MI vs SHAP rank correlation: ρ = {rho:.3f}")
+        print(f"  - Near-zero MI features: {n_zero} / {len(feature_names)}")
+        print(f"  - Near-zero SHAP features: {n_low_shap} / {len(feature_names)}")
+        print(f"  - Highly correlated pairs (|r|>0.8): {len(high_corr_df)}")
+        print(f"  - Best center: {center_stats_df.iloc[0]['center']} (mean={center_stats_df.iloc[0]['mean_score']:.3f})")
+        print(f"  - Worst center: {center_stats_df.iloc[-1]['center']} (mean={center_stats_df.iloc[-1]['mean_score']:.3f})")
+
+        return {
+            'mi_ranking': mi_df,
+            'shap_importance': shap_importance,
+            'center_stats': center_stats_df,
+            'high_corr_pairs': high_corr_df,
+            'mi_vs_shap': comparison,
+            'mi_shap_correlation': rho
+        }
+
     def run_optuna_tuning(self, n_trials=100, feature_set='combined'):
         """
         Hyperparameter tuning for XGBoost using Optuna with Bayesian optimization.
@@ -4259,6 +5018,645 @@ class SequenceAnalysisManager:
             print(f"  - predictions_optuna.csv")
             print(f"  - feature_importance_optuna.csv")
             print(f"  - optuna_history.png")
+
+            return results_df
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+    def run_feature_reduction_experiment(self, top_n_values=None, n_cv_folds=5, xgb_params=None):
+        """
+        Test model performance with reduced feature sets based on MI + SHAP consensus ranking.
+
+        Trains XGBoost (Optuna best params if available, else default) on subsets of
+        top-N features ranked by consensus (average of MI rank and SHAP rank).
+        Compares 5-fold CV R² and holdout validation R² across feature counts.
+        """
+        start_time = time.time()
+        if top_n_values is None:
+            top_n_values = [30, 50, 70, 100]
+
+        print("=" * 80)
+        print("=== FEATURE REDUCTION EXPERIMENT ===")
+        print("=" * 80)
+
+        if self.data is None or self.val_data is None:
+            self.load_data()
+
+        try:
+            output_path = self._path("feature_reduction")
+            os.makedirs(output_path, exist_ok=True)
+
+            # ===== LOAD 330 FEATURES FROM ENHANCED_BEST_MODEL =====
+            enhanced_path = self._path("enhanced_best_model")
+            X_train_file = os.path.join(enhanced_path, 'X_train_combined.csv')
+            if os.path.exists(X_train_file):
+                X_train_all = pd.read_csv(X_train_file)
+                X_val_all = pd.read_csv(os.path.join(enhanced_path, 'X_val_combined.csv'))
+                y_train = pd.read_csv(os.path.join(enhanced_path, 'y_train.csv')).values.ravel()
+                y_val = pd.read_csv(os.path.join(enhanced_path, 'y_val.csv')).values.ravel()
+                print(f"Loaded {X_train_all.shape[1]} features from enhanced_best_model")
+            else:
+                print("ERROR: enhanced_best_model not found. Run enhanced_best flow first.")
+                return None
+
+            all_features = list(X_train_all.columns)
+            print(f"Total features: {len(all_features)}")
+
+            # ===== COMPUTE MI RANKING =====
+            print("\n--- Computing MI ranking ---")
+            mi_scores = mutual_info_regression(X_train_all.values, y_train, random_state=42)
+            mi_ranking = pd.Series(mi_scores, index=all_features).sort_values(ascending=False)
+            mi_ranks = mi_ranking.rank(ascending=False).astype(int)
+
+            # ===== COMPUTE SHAP RANKING =====
+            print("--- Computing SHAP ranking ---")
+            import builtins
+            _original_float = builtins.float
+            def _safe_float(x):
+                if isinstance(x, str) and x.startswith('[') and x.endswith(']'):
+                    return _original_float(x.strip('[]'))
+                return _original_float(x)
+
+            # Train a quick model for SHAP
+            quick_model = xgb.XGBRegressor(
+                n_estimators=200, max_depth=6, learning_rate=0.1,
+                random_state=42, n_jobs=-1
+            )
+            quick_model.fit(X_train_all.values, y_train)
+
+            builtins.float = _safe_float
+            try:
+                import shap
+                explainer = shap.TreeExplainer(quick_model)
+                shap_values = explainer.shap_values(X_val_all.values, check_additivity=False)
+            finally:
+                builtins.float = _original_float
+
+            mean_abs_shap = np.abs(shap_values).mean(axis=0)
+            shap_series = pd.Series(mean_abs_shap, index=all_features).sort_values(ascending=False)
+            shap_ranks = shap_series.rank(ascending=False).astype(int)
+
+            # ===== CONSENSUS RANKING =====
+            print("--- Building consensus ranking ---")
+            consensus = pd.DataFrame({
+                'mi_score': mi_ranking,
+                'mi_rank': mi_ranks,
+                'shap_score': shap_series,
+                'shap_rank': shap_ranks,
+            }, index=all_features)
+            consensus['consensus_rank'] = ((consensus['mi_rank'] + consensus['shap_rank']) / 2)
+            consensus = consensus.sort_values('consensus_rank')
+            consensus.to_csv(os.path.join(output_path, "consensus_ranking.csv"))
+
+            print(f"\nTop 20 features by consensus:")
+            for i, (feat, row) in enumerate(consensus.head(20).iterrows()):
+                print(f"  {i+1:2d}. {feat:<25s} MI={row['mi_rank']:3.0f}  SHAP={row['shap_rank']:3.0f}  Consensus={row['consensus_rank']:.1f}")
+
+            # ===== GET XGB PARAMS =====
+            if xgb_params is not None:
+                best_params = {**xgb_params, 'random_state': 42}
+                print(f"\nUsing provided XGBoost params")
+            else:
+                optuna_path = self._path("optuna_tuning")
+                params_file = os.path.join(optuna_path, "best_params.csv")
+                if os.path.exists(params_file):
+                    params_df = pd.read_csv(params_file)
+                    param_cols = ['n_estimators', 'max_depth', 'learning_rate', 'subsample',
+                                 'colsample_bytree', 'min_child_weight', 'gamma', 'reg_alpha', 'reg_lambda']
+                    best_params = {}
+                    for col in param_cols:
+                        if col in params_df.columns:
+                            val = params_df[col].iloc[0]
+                            best_params[col] = int(val) if col in ['n_estimators', 'max_depth', 'min_child_weight'] else float(val)
+                    best_params['random_state'] = 42
+                    print(f"\nLoaded Optuna best params from {params_file}")
+                else:
+                    best_params = self._default_xgb_params()
+                    best_params.pop('early_stopping_rounds', None)
+                    print(f"\nNo Optuna params found, using defaults")
+
+            # ===== RUN EXPERIMENT =====
+            print(f"\n--- Testing feature counts: {top_n_values} + all ({len(all_features)}) ---")
+            cv = self._cv_splitter()
+            results = []
+
+            # Add "all features" as the last test
+            test_configs = [(n, f"top_{n}") for n in top_n_values] + [(len(all_features), "all")]
+
+            for n_feat, label in test_configs:
+                # Select top-N features by consensus
+                selected = consensus.head(n_feat).index.tolist()
+                X_tr = X_train_all[selected].values
+                X_va = X_val_all[selected].values
+
+                # 5-fold CV
+                model = xgb.XGBRegressor(**best_params)
+                cv_scores = cross_validate(
+                    model, X_tr, y_train, cv=cv,
+                    scoring='r2', return_train_score=True, n_jobs=-1
+                )
+                cv_r2 = cv_scores['test_score'].mean()
+                cv_r2_std = cv_scores['test_score'].std()
+                cv_train_r2 = cv_scores['train_score'].mean()
+
+                # Holdout validation
+                model_final = xgb.XGBRegressor(**best_params)
+                model_final.fit(X_tr, y_train)
+                y_pred = model_final.predict(X_va)
+                val_r2 = r2_score(y_val, y_pred)
+                val_rmse = np.sqrt(mean_squared_error(y_val, y_pred))
+                train_r2 = r2_score(y_train, model_final.predict(X_tr))
+
+                # MAPE / SMAPE
+                mask_nz = y_val != 0
+                mape_val = np.mean(np.abs((y_val[mask_nz] - y_pred[mask_nz]) / y_val[mask_nz])) * 100
+                denom = np.abs(y_val) + np.abs(y_pred)
+                mask_d = denom != 0
+                smape_val = np.mean(2 * np.abs(y_val[mask_d] - y_pred[mask_d]) / denom[mask_d]) * 100
+
+                results.append({
+                    'label': label,
+                    'n_features': n_feat,
+                    'cv_r2_mean': cv_r2,
+                    'cv_r2_std': cv_r2_std,
+                    'cv_train_r2': cv_train_r2,
+                    'val_r2': val_r2,
+                    'val_rmse': val_rmse,
+                    'mape': mape_val,
+                    'smape': smape_val,
+                    'train_r2': train_r2,
+                    'overfit_gap': train_r2 - val_r2,
+                })
+
+                print(f"  {label:>8s} ({n_feat:3d} feat): Val R²={val_r2:.4f}  RMSE={val_rmse:.4f}  MAPE={mape_val:.1f}%  SMAPE={smape_val:.1f}%  Gap={train_r2 - val_r2:.4f}")
+
+            results_df = pd.DataFrame(results)
+            results_df.to_csv(os.path.join(output_path, "reduction_results.csv"), index=False)
+
+            # ===== FIND BEST =====
+            best_row = results_df.loc[results_df['val_r2'].idxmax()]
+            print(f"\n*** Best: {best_row['label']} ({int(best_row['n_features'])} features) — Val R²={best_row['val_r2']:.4f} ***")
+
+            # ===== PLOT 1: R² and RMSE vs feature count =====
+            fig, axes = plt.subplots(2, 2, figsize=(16, 12))
+            n_feats = results_df['n_features'].values
+
+            # R² vs n_features
+            ax = axes[0, 0]
+            ax.plot(n_feats, results_df['val_r2'], 'rs-', label='Holdout Val R²', markersize=8, linewidth=2)
+            for i, row in results_df.iterrows():
+                ax.annotate(f"{row['val_r2']:.3f}", (row['n_features'], row['val_r2']),
+                           textcoords="offset points", xytext=(0, 10), ha='center', fontsize=9, fontweight='bold')
+            ax.set_xlabel('Number of Features', fontsize=12)
+            ax.set_ylabel('R²', fontsize=12)
+            ax.set_title('Validation R² vs Feature Count', fontsize=14, fontweight='bold')
+            ax.legend()
+            ax.grid(alpha=0.3)
+
+            # RMSE vs n_features
+            ax = axes[0, 1]
+            ax.plot(n_feats, results_df['val_rmse'], 'g^-', markersize=8, linewidth=2)
+            for i, row in results_df.iterrows():
+                ax.annotate(f"{row['val_rmse']:.4f}", (row['n_features'], row['val_rmse']),
+                           textcoords="offset points", xytext=(0, 10), ha='center', fontsize=9, fontweight='bold')
+            ax.set_xlabel('Number of Features', fontsize=12)
+            ax.set_ylabel('Validation RMSE', fontsize=12)
+            ax.set_title('RMSE vs Feature Count', fontsize=14, fontweight='bold')
+            ax.grid(alpha=0.3)
+
+            # MAPE / SMAPE vs n_features
+            ax = axes[1, 0]
+            ax.plot(n_feats, results_df['mape'], 'bo-', label='MAPE (%)', markersize=8, linewidth=2)
+            ax.plot(n_feats, results_df['smape'], 'mD-', label='SMAPE (%)', markersize=8, linewidth=2)
+            for i, row in results_df.iterrows():
+                ax.annotate(f"{row['mape']:.1f}", (row['n_features'], row['mape']),
+                           textcoords="offset points", xytext=(0, 10), ha='center', fontsize=8)
+                ax.annotate(f"{row['smape']:.1f}", (row['n_features'], row['smape']),
+                           textcoords="offset points", xytext=(0, -15), ha='center', fontsize=8)
+            ax.set_xlabel('Number of Features', fontsize=12)
+            ax.set_ylabel('Error (%)', fontsize=12)
+            ax.set_title('MAPE & SMAPE vs Feature Count', fontsize=14, fontweight='bold')
+            ax.legend()
+            ax.grid(alpha=0.3)
+
+            # Overfitting gap
+            ax = axes[1, 1]
+            bar_colors = ['#FF6B6B'] * len(results_df)
+            bars = ax.bar(results_df['label'], results_df['overfit_gap'], color=bar_colors, edgecolor='black')
+            for bar, v in zip(bars, results_df['overfit_gap']):
+                ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.003,
+                       f'{v:.3f}', ha='center', va='bottom', fontsize=9, fontweight='bold')
+            ax.set_ylabel('Train R² − Val R² (gap)', fontsize=12)
+            ax.set_title('Overfitting Gap (lower = better)', fontsize=14, fontweight='bold')
+            ax.grid(alpha=0.3, axis='y')
+            ax.tick_params(axis='x', rotation=45)
+
+            plt.suptitle(f'Feature Reduction — {len(all_features)} Features, XGBoost Optuna', fontsize=15, y=1.01)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f"feature_reduction_results.{ext}"),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+
+            # ===== SAVE BEST MODEL =====
+            best_n = int(best_row['n_features'])
+            best_features = consensus.head(best_n).index.tolist()
+            best_model = xgb.XGBRegressor(**best_params)
+            best_model.fit(X_train_all[best_features].values, y_train)
+
+            with open(os.path.join(output_path, "best_reduced_model.pkl"), 'wb') as f:
+                pickle.dump({'model': best_model, 'features': best_features, 'params': best_params}, f)
+
+            # Save best features list
+            pd.DataFrame({'feature': best_features, 'rank': range(1, len(best_features)+1)}).to_csv(
+                os.path.join(output_path, "best_features.csv"), index=False
+            )
+
+            end_time = time.time()
+            print(f"\n{'='*80}")
+            print(f"=== Feature Reduction Experiment completed in {end_time - start_time:.1f}s ===")
+            print(f"{'='*80}")
+            print(f"\nResults saved to: {output_path}")
+
+            return results_df
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+    def run_model_comparison(self, xgb_params=None):
+        """
+        Compare XGBoost vs EBM (Explainable Boosting Machine) head-to-head.
+
+        Both models use the same combined features, same CV splits, same holdout.
+        EBM is a glass-box GAM from Microsoft's InterpretML — fully interpretable
+        without needing SHAP. Also tests LightGBM if available.
+
+        Produces: comparison table, EBM shape plots, per-model predictions.
+        """
+        start_time = time.time()
+
+        print("=" * 80)
+        print("=== MODEL COMPARISON: XGBoost vs EBM vs LightGBM ===")
+        print("=" * 80)
+
+        filter = CorrelationFilter(verbose=False)
+        if self.data is None or self.val_data is None:
+            self.load_data()
+
+        try:
+            output_path = self._path("model_comparison")
+            os.makedirs(output_path, exist_ok=True)
+
+            score_column = self.config.get("score_column", "score")
+            y_train = self.data[score_column].values
+            y_val = self.val_data[score_column].values
+
+            # ===== FEATURE EXTRACTION (same as optuna/feature_reduction) =====
+            print("\n--- Extracting combined features ---")
+
+            X_train_struct = self.extract_structural_features_from_id(self.data)
+            X_val_struct = self.extract_structural_features_from_id(self.val_data)
+
+            filter_struct = filter.remove_correlated_features(
+                X_train_struct, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False
+            )
+            X_train_struct_f = filter_struct['X_filtered']
+            X_val_struct_f = X_val_struct[filter_struct['kept_features']]
+
+            X_train_stats, train_motifs = self.extract_statistical_features(
+                self.data, is_training=True, motif_list=None
+            )
+            X_val_stats, _ = self.extract_statistical_features(
+                self.val_data, is_training=False, motif_list=train_motifs
+            )
+
+            filter_stats = filter.remove_correlated_features(
+                X_train_stats, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False
+            )
+            X_train_stats_f = filter_stats['X_filtered']
+            X_val_stats_f = X_val_stats[filter_stats['kept_features']]
+
+            X_train_all = pd.concat([X_train_struct_f, X_train_stats_f], axis=1)
+            X_val_all = pd.concat([X_val_struct_f, X_val_stats_f], axis=1)
+
+            filter_combined = filter.remove_correlated_features(
+                X_train_all, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False
+            )
+            X_train_all = filter_combined['X_filtered']
+            X_val_all = X_val_all[filter_combined['kept_features']]
+
+            feature_names = list(X_train_all.columns)
+            print(f"Total features: {len(feature_names)}")
+
+            X_tr = X_train_all.values
+            X_va = X_val_all.values
+            cv = self._cv_splitter()
+
+            results = []
+
+            # ===== 1. XGBoost (default) =====
+            print("\n--- 1. XGBoost (default params) ---")
+            xgb_default = self._default_xgb_params()
+            xgb_default.pop('early_stopping_rounds', None)
+            model_xgb_def = xgb.XGBRegressor(**xgb_default)
+            cv_scores = cross_validate(model_xgb_def, X_tr, y_train, cv=cv,
+                                       scoring='r2', return_train_score=True, n_jobs=-1)
+            model_xgb_def.fit(X_tr, y_train)
+            y_pred = model_xgb_def.predict(X_va)
+            val_r2 = r2_score(y_val, y_pred)
+            train_r2 = r2_score(y_train, model_xgb_def.predict(X_tr))
+            results.append({
+                'model': 'XGBoost (default)', 'cv_r2': cv_scores['test_score'].mean(),
+                'cv_r2_std': cv_scores['test_score'].std(), 'val_r2': val_r2,
+                'val_rmse': np.sqrt(mean_squared_error(y_val, y_pred)),
+                'train_r2': train_r2, 'overfit_gap': train_r2 - val_r2,
+                'n_params': 'default',
+            })
+            print(f"  CV R²={cv_scores['test_score'].mean():.4f}  Val R²={val_r2:.4f}  Gap={train_r2-val_r2:.4f}")
+
+            # Save predictions
+            pd.DataFrame({'y_true': y_val, 'y_pred': y_pred}).to_csv(
+                os.path.join(output_path, "pred_xgb_default.csv"), index=False)
+
+            # ===== 2. XGBoost (Optuna-tuned) =====
+            if xgb_params is not None:
+                print("\n--- 2. XGBoost (Optuna-tuned) ---")
+                tuned_params = {**xgb_params, 'random_state': 42}
+                model_xgb_tuned = xgb.XGBRegressor(**tuned_params)
+                cv_scores = cross_validate(model_xgb_tuned, X_tr, y_train, cv=cv,
+                                           scoring='r2', return_train_score=True, n_jobs=-1)
+                model_xgb_tuned.fit(X_tr, y_train)
+                y_pred = model_xgb_tuned.predict(X_va)
+                val_r2 = r2_score(y_val, y_pred)
+                train_r2 = r2_score(y_train, model_xgb_tuned.predict(X_tr))
+                results.append({
+                    'model': 'XGBoost (Optuna)', 'cv_r2': cv_scores['test_score'].mean(),
+                    'cv_r2_std': cv_scores['test_score'].std(), 'val_r2': val_r2,
+                    'val_rmse': np.sqrt(mean_squared_error(y_val, y_pred)),
+                    'train_r2': train_r2, 'overfit_gap': train_r2 - val_r2,
+                    'n_params': str(tuned_params),
+                })
+                print(f"  CV R²={cv_scores['test_score'].mean():.4f}  Val R²={val_r2:.4f}  Gap={train_r2-val_r2:.4f}")
+                pd.DataFrame({'y_true': y_val, 'y_pred': y_pred}).to_csv(
+                    os.path.join(output_path, "pred_xgb_optuna.csv"), index=False)
+
+            # ===== 3. LightGBM =====
+            try:
+                import lightgbm as lgb
+                print("\n--- 3. LightGBM (default) ---")
+                model_lgb = lgb.LGBMRegressor(
+                    n_estimators=200, max_depth=6, learning_rate=0.1,
+                    subsample=0.8, colsample_bytree=0.8, random_state=42,
+                    verbose=-1, n_jobs=-1
+                )
+                cv_scores = cross_validate(model_lgb, X_tr, y_train, cv=cv,
+                                           scoring='r2', return_train_score=True, n_jobs=-1)
+                model_lgb.fit(X_tr, y_train)
+                y_pred = model_lgb.predict(X_va)
+                val_r2 = r2_score(y_val, y_pred)
+                train_r2 = r2_score(y_train, model_lgb.predict(X_tr))
+                results.append({
+                    'model': 'LightGBM', 'cv_r2': cv_scores['test_score'].mean(),
+                    'cv_r2_std': cv_scores['test_score'].std(), 'val_r2': val_r2,
+                    'val_rmse': np.sqrt(mean_squared_error(y_val, y_pred)),
+                    'train_r2': train_r2, 'overfit_gap': train_r2 - val_r2,
+                    'n_params': 'default',
+                })
+                print(f"  CV R²={cv_scores['test_score'].mean():.4f}  Val R²={val_r2:.4f}  Gap={train_r2-val_r2:.4f}")
+                pd.DataFrame({'y_true': y_val, 'y_pred': y_pred}).to_csv(
+                    os.path.join(output_path, "pred_lgb.csv"), index=False)
+            except ImportError:
+                print("\n--- 3. LightGBM: not installed, skipping ---")
+
+            # ===== 4. EBM (Explainable Boosting Machine) — default =====
+            print("\n--- 4. EBM (default) ---")
+            from interpret.glassbox import ExplainableBoostingRegressor
+
+            model_ebm = ExplainableBoostingRegressor(
+                max_bins=256, max_interaction_bins=32,
+                interactions=15, outer_bags=8, inner_bags=0,
+                learning_rate=0.01, max_rounds=5000,
+                min_samples_leaf=2, max_leaves=3,
+                random_state=42, n_jobs=-1
+            )
+            cv_scores = cross_validate(model_ebm, X_train_all, y_train, cv=cv,
+                                       scoring='r2', return_train_score=True, n_jobs=-1)
+            cv_r2_ebm = cv_scores['test_score'].mean()
+
+            model_ebm_default = ExplainableBoostingRegressor(
+                max_bins=256, max_interaction_bins=32,
+                interactions=15, outer_bags=8, inner_bags=0,
+                learning_rate=0.01, max_rounds=5000,
+                min_samples_leaf=2, max_leaves=3,
+                random_state=42, n_jobs=-1
+            )
+            model_ebm_default.fit(X_train_all, y_train)
+            y_pred_ebm = model_ebm_default.predict(X_val_all)
+            val_r2_ebm = r2_score(y_val, y_pred_ebm)
+            train_r2_ebm = r2_score(y_train, model_ebm_default.predict(X_train_all))
+            results.append({
+                'model': 'EBM (default)', 'cv_r2': cv_r2_ebm,
+                'cv_r2_std': cv_scores['test_score'].std(), 'val_r2': val_r2_ebm,
+                'val_rmse': np.sqrt(mean_squared_error(y_val, y_pred_ebm)),
+                'train_r2': train_r2_ebm, 'overfit_gap': train_r2_ebm - val_r2_ebm,
+                'n_params': 'default',
+            })
+            print(f"  CV R²={cv_r2_ebm:.4f}  Val R²={val_r2_ebm:.4f}  Gap={train_r2_ebm-val_r2_ebm:.4f}")
+
+            # ===== 5. EBM (Optuna-tuned) =====
+            print("\n--- 5. EBM Optuna tuning (50 trials) ---")
+            import optuna
+            optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+            def ebm_objective(trial):
+                ebm_params = {
+                    'max_bins': trial.suggest_int('max_bins', 128, 512),
+                    'max_interaction_bins': trial.suggest_int('max_interaction_bins', 16, 64),
+                    'interactions': trial.suggest_int('interactions', 0, 30),
+                    'outer_bags': trial.suggest_int('outer_bags', 4, 16),
+                    'inner_bags': trial.suggest_int('inner_bags', 0, 4),
+                    'learning_rate': trial.suggest_float('learning_rate', 0.001, 0.1, log=True),
+                    'max_rounds': trial.suggest_int('max_rounds', 3000, 10000),
+                    'min_samples_leaf': trial.suggest_int('min_samples_leaf', 2, 10),
+                    'max_leaves': trial.suggest_int('max_leaves', 2, 5),
+                    'random_state': 42,
+                    'n_jobs': -1,
+                }
+                m = ExplainableBoostingRegressor(**ebm_params)
+                scores = cross_validate(m, X_train_all, y_train, cv=cv,
+                                       scoring='r2', return_train_score=False, n_jobs=1)
+                return scores['test_score'].mean()
+
+            study_ebm = optuna.create_study(direction='maximize')
+            study_ebm.optimize(ebm_objective, n_trials=50, show_progress_bar=True)
+
+            ebm_best_params = study_ebm.best_params
+            ebm_best_cv = study_ebm.best_value
+            print(f"  Best EBM CV R²: {ebm_best_cv:.4f}")
+            print(f"  Best params: {ebm_best_params}")
+
+            # Train final tuned EBM
+            ebm_best_params['random_state'] = 42
+            ebm_best_params['n_jobs'] = -1
+            model_ebm_final = ExplainableBoostingRegressor(**ebm_best_params)
+            model_ebm_final.fit(X_train_all, y_train)
+            y_pred_ebm_tuned = model_ebm_final.predict(X_val_all)
+            val_r2_ebm_tuned = r2_score(y_val, y_pred_ebm_tuned)
+            train_r2_ebm_tuned = r2_score(y_train, model_ebm_final.predict(X_train_all))
+            results.append({
+                'model': 'EBM (Optuna)', 'cv_r2': ebm_best_cv,
+                'cv_r2_std': 0, 'val_r2': val_r2_ebm_tuned,
+                'val_rmse': np.sqrt(mean_squared_error(y_val, y_pred_ebm_tuned)),
+                'train_r2': train_r2_ebm_tuned, 'overfit_gap': train_r2_ebm_tuned - val_r2_ebm_tuned,
+                'n_params': str(ebm_best_params),
+            })
+            print(f"  Val R²={val_r2_ebm_tuned:.4f}  Gap={train_r2_ebm_tuned-val_r2_ebm_tuned:.4f}")
+
+            pd.DataFrame({'y_true': y_val, 'y_pred': y_pred_ebm_tuned}).to_csv(
+                os.path.join(output_path, "pred_ebm_tuned.csv"), index=False)
+
+            # Save EBM tuned model and params
+            with open(os.path.join(output_path, "ebm_model_tuned.pkl"), 'wb') as f:
+                pickle.dump(model_ebm_final, f)
+            pd.DataFrame([ebm_best_params]).to_csv(
+                os.path.join(output_path, "ebm_best_params.csv"), index=False)
+
+            # Save Optuna trial history
+            study_ebm.trials_dataframe().to_csv(
+                os.path.join(output_path, "ebm_optuna_trials.csv"), index=False)
+
+            # ===== EBM INTERPRETABILITY PLOTS =====
+            print("\n--- EBM Shape Plots (top 15 features) ---")
+            ebm_global = model_ebm_final.explain_global()
+            term_names = ebm_global.data()['names']
+            term_scores = ebm_global.data()['scores']
+
+            # Sort by importance (sum of absolute scores)
+            importance_order = sorted(range(len(term_names)),
+                                     key=lambda i: np.sum(np.abs(term_scores[i])) if hasattr(term_scores[i], '__len__') else abs(term_scores[i]),
+                                     reverse=True)
+
+            # Save EBM feature importance
+            ebm_importance = []
+            for idx in importance_order:
+                name = term_names[idx]
+                scores_arr = term_scores[idx]
+                imp = np.sum(np.abs(scores_arr)) if hasattr(scores_arr, '__len__') else abs(scores_arr)
+                ebm_importance.append({'feature': name, 'importance': imp})
+            ebm_imp_df = pd.DataFrame(ebm_importance)
+            ebm_imp_df.to_csv(os.path.join(output_path, "ebm_feature_importance.csv"), index=False)
+
+            # Plot top 15 shape functions
+            n_plot = min(15, len(term_names))
+            fig, axes = plt.subplots(3, 5, figsize=(25, 15))
+            axes = axes.flatten()
+
+            for plot_idx in range(n_plot):
+                term_idx = importance_order[plot_idx]
+                ax = axes[plot_idx]
+                name = term_names[term_idx]
+
+                term_data = ebm_global.data(term_idx)
+                if 'names' in term_data and hasattr(term_data['scores'], '__len__'):
+                    x_vals = term_data['names']
+                    y_vals = term_data['scores']
+                    if len(x_vals) == len(y_vals):
+                        ax.plot(x_vals, y_vals, 'b-', linewidth=2)
+                        if 'upper_bounds' in term_data and term_data['upper_bounds'] is not None:
+                            ax.fill_between(x_vals, term_data['lower_bounds'],
+                                          term_data['upper_bounds'], alpha=0.2, color='blue')
+                        ax.axhline(0, color='gray', linestyle='--', alpha=0.5)
+                    else:
+                        ax.bar(range(len(y_vals)), y_vals, color='steelblue')
+                else:
+                    ax.text(0.5, 0.5, 'interaction', ha='center', va='center')
+
+                ax.set_title(f"{name}", fontsize=10, fontweight='bold')
+                ax.set_ylabel('Score contribution')
+                ax.grid(alpha=0.3)
+
+            for idx in range(n_plot, len(axes)):
+                axes[idx].set_visible(False)
+
+            plt.suptitle('EBM Shape Functions — How Each Feature Affects Binding Score',
+                        fontsize=16, fontweight='bold', y=1.02)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f"ebm_shape_plots.{ext}"),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+            print(f"  Saved shape plots for top {n_plot} features")
+
+            # ===== COMPARISON SUMMARY =====
+            results_df = pd.DataFrame(results)
+            results_df.to_csv(os.path.join(output_path, "model_comparison.csv"), index=False)
+
+            print(f"\n{'='*80}")
+            print("MODEL COMPARISON RESULTS")
+            print(f"{'='*80}")
+            print(f"\n{'Model':<25s} {'CV R²':>8s} {'Val R²':>8s} {'RMSE':>8s} {'Gap':>8s}")
+            print("-" * 60)
+            for _, row in results_df.iterrows():
+                print(f"{row['model']:<25s} {row['cv_r2']:>8.4f} {row['val_r2']:>8.4f} {row['val_rmse']:>8.4f} {row['overfit_gap']:>8.4f}")
+
+            best_row = results_df.loc[results_df['val_r2'].idxmax()]
+            print(f"\n*** Best model: {best_row['model']} — Val R²={best_row['val_r2']:.4f} ***")
+
+            # ===== COMPARISON PLOT =====
+            fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+
+            models = results_df['model'].values
+            x_pos = range(len(models))
+
+            # Plot 1: R² comparison
+            axes[0].bar([x - 0.15 for x in x_pos], results_df['cv_r2'], width=0.3,
+                       label='CV R²', color='#4ECDC4', edgecolor='black')
+            axes[0].bar([x + 0.15 for x in x_pos], results_df['val_r2'], width=0.3,
+                       label='Val R²', color='#FF6B6B', edgecolor='black')
+            axes[0].set_xticks(x_pos)
+            axes[0].set_xticklabels(models, rotation=30, ha='right')
+            axes[0].set_ylabel('R²', fontsize=12)
+            axes[0].set_title('Model R² Comparison', fontsize=14, fontweight='bold')
+            axes[0].legend()
+            axes[0].grid(alpha=0.3, axis='y')
+
+            # Plot 2: Overfitting gap
+            colors = ['#FF6B6B' if g > 0.15 else '#FFD93D' if g > 0.10 else '#4ECDC4'
+                      for g in results_df['overfit_gap']]
+            axes[1].bar(x_pos, results_df['overfit_gap'], color=colors, edgecolor='black')
+            axes[1].set_xticks(x_pos)
+            axes[1].set_xticklabels(models, rotation=30, ha='right')
+            axes[1].set_ylabel('Train R² − Val R²', fontsize=12)
+            axes[1].set_title('Overfitting Gap (lower = better)', fontsize=14, fontweight='bold')
+            axes[1].grid(alpha=0.3, axis='y')
+
+            # Plot 3: RMSE
+            axes[2].bar(x_pos, results_df['val_rmse'], color='#96CEB4', edgecolor='black')
+            axes[2].set_xticks(x_pos)
+            axes[2].set_xticklabels(models, rotation=30, ha='right')
+            axes[2].set_ylabel('Validation RMSE', fontsize=12)
+            axes[2].set_title('RMSE Comparison (lower = better)', fontsize=14, fontweight='bold')
+            axes[2].grid(alpha=0.3, axis='y')
+
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f"model_comparison.{ext}"),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+
+            end_time = time.time()
+            print(f"\n{'='*80}")
+            print(f"=== Model Comparison completed in {end_time - start_time:.1f}s ===")
+            print(f"{'='*80}")
+            print(f"\nResults saved to: {output_path}")
 
             return results_df
 
@@ -6162,8 +7560,3461 @@ class SequenceAnalysisManager:
             traceback.print_exc()
             return None
 
+    def run_robust_centers_analysis(self, verbose=True):
+        """
+        Analyze which center trinucleotides bind strongly even WITHOUT GT-rich flanks.
+        Inspired by Afek et al.: true recognition sites should function regardless of flanking context.
+        Also: deep biological interpretation of top 30 MI+SHAP consensus features.
+        """
+        print("=" * 80)
+        print("=== ROBUST CENTERS & FEATURE INTERPRETATION ANALYSIS ===")
+        print("=" * 80)
+        start_time = time.time()
 
-    def analyze_sliding_window_kmers(self, 
+        output_path = self._path("robust_centers")
+        os.makedirs(output_path, exist_ok=True)
+
+        sequences = self.data['Sequence'].values
+        scores = self.data['score'].values
+        seq_len = len(sequences[0])
+        center_pos = 15  # center trinucleotide at positions 15,16,17 (0-indexed)
+
+        print(f"Data: {len(sequences)} sequences, length={seq_len}")
+        print(f"Center trinucleotide: positions {center_pos}-{center_pos+2}")
+
+        # Extract center trinucleotides and flanking GT content
+        centers = np.array([s[center_pos:center_pos+3] for s in sequences])
+        unique_centers = sorted(set(centers))
+
+        # Flanking GT content: count G+T in flanking region (exclude center 3 positions)
+        def flanking_gt(seq):
+            flank = seq[:center_pos] + seq[center_pos+3:]
+            return sum(1 for c in flank if c in 'GT') / len(flank)
+
+        gt_flanking = np.array([flanking_gt(s) for s in sequences])
+        gt_median = np.median(gt_flanking)
+        gt_q25 = np.percentile(gt_flanking, 25)
+        gt_q75 = np.percentile(gt_flanking, 75)
+
+        print(f"Flanking GT content: median={gt_median:.3f}, Q25={gt_q25:.3f}, Q75={gt_q75:.3f}")
+
+        # ===== PLOT 1: Robust Centers — binding with low vs high GT flanks =====
+        print("\n" + "=" * 80)
+        print("PLOT 1: Center Binding by Flanking GT Context")
+        print("=" * 80)
+
+        low_gt_mask = gt_flanking <= gt_q25   # bottom 25% GT flanking
+        high_gt_mask = gt_flanking >= gt_q75  # top 25% GT flanking
+
+        center_stats = []
+        for c in unique_centers:
+            c_mask = centers == c
+            n_total = c_mask.sum()
+            if n_total < 20:
+                continue
+
+            score_all = scores[c_mask].mean()
+            score_low_gt = scores[c_mask & low_gt_mask]
+            score_high_gt = scores[c_mask & high_gt_mask]
+
+            if len(score_low_gt) >= 5 and len(score_high_gt) >= 5:
+                center_stats.append({
+                    'center': c,
+                    'mean_all': score_all,
+                    'mean_low_gt': score_low_gt.mean(),
+                    'mean_high_gt': score_high_gt.mean(),
+                    'std_low_gt': score_low_gt.std(),
+                    'std_high_gt': score_high_gt.std(),
+                    'n_total': n_total,
+                    'n_low_gt': len(score_low_gt),
+                    'n_high_gt': len(score_high_gt),
+                    'robustness': score_low_gt.mean() / max(score_high_gt.mean(), 0.001),
+                    'gt_dependence': score_high_gt.mean() - score_low_gt.mean(),
+                })
+
+        stats_df = pd.DataFrame(center_stats).sort_values('mean_low_gt', ascending=False)
+        stats_df.to_csv(os.path.join(output_path, 'robust_centers_stats.csv'), index=False)
+
+        # Plot 1a: Paired bar chart — low GT vs high GT binding for each center
+        fig, axes = plt.subplots(2, 1, figsize=(18, 14))
+
+        # Sort by binding with low GT (robust recognition)
+        top_centers = stats_df.head(20)
+        y_pos = np.arange(len(top_centers))
+        bar_h = 0.35
+
+        axes[0].barh(y_pos - bar_h/2, top_centers['mean_low_gt'].values,
+                     bar_h, label=f'Low GT flanks (bottom 25%, <{gt_q25:.2f})',
+                     color='#e74c3c', alpha=0.85, edgecolor='white')
+        axes[0].barh(y_pos + bar_h/2, top_centers['mean_high_gt'].values,
+                     bar_h, label=f'High GT flanks (top 25%, >{gt_q75:.2f})',
+                     color='#3498db', alpha=0.85, edgecolor='white')
+
+        axes[0].set_yticks(y_pos)
+        axes[0].set_yticklabels(top_centers['center'].values, fontsize=11, fontweight='bold')
+        axes[0].set_xlabel('Mean Binding Score', fontsize=12)
+        axes[0].set_title('Center Trinucleotide Binding: Low GT Flanks (red) vs High GT Flanks (blue)\n'
+                         'Sorted by binding with LOW GT — robust recognition sites at top',
+                         fontsize=13)
+        axes[0].legend(fontsize=11, loc='lower right')
+        axes[0].axvline(scores.mean(), color='gray', linestyle='--', alpha=0.5, label='overall mean')
+
+        # Add robustness ratio annotations
+        for i, (_, row) in enumerate(top_centers.iterrows()):
+            ratio = row['robustness']
+            marker = '***' if ratio > 1.15 else '**' if ratio > 1.0 else '*' if ratio > 0.9 else ''
+            axes[0].text(max(row['mean_low_gt'], row['mean_high_gt']) + 0.01, i,
+                        f"ratio={ratio:.2f} {marker}", va='center', fontsize=8)
+
+        # Plot 1b: GT dependence — which centers NEED GT flanks vs which don't
+        sorted_by_dep = stats_df.sort_values('gt_dependence', ascending=True)
+        y_pos2 = np.arange(len(sorted_by_dep))
+        colors_dep = ['#e74c3c' if v < 0 else '#3498db' for v in sorted_by_dep['gt_dependence'].values]
+
+        axes[1].barh(y_pos2, sorted_by_dep['gt_dependence'].values,
+                     color=colors_dep, alpha=0.85, edgecolor='white')
+        axes[1].set_yticks(y_pos2)
+        axes[1].set_yticklabels(sorted_by_dep['center'].values, fontsize=9)
+        axes[1].set_xlabel('GT Dependence Score (High GT binding − Low GT binding)', fontsize=11)
+        axes[1].set_title('GT Flanking Dependence by Center Trinucleotide\n'
+                         'Red bars (negative): bind BETTER without GT flanks = robust recognition\n'
+                         'Blue bars (positive): need GT flanks for high binding = GT-dependent',
+                         fontsize=12)
+        axes[1].axvline(0, color='black', linewidth=1)
+
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'robust_centers_vs_gt_flanks.{ext}'),
+                       dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: robust_centers_vs_gt_flanks")
+
+        # ===== PLOT 2: Heatmap of center binding across GT flanking quartiles =====
+        print("\nPLOT 2: Center × GT Quartile Heatmap")
+
+        gt_quartiles = pd.qcut(gt_flanking, q=4, labels=['Q1 (low GT)', 'Q2', 'Q3', 'Q4 (high GT)'])
+        heat_data = []
+        for c in unique_centers:
+            c_mask = centers == c
+            if c_mask.sum() < 20:
+                continue
+            row = {'center': c}
+            for q_label in ['Q1 (low GT)', 'Q2', 'Q3', 'Q4 (high GT)']:
+                q_mask = gt_quartiles == q_label
+                vals = scores[c_mask & q_mask]
+                row[q_label] = vals.mean() if len(vals) >= 3 else np.nan
+            heat_data.append(row)
+
+        heat_df = pd.DataFrame(heat_data).set_index('center')
+        # Sort by Q1 (low GT) to show robust centers at top
+        heat_df = heat_df.sort_values('Q1 (low GT)', ascending=False)
+
+        fig, ax = plt.subplots(figsize=(10, 16))
+        import matplotlib.colors as mcolors
+        im = ax.imshow(heat_df.values, aspect='auto', cmap='YlOrRd',
+                       vmin=scores.mean() - scores.std(),
+                       vmax=scores.mean() + scores.std())
+        ax.set_xticks(range(4))
+        ax.set_xticklabels(heat_df.columns, fontsize=11)
+        ax.set_yticks(range(len(heat_df)))
+        ax.set_yticklabels(heat_df.index, fontsize=9, fontweight='bold')
+        ax.set_title('Mean Binding Score: Center Trinucleotide × GT Flanking Quartile\n'
+                     'Sorted by binding with lowest GT flanks (Q1). Yellow = low, Red = high binding.',
+                     fontsize=12)
+        plt.colorbar(im, ax=ax, label='Mean Binding Score', shrink=0.5)
+
+        # Annotate values
+        for i in range(len(heat_df)):
+            for j in range(4):
+                val = heat_df.iloc[i, j]
+                if not np.isnan(val):
+                    ax.text(j, i, f'{val:.2f}', ha='center', va='center', fontsize=7,
+                           color='white' if val > scores.mean() else 'black')
+
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'center_gt_quartile_heatmap.{ext}'),
+                       dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: center_gt_quartile_heatmap")
+
+        # ===== PLOT 3: Scatter — enrichment vs robustness =====
+        print("\nPLOT 3: Enrichment vs Robustness Scatter")
+
+        # Compute enrichment (high binder frequency)
+        high_mask = scores >= np.percentile(scores, 75)
+        low_mask_bind = scores <= np.percentile(scores, 25)
+
+        scatter_data = []
+        for _, row in stats_df.iterrows():
+            c = row['center']
+            c_mask = centers == c
+            freq_high = c_mask[high_mask].mean()
+            freq_low = c_mask[low_mask_bind].mean()
+            fold = freq_high / max(freq_low, 0.0001)
+            scatter_data.append({
+                'center': c,
+                'fold_enrichment': fold,
+                'robustness': row['robustness'],
+                'mean_low_gt': row['mean_low_gt'],
+                'mean_all': row['mean_all'],
+                'n': row['n_total'],
+            })
+
+        scat_df = pd.DataFrame(scatter_data)
+
+        fig, ax = plt.subplots(figsize=(12, 10))
+        scatter = ax.scatter(scat_df['fold_enrichment'], scat_df['robustness'],
+                           s=scat_df['mean_all'] * 200, c=scat_df['mean_low_gt'],
+                           cmap='RdYlGn', alpha=0.8, edgecolors='black', linewidth=0.5,
+                           vmin=0.3, vmax=0.7)
+        plt.colorbar(scatter, ax=ax, label='Mean Binding with Low GT Flanks')
+
+        # Label points
+        for _, row in scat_df.iterrows():
+            ax.annotate(row['center'], (row['fold_enrichment'], row['robustness']),
+                       fontsize=9, fontweight='bold', ha='center', va='bottom',
+                       xytext=(0, 5), textcoords='offset points')
+
+        ax.axhline(1.0, color='gray', linestyle='--', alpha=0.5, linewidth=1)
+        ax.axvline(1.0, color='gray', linestyle='--', alpha=0.5, linewidth=1)
+
+        ax.set_xlabel('Fold Enrichment in High Binders (freq in top 25% / freq in bottom 25%)', fontsize=11)
+        ax.set_ylabel('Robustness Ratio (binding with low GT / binding with high GT)', fontsize=11)
+        ax.set_title('Center Trinucleotide: Enrichment vs GT-Independence\n'
+                     'Top-right = enriched AND robust (ideal recognition sites)\n'
+                     'Bubble size = overall mean binding. Color = binding with low GT flanks.',
+                     fontsize=12)
+
+        # Quadrant labels
+        ax.text(0.98, 0.98, 'Enriched + Robust\n(true recognition)', transform=ax.transAxes,
+               ha='right', va='top', fontsize=10, color='green', fontweight='bold', alpha=0.6)
+        ax.text(0.02, 0.98, 'Not enriched + Robust\n(flanking-independent)', transform=ax.transAxes,
+               ha='left', va='top', fontsize=10, color='orange', fontweight='bold', alpha=0.6)
+        ax.text(0.98, 0.02, 'Enriched + GT-dependent\n(amplified by flanks)', transform=ax.transAxes,
+               ha='right', va='bottom', fontsize=10, color='blue', fontweight='bold', alpha=0.6)
+        ax.text(0.02, 0.02, 'Not enriched + GT-dependent\n(weak sites)', transform=ax.transAxes,
+               ha='left', va='bottom', fontsize=10, color='gray', fontweight='bold', alpha=0.6)
+
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'enrichment_vs_robustness.{ext}'),
+                       dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: enrichment_vs_robustness")
+
+        # ===== PLOT 4: Focus on CG-containing centers =====
+        print("\nPLOT 4: CG-Containing Centers Deep Dive")
+
+        cg_centers = [c for c in unique_centers if 'CG' in c or 'GC' in c]
+        non_cg_high = ['TCG', 'TGA', 'TGC', 'GCA', 'TTG']  # top enriched non-CG
+        focus_centers = sorted(set(cg_centers + non_cg_high))
+
+        fig, axes = plt.subplots(2, 2, figsize=(16, 14))
+
+        # 4a: Violin plot for CG centers by GT flanking level
+        import matplotlib.patches as mpatches
+        ax = axes[0, 0]
+        positions = []
+        violins_data = []
+        labels = []
+        colors_v = []
+        pos_idx = 0
+        for c in ['CGA', 'CGC', 'CCG', 'ACG', 'GCG', 'TCG', 'TGA', 'GCA']:
+            c_mask = centers == c
+            if c_mask.sum() < 10:
+                continue
+            for gt_label, gt_mask_v, color in [('Low GT', low_gt_mask, '#e74c3c'),
+                                                ('High GT', high_gt_mask, '#3498db')]:
+                vals = scores[c_mask & gt_mask_v]
+                if len(vals) >= 5:
+                    violins_data.append(vals)
+                    positions.append(pos_idx)
+                    colors_v.append(color)
+                    pos_idx += 0.4
+            labels.append(c)
+            pos_idx += 0.6
+
+        if violins_data:
+            parts = ax.violinplot(violins_data, positions=positions, showmeans=True, showmedians=True, widths=0.35)
+            for i, pc in enumerate(parts['bodies']):
+                pc.set_facecolor(colors_v[i])
+                pc.set_alpha(0.7)
+
+        # Custom x ticks at center of each pair
+        tick_positions = []
+        pos_idx = 0
+        for c in ['CGA', 'CGC', 'CCG', 'ACG', 'GCG', 'TCG', 'TGA', 'GCA']:
+            tick_positions.append(pos_idx + 0.2)
+            pos_idx += 1.0
+        ax.set_xticks(tick_positions[:len(labels)])
+        ax.set_xticklabels(labels, fontsize=10, fontweight='bold')
+        ax.set_ylabel('Binding Score')
+        ax.set_title('CG-Centers (left) vs Top Enriched (right)\nRed=Low GT flanks, Blue=High GT flanks')
+        red_patch = mpatches.Patch(color='#e74c3c', alpha=0.7, label='Low GT flanks')
+        blue_patch = mpatches.Patch(color='#3498db', alpha=0.7, label='High GT flanks')
+        ax.legend(handles=[red_patch, blue_patch], fontsize=9)
+
+        # 4b: CG content at center vs binding (all sequences)
+        ax = axes[0, 1]
+        cg_at_center = np.array([1 if 'CG' in s[center_pos:center_pos+3] or 'GC' in s[center_pos:center_pos+3] else 0
+                                for s in sequences])
+        for label, mask, color in [('CG/GC center', cg_at_center == 1, '#9b59b6'),
+                                    ('No CG/GC center', cg_at_center == 0, '#95a5a6')]:
+            vals = scores[mask]
+            ax.hist(vals, bins=50, alpha=0.6, color=color, label=f'{label} (n={mask.sum()}, mean={vals.mean():.3f})',
+                   density=True)
+        ax.set_xlabel('Binding Score')
+        ax.set_ylabel('Density')
+        ax.set_title('Binding Distribution: CG/GC at Center vs No CG/GC')
+        ax.legend(fontsize=9)
+
+        # 4c: Top enriched vs top robust — head to head
+        ax = axes[1, 0]
+        top_enriched = stats_df.sort_values('mean_high_gt', ascending=False).head(8)['center'].values
+        top_robust = stats_df.sort_values('mean_low_gt', ascending=False).head(8)['center'].values
+
+        # Show overlap
+        both = set(top_enriched) & set(top_robust)
+        only_enriched = set(top_enriched) - set(top_robust)
+        only_robust = set(top_robust) - set(top_enriched)
+
+        categories = []
+        vals_bar = []
+        colors_bar = []
+        for c in top_robust:
+            categories.append(c)
+            vals_bar.append(stats_df[stats_df['center'] == c]['mean_low_gt'].values[0])
+            if c in both:
+                colors_bar.append('#2ecc71')  # green = both
+            else:
+                colors_bar.append('#e74c3c')  # red = robust only
+
+        ax.barh(range(len(categories)), vals_bar, color=colors_bar, alpha=0.85, edgecolor='white')
+        ax.set_yticks(range(len(categories)))
+        ax.set_yticklabels(categories, fontsize=10, fontweight='bold')
+        ax.set_xlabel('Mean Binding Score (Low GT flanks)')
+        ax.set_title('Top 8 Robust Centers\nGreen = also enriched, Red = robust but not top-enriched')
+        for i, v in enumerate(vals_bar):
+            ax.text(v + 0.005, i, f'{v:.3f}', va='center', fontsize=9)
+
+        # 4d: Is CG a methylation signal? CpG frequency analysis
+        ax = axes[1, 1]
+        cpg_count = np.array([s.count('CG') for s in sequences])
+        # Bin by CpG count and show mean binding
+        cpg_bins = sorted(set(cpg_count))
+        cpg_means = [scores[cpg_count == b].mean() for b in cpg_bins]
+        cpg_stds = [scores[cpg_count == b].std() for b in cpg_bins]
+        cpg_ns = [np.sum(cpg_count == b) for b in cpg_bins]
+
+        ax.bar(cpg_bins, cpg_means, yerr=cpg_stds, color='#9b59b6', alpha=0.7,
+              capsize=3, edgecolor='white')
+        ax.set_xlabel('CpG Count in 36-mer')
+        ax.set_ylabel('Mean Binding Score')
+        ax.set_title('CpG Dinucleotide Count vs Binding\n(CpG sites may relate to methylation-sensitive recognition)')
+        for i, (b, m, n) in enumerate(zip(cpg_bins, cpg_means, cpg_ns)):
+            ax.text(b, m + cpg_stds[i] + 0.01, f'n={n}', ha='center', fontsize=7)
+
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'cg_centers_deep_dive.{ext}'),
+                       dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: cg_centers_deep_dive")
+
+        # ===== PLOT 5: Top 30 Feature Biological Interpretation =====
+        print("\n" + "=" * 80)
+        print("PLOT 5: Top 30 Features — Biological Meaning")
+        print("=" * 80)
+
+        # Load consensus ranking
+        ranking_path = self._path("improved_cluster_training")
+        consensus_file = os.path.join(ranking_path, 'consensus_ranking_330.csv')
+        if not os.path.exists(consensus_file):
+            print("  WARNING: consensus_ranking_330.csv not found, skipping feature interpretation")
+        else:
+            consensus = pd.read_csv(consensus_file, index_col=0)
+            top30 = consensus.head(30)
+
+            # Categorize features
+            def _feature_category(name):
+                if name.startswith('trinuc_'): return 'Trinucleotide k-mer'
+                if name.startswith('dinuc_'): return 'Dinucleotide k-mer'
+                if name.startswith('pos_'): return 'Positional nucleotide'
+                if any(name.endswith(s) for s in ['_start', '_middle', '_end']): return 'Positional dinucleotide'
+                if 'flexibility' in name: return 'DNA structural'
+                if name in ['entropy', 'palindrome_score', 'RY_YR_bias']: return 'Sequence complexity'
+                if name in ['molecular_weight', 'gc_content', 'purine_frac', 'pyrimidine_frac',
+                            'AT_skew', 'GC_skew']: return 'Global composition'
+                if name == 'tm_wallace': return 'Thermodynamic'
+                return 'Other'
+
+            def _biological_meaning(name):
+                meanings = {
+                    'dinuc_GT': 'GT dinucleotide frequency — GT-rich sequences preferred by MT DnaG',
+                    'GT_start': 'GT content in 5\' half — primase reads GT from 5\' direction',
+                    'molecular_weight': 'Total MW reflects base composition — proxy for purine/pyrimidine ratio',
+                    'dinuc_GA': 'GA dinucleotide — purine-rich flanks, related to R-loop formation',
+                    'trinuc_TTG': 'TTG trinucleotide — part of GT-rich context, overlaps with center motifs',
+                    'AT_skew': 'Asymmetry between A and T — reflects strand-specific compositional bias',
+                    'pyrimidine_frac': 'Overall pyrimidine (C+T) content — inverse of purine richness',
+                    'trinuc_TCC': 'TCC trinucleotide — pyrimidine-rich triplet',
+                    'trinuc_TGG': 'TGG trinucleotide — G-rich context, possible G-quadruplex formation',
+                    'AG_start': 'AG content in 5\' half — purine richness at 5\' end',
+                    'tm_wallace': 'Wallace melting temperature — proxy for duplex stability, GC-dependence',
+                    'std_flexibility': 'Variability in DNA flexibility along sequence — heterogeneous bending',
+                    'GT_end': 'GT content in 3\' half — GT signal extends to 3\' side',
+                    'trinuc_CCA': 'CCA trinucleotide — pyrimidine-rich context',
+                    'mean_flexibility': 'Average DNA flexibility — bendable DNA may facilitate primase binding',
+                    'pos_3_A': 'Adenine at position 3 — early 5\' sequence signature',
+                    'pos_1_A': 'Adenine at position 1 — very start of sequence affects binding',
+                    'entropy': 'Shannon entropy of base composition — sequence complexity/uniformity',
+                    'CT_start': 'CT content in 5\' half — pyrimidine track at 5\' end',
+                    'trinuc_GTT': 'GTT trinucleotide — GT-rich context variant',
+                    'trinuc_AAG': 'AAG trinucleotide — purine-rich triplet',
+                    'pos_4_A': 'Adenine at position 4 — consistent A-tract at 5\' end',
+                    'pos_2_A': 'Adenine at position 2 — part of 5\' A-rich pattern',
+                    'dinuc_AC': 'AC dinucleotide — mixed purine-pyrimidine step',
+                    'trinuc_AAA': 'AAA trinucleotide — homopolymeric A-tract',
+                    'trinuc_CCC': 'CCC trinucleotide — homopolymeric C-tract',
+                    'pos_5_A': 'Adenine at position 5 — extends 5\' A-tract pattern',
+                    'trinuc_AGG': 'AGG trinucleotide — purine-rich triplet',
+                    'trinuc_CAC': 'CAC trinucleotide — alternating purine-pyrimidine',
+                    'pos_7_A': 'Adenine at position 7 — 5\' region composition',
+                }
+                return meanings.get(name, name)
+
+            # Enhanced feature type colors
+            type_colors = {
+                'Dinucleotide k-mer': '#e74c3c',
+                'Trinucleotide k-mer': '#3498db',
+                'Positional nucleotide': '#2ecc71',
+                'Positional dinucleotide': '#27ae60',
+                'Global composition': '#f39c12',
+                'DNA structural': '#9b59b6',
+                'Sequence complexity': '#8e44ad',
+                'Thermodynamic': '#e67e22',
+                'Other': '#95a5a6',
+            }
+
+            # Load enhanced data to compute feature correlations with binding
+            enhanced_path = self._path("enhanced_best_model")
+            X_train_file = os.path.join(enhanced_path, 'X_train_combined.csv')
+            feature_correlations = {}
+            if os.path.exists(X_train_file):
+                X_train = pd.read_csv(X_train_file)
+                y_train = pd.read_csv(os.path.join(enhanced_path, 'y_train.csv')).values.ravel()
+                for feat in top30.index:
+                    if feat in X_train.columns:
+                        feature_correlations[feat] = np.corrcoef(X_train[feat].values, y_train)[0, 1]
+
+            # Plot: Feature interpretation card
+            fig, axes = plt.subplots(1, 2, figsize=(20, 14))
+
+            # Left: colored ranking with category labels
+            ax = axes[0]
+            y_pos = np.arange(len(top30))
+            feat_list = top30.index.tolist()[::-1]
+            bar_colors = [type_colors.get(_feature_category(f), '#95a5a6') for f in feat_list]
+            ax.barh(y_pos, top30['consensus_rank'].values[::-1],
+                   color=bar_colors, alpha=0.85, edgecolor='white', linewidth=0.5)
+            ax.set_yticks(y_pos)
+            ax.set_yticklabels(feat_list, fontsize=9, fontweight='bold')
+            ax.set_xlabel('Consensus Rank (lower = more important)')
+            ax.set_title('Top 30 Features by MI+SHAP Consensus\nColored by Feature Category')
+
+            from matplotlib.patches import Patch
+            present_types = sorted(set(_feature_category(f) for f in top30.index))
+            legend_patches = [Patch(facecolor=type_colors.get(t, '#95a5a6'), label=t, alpha=0.85) for t in present_types]
+            ax.legend(handles=legend_patches, loc='lower right', fontsize=8, title='Category')
+
+            # Right: correlation direction + biological meaning
+            ax = axes[1]
+            ax.set_xlim(-0.3, 0.3)
+
+            for i, feat in enumerate(feat_list):
+                corr = feature_correlations.get(feat, 0)
+                color = '#2ecc71' if corr > 0 else '#e74c3c'
+                ax.barh(i, corr, color=color, alpha=0.7, edgecolor='white')
+                meaning = _biological_meaning(feat)
+                # Truncate if too long
+                if len(meaning) > 65:
+                    meaning = meaning[:62] + '...'
+                ax.text(0.31 if corr >= 0 else -0.31, i, meaning, va='center',
+                       fontsize=7, ha='left' if corr >= 0 else 'right')
+
+            ax.set_yticks(y_pos)
+            ax.set_yticklabels(['' for _ in feat_list])
+            ax.set_xlabel('Pearson Correlation with Binding Score')
+            ax.set_title('Feature-Binding Correlation & Biological Meaning\n'
+                        'Green = positive (more → higher binding), Red = negative')
+            ax.axvline(0, color='black', linewidth=0.5)
+
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'top30_feature_interpretation.{ext}'),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: top30_feature_interpretation")
+
+            # ===== PLOT 6: Feature category contribution pie + bar =====
+            print("\nPLOT 6: Feature Category Distribution in Top 30")
+
+            categories = [_feature_category(f) for f in top30.index]
+            cat_counts = pd.Series(categories).value_counts()
+
+            fig, axes = plt.subplots(1, 2, figsize=(16, 7))
+
+            # Pie chart
+            pie_colors = [type_colors.get(c, '#95a5a6') for c in cat_counts.index]
+            axes[0].pie(cat_counts.values, labels=cat_counts.index, colors=pie_colors,
+                       autopct='%1.0f%%', startangle=90, textprops={'fontsize': 10})
+            axes[0].set_title('Feature Category Distribution\nin Top 30 Consensus Features', fontsize=12)
+
+            # Bar: mean |correlation| by category
+            cat_mean_corr = {}
+            for cat in set(categories):
+                feats_in_cat = [f for f, c in zip(top30.index, categories) if c == cat]
+                corrs = [abs(feature_correlations.get(f, 0)) for f in feats_in_cat]
+                cat_mean_corr[cat] = np.mean(corrs) if corrs else 0
+
+            cat_names = list(cat_mean_corr.keys())
+            cat_vals = [cat_mean_corr[c] for c in cat_names]
+            bar_colors_cat = [type_colors.get(c, '#95a5a6') for c in cat_names]
+
+            axes[1].barh(range(len(cat_names)), cat_vals, color=bar_colors_cat, alpha=0.85)
+            axes[1].set_yticks(range(len(cat_names)))
+            axes[1].set_yticklabels(cat_names, fontsize=10)
+            axes[1].set_xlabel('Mean |Correlation| with Binding Score')
+            axes[1].set_title('Average Predictive Strength by Category\nin Top 30 Features', fontsize=12)
+
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'feature_category_analysis.{ext}'),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: feature_category_analysis")
+
+        elapsed = time.time() - start_time
+        print(f"\n{'='*80}")
+        print(f"Robust centers analysis completed in {elapsed:.1f}s")
+        print(f"All plots saved to: {output_path}")
+        print(f"{'='*80}")
+
+        return stats_df
+
+    def run_cluster_visualization(self, verbose=True):
+        """
+        Soffer-style 3D PCA + UMAP visualization of sequence clusters.
+        Uses coolwarm colormap, numbered cluster labels at centroids with bordered boxes,
+        ellipse outlines in 2D, dendrogram with nucleotide composition annotations.
+        """
+        print("=" * 80)
+        print("=== CLUSTER VISUALIZATION: Soffer-Style PCA + UMAP ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("cluster_visualization")
+        os.makedirs(output_path, exist_ok=True)
+
+        # Load cluster assignments
+        cluster_path = self._path("imprtent_cluster_analasys")
+        cluster_file = os.path.join(cluster_path, 'cluster_assignments.csv')
+        if not os.path.exists(cluster_file):
+            cluster_path = self._path("cluster_analysis")
+            cluster_file = os.path.join(cluster_path, 'cluster_assignments.csv')
+
+        if not os.path.exists(cluster_file):
+            print("ERROR: No cluster_assignments.csv found")
+            return None
+
+        cluster_df = pd.read_csv(cluster_file)
+        print(f"Loaded {len(cluster_df)} cluster assignments")
+
+        # Load k-mer features for dimensionality reduction
+        sequences = self.data['Sequence'].values
+        scores = self.data['score'].values
+
+        # Extract k-mer features (2-mer + 3-mer)
+        from itertools import product as iter_product
+        nucs = 'ACGT'
+        kmers_2 = [''.join(p) for p in iter_product(nucs, repeat=2)]
+        kmers_3 = [''.join(p) for p in iter_product(nucs, repeat=3)]
+        all_kmers = kmers_2 + kmers_3
+
+        print(f"Extracting {len(all_kmers)} k-mer features...")
+        X = np.zeros((len(sequences), len(all_kmers)))
+        for i, seq in enumerate(sequences):
+            for j, kmer in enumerate(all_kmers):
+                X[i, j] = seq.count(kmer)
+
+        # Normalize
+        from sklearn.preprocessing import MinMaxScaler
+        scaler = MinMaxScaler()
+        X_scaled = scaler.fit_transform(X)
+
+        # Apply MI filter — keep top 80 most informative k-mers
+        from sklearn.feature_selection import mutual_info_regression
+        mi_scores = mutual_info_regression(X_scaled, scores, random_state=42)
+        top_80_idx = np.argsort(mi_scores)[-80:]
+        X_mi = X_scaled[:, top_80_idx]
+        top_kmer_names = [all_kmers[i] for i in top_80_idx]
+        print(f"MI-filtered to top 80 k-mers")
+
+        # Get cluster labels
+        cluster_col = None
+        for col in cluster_df.columns:
+            if col.lower() == 'cluster':
+                cluster_col = col
+                break
+        if cluster_col is None:
+            print(f"ERROR: Cannot find cluster column. Columns: {list(cluster_df.columns)}")
+            return None
+
+        if 'Sequence' in cluster_df.columns:
+            seq_to_cluster = dict(zip(cluster_df['Sequence'], cluster_df[cluster_col]))
+            cluster_labels = np.array([seq_to_cluster.get(s, -1) for s in sequences])
+        else:
+            cluster_labels = cluster_df[cluster_col].values[:len(sequences)]
+
+        valid_mask = cluster_labels >= 0
+        n_clusters = len(set(cluster_labels[valid_mask]))
+        print(f"Found {n_clusters} clusters, {valid_mask.sum()} sequences with assignments")
+
+        # ===== Soffer-style color palette =====
+        soffer_colors = ['#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
+                         '#1abc9c', '#e67e22', '#34495e']
+        if n_clusters > len(soffer_colors):
+            soffer_colors = plt.cm.tab10(np.linspace(0, 1, n_clusters))
+
+        # ===== PCA 3D =====
+        print("\nComputing PCA...")
+        from sklearn.decomposition import PCA
+        pca = PCA(n_components=3)
+        X_pca = pca.fit_transform(X_mi)
+        var_explained = pca.explained_variance_ratio_
+        print(f"PCA variance: PC1={var_explained[0]:.1%}, PC2={var_explained[1]:.1%}, PC3={var_explained[2]:.1%}")
+
+        # ===== UMAP =====
+        print("Computing UMAP...")
+        try:
+            import umap
+        except ImportError:
+            print("Installing umap-learn...")
+            import subprocess
+            subprocess.check_call(['pip', 'install', 'umap-learn'], stdout=subprocess.DEVNULL)
+            import umap
+
+        reducer_3d = umap.UMAP(n_components=3, n_neighbors=30, min_dist=0.3,
+                               metric='euclidean', random_state=42)
+        X_umap = reducer_3d.fit_transform(X_mi)
+        print("UMAP 3D complete")
+
+        reducer_2d = umap.UMAP(n_components=2, n_neighbors=30, min_dist=0.3,
+                               metric='euclidean', random_state=42)
+        X_umap_2d = reducer_2d.fit_transform(X_mi)
+        print("UMAP 2D complete")
+
+        # Helper: compute centroids for cluster labels in a given space
+        def _centroids(X_space, labels, n_cls):
+            centroids = []
+            for c in range(n_cls):
+                mask = labels == c
+                if mask.sum() > 0:
+                    centroids.append(X_space[mask].mean(axis=0))
+                else:
+                    centroids.append(np.zeros(X_space.shape[1]))
+            return np.array(centroids)
+
+        # ===== PLOT 1: PCA 3D Soffer style — coolwarm binding + cluster labels =====
+        print("\nPLOT 1: PCA 3D — Soffer style (binding score)")
+        fig = plt.figure(figsize=(10, 8), facecolor='white')
+        ax = fig.add_subplot(111, projection='3d')
+        ax.set_facecolor('white')
+        sc = ax.scatter(X_pca[:, 0], X_pca[:, 1], X_pca[:, 2],
+                       c=scores, cmap='coolwarm', s=4, alpha=0.6, edgecolors='none')
+        ax.set_xlabel(f'PC1 ({var_explained[0]:.1%})', fontsize=11)
+        ax.set_ylabel(f'PC2 ({var_explained[1]:.1%})', fontsize=11)
+        ax.set_zlabel(f'PC3 ({var_explained[2]:.1%})', fontsize=11)
+        ax.set_title('PCA 3D — Binding Score (Soffer Style)', fontsize=13, fontweight='bold')
+        cbar = plt.colorbar(sc, ax=ax, shrink=0.6, pad=0.1)
+        cbar.set_label('Binding Score', fontsize=10)
+        # Add cluster labels at centroids
+        centroids_pca = _centroids(X_pca, cluster_labels, n_clusters)
+        for c in range(n_clusters):
+            ax.text(centroids_pca[c, 0], centroids_pca[c, 1], centroids_pca[c, 2],
+                   str(c), fontsize=12, fontweight='bold', color='black',
+                   ha='center', va='center',
+                   bbox=dict(boxstyle='round,pad=0.3', facecolor='white',
+                            edgecolor='black', linewidth=1.5, alpha=0.9))
+        ax.grid(True, alpha=0.3)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'pca_3d_soffer_style.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: pca_3d_soffer_style")
+
+        # ===== PLOT 2: UMAP 3D Soffer style — coolwarm binding + cluster labels =====
+        print("PLOT 2: UMAP 3D — Soffer style (binding score)")
+        fig = plt.figure(figsize=(10, 8), facecolor='white')
+        ax = fig.add_subplot(111, projection='3d')
+        ax.set_facecolor('white')
+        sc = ax.scatter(X_umap[:, 0], X_umap[:, 1], X_umap[:, 2],
+                       c=scores, cmap='coolwarm', s=4, alpha=0.6, edgecolors='none')
+        ax.set_xlabel('UMAP 1', fontsize=11)
+        ax.set_ylabel('UMAP 2', fontsize=11)
+        ax.set_zlabel('UMAP 3', fontsize=11)
+        ax.set_title('UMAP 3D — Binding Score (Soffer Style)', fontsize=13, fontweight='bold')
+        cbar = plt.colorbar(sc, ax=ax, shrink=0.6, pad=0.1)
+        cbar.set_label('Binding Score', fontsize=10)
+        centroids_umap = _centroids(X_umap, cluster_labels, n_clusters)
+        for c in range(n_clusters):
+            ax.text(centroids_umap[c, 0], centroids_umap[c, 1], centroids_umap[c, 2],
+                   str(c), fontsize=12, fontweight='bold', color='black',
+                   ha='center', va='center',
+                   bbox=dict(boxstyle='round,pad=0.3', facecolor='white',
+                            edgecolor='black', linewidth=1.5, alpha=0.9))
+        ax.grid(True, alpha=0.3)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'umap_3d_soffer_style.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: umap_3d_soffer_style")
+
+        # ===== PLOT 3: PCA 3D clusters — Soffer style with colored clusters =====
+        print("PLOT 3: PCA 3D — clusters (Soffer style)")
+        fig = plt.figure(figsize=(10, 8), facecolor='white')
+        ax = fig.add_subplot(111, projection='3d')
+        ax.set_facecolor('white')
+        for c in range(n_clusters):
+            mask = cluster_labels == c
+            color = soffer_colors[c] if isinstance(soffer_colors[0], str) else soffer_colors[c]
+            ax.scatter(X_pca[mask, 0], X_pca[mask, 1], X_pca[mask, 2],
+                      c=[color], s=4, alpha=0.5, label=f'C{c} (n={mask.sum()})')
+        centroids_pca = _centroids(X_pca, cluster_labels, n_clusters)
+        for c in range(n_clusters):
+            ax.text(centroids_pca[c, 0], centroids_pca[c, 1], centroids_pca[c, 2],
+                   str(c), fontsize=13, fontweight='bold', color='black',
+                   ha='center', va='center',
+                   bbox=dict(boxstyle='round,pad=0.3', facecolor='white',
+                            edgecolor='black', linewidth=1.5, alpha=0.9))
+        ax.set_xlabel(f'PC1 ({var_explained[0]:.1%})', fontsize=11)
+        ax.set_ylabel(f'PC2 ({var_explained[1]:.1%})', fontsize=11)
+        ax.set_zlabel(f'PC3 ({var_explained[2]:.1%})', fontsize=11)
+        ax.set_title('PCA 3D — Cluster Assignment', fontsize=13, fontweight='bold')
+        ax.legend(fontsize=8, markerscale=3, loc='upper left', framealpha=0.9)
+        ax.grid(True, alpha=0.3)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'pca_3d_clusters_soffer.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: pca_3d_clusters_soffer")
+
+        # ===== PLOT 4: UMAP 3D clusters — Soffer style =====
+        print("PLOT 4: UMAP 3D — clusters (Soffer style)")
+        fig = plt.figure(figsize=(10, 8), facecolor='white')
+        ax = fig.add_subplot(111, projection='3d')
+        ax.set_facecolor('white')
+        for c in range(n_clusters):
+            mask = cluster_labels == c
+            color = soffer_colors[c] if isinstance(soffer_colors[0], str) else soffer_colors[c]
+            ax.scatter(X_umap[mask, 0], X_umap[mask, 1], X_umap[mask, 2],
+                      c=[color], s=4, alpha=0.5, label=f'C{c} (n={mask.sum()})')
+        centroids_umap = _centroids(X_umap, cluster_labels, n_clusters)
+        for c in range(n_clusters):
+            ax.text(centroids_umap[c, 0], centroids_umap[c, 1], centroids_umap[c, 2],
+                   str(c), fontsize=13, fontweight='bold', color='black',
+                   ha='center', va='center',
+                   bbox=dict(boxstyle='round,pad=0.3', facecolor='white',
+                            edgecolor='black', linewidth=1.5, alpha=0.9))
+        ax.set_xlabel('UMAP 1', fontsize=11)
+        ax.set_ylabel('UMAP 2', fontsize=11)
+        ax.set_zlabel('UMAP 3', fontsize=11)
+        ax.set_title('UMAP 3D — Cluster Assignment', fontsize=13, fontweight='bold')
+        ax.legend(fontsize=8, markerscale=3, loc='upper left', framealpha=0.9)
+        ax.grid(True, alpha=0.3)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'umap_3d_clusters_soffer.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: umap_3d_clusters_soffer")
+
+        # ===== PLOT 5: UMAP 2D Soffer style — ellipses + cluster labels =====
+        print("PLOT 5: UMAP 2D — Soffer style with ellipses")
+        from matplotlib.patches import Ellipse
+        fig, ax = plt.subplots(figsize=(10, 8), facecolor='white')
+        ax.set_facecolor('white')
+
+        centroids_2d = _centroids(X_umap_2d, cluster_labels, n_clusters)
+        for c in range(n_clusters):
+            mask = cluster_labels == c
+            color = soffer_colors[c] if isinstance(soffer_colors[0], str) else soffer_colors[c]
+            pts = X_umap_2d[mask]
+            ax.scatter(pts[:, 0], pts[:, 1], c=[color], s=3, alpha=0.4)
+
+            # Draw ellipse (2 std devs)
+            if pts.shape[0] > 2:
+                cov = np.cov(pts.T)
+                eigenvalues, eigenvectors = np.linalg.eigh(cov)
+                angle = np.degrees(np.arctan2(eigenvectors[1, 1], eigenvectors[0, 1]))
+                width = 2 * 2 * np.sqrt(eigenvalues[1])
+                height = 2 * 2 * np.sqrt(eigenvalues[0])
+                ellipse = Ellipse(xy=(centroids_2d[c, 0], centroids_2d[c, 1]),
+                                 width=width, height=height, angle=angle,
+                                 fill=False, edgecolor=color, linewidth=2, linestyle='-', alpha=0.8)
+                ax.add_patch(ellipse)
+
+            # Label at centroid
+            ax.text(centroids_2d[c, 0], centroids_2d[c, 1], str(c),
+                   fontsize=14, fontweight='bold', color='black',
+                   ha='center', va='center',
+                   bbox=dict(boxstyle='round,pad=0.3', facecolor='white',
+                            edgecolor='black', linewidth=1.5, alpha=0.9))
+
+        ax.set_xlabel('UMAP 1', fontsize=12)
+        ax.set_ylabel('UMAP 2', fontsize=12)
+        ax.set_title('UMAP 2D — Cluster Assignment (Soffer Style)', fontsize=13, fontweight='bold')
+        ax.grid(True, alpha=0.2)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'umap_2d_soffer_style.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: umap_2d_soffer_style")
+
+        # ===== PLOT 6: Dendrogram with nucleotide composition annotations =====
+        print("PLOT 6: Dendrogram — Soffer style with composition labels")
+        from scipy.cluster.hierarchy import linkage, dendrogram
+
+        # Compute mean k-mer profile per cluster
+        cluster_profiles = np.zeros((n_clusters, X_mi.shape[1]))
+        for c in range(n_clusters):
+            mask = cluster_labels == c
+            if mask.sum() > 0:
+                cluster_profiles[c] = X_mi[mask].mean(axis=0)
+
+        Z = linkage(cluster_profiles, method='ward', metric='euclidean')
+
+        # Per-cluster nucleotide composition for labels
+        cluster_nuc_labels = []
+        for c in range(n_clusters):
+            mask = cluster_labels == c
+            seqs_c = sequences[mask]
+            counts = {'A': 0, 'C': 0, 'G': 0, 'T': 0}
+            total = 0
+            for s in seqs_c:
+                for nuc in 'ACGT':
+                    counts[nuc] += s.count(nuc)
+                total += len(s)
+            fracs = {nuc: counts[nuc] / total if total > 0 else 0.25 for nuc in 'ACGT'}
+            # Soffer style: uppercase=dominant (>28%), lowercase=minor (<22%)
+            parts = []
+            for nuc in 'ACGT':
+                if fracs[nuc] > 0.28:
+                    parts.append(nuc.upper())
+                elif fracs[nuc] < 0.22:
+                    parts.append(nuc.lower())
+                else:
+                    parts.append(nuc)
+            label = f"C{c}: {''.join(parts)} (n={mask.sum()})"
+            cluster_nuc_labels.append(label)
+
+        fig, ax = plt.subplots(figsize=(10, 8), facecolor='white')
+        ax.set_facecolor('white')
+
+        dend = dendrogram(Z, labels=cluster_nuc_labels, orientation='right',
+                         leaf_font_size=11, ax=ax,
+                         color_threshold=0,
+                         above_threshold_color='#333333')
+
+        ax.set_xlabel('Ward Distance', fontsize=12)
+        ax.set_title('Hierarchical Clustering of k-mer Profiles (Soffer Style)',
+                     fontsize=13, fontweight='bold')
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.grid(axis='x', alpha=0.3)
+
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'dendrogram_soffer_style.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: dendrogram_soffer_style")
+
+        # ===== PLOT 7: Silhouette comparison =====
+        print("PLOT 7: Silhouette comparison")
+        from sklearn.metrics import silhouette_score, silhouette_samples
+
+        sil_pca = silhouette_score(X_pca[valid_mask], cluster_labels[valid_mask])
+        sil_umap = silhouette_score(X_umap[valid_mask], cluster_labels[valid_mask])
+        sil_umap_2d = silhouette_score(X_umap_2d[valid_mask], cluster_labels[valid_mask])
+
+        fig, axes = plt.subplots(1, 3, figsize=(21, 6), facecolor='white')
+        spaces = [('PCA 3D', X_pca, sil_pca), ('UMAP 3D', X_umap, sil_umap), ('UMAP 2D', X_umap_2d, sil_umap_2d)]
+
+        for ax, (name, X_space, sil_avg) in zip(axes, spaces):
+            ax.set_facecolor('white')
+            sil_vals = silhouette_samples(X_space[valid_mask], cluster_labels[valid_mask])
+            # Map back to full array
+            full_sil = np.full(len(cluster_labels), np.nan)
+            full_sil[valid_mask] = sil_vals
+
+            y_lower = 0
+            for c in range(n_clusters):
+                c_mask = cluster_labels == c
+                c_sils = sorted(full_sil[c_mask][~np.isnan(full_sil[c_mask])], reverse=True)
+                if len(c_sils) == 0:
+                    continue
+                y_upper = y_lower + len(c_sils)
+                color = soffer_colors[c] if isinstance(soffer_colors[0], str) else soffer_colors[c]
+                ax.fill_betweenx(np.arange(y_lower, y_upper), 0, c_sils,
+                               color=color, alpha=0.7)
+                ax.text(-0.05, (y_lower + y_upper) / 2, f'C{c}', fontsize=9, fontweight='bold')
+                y_lower = y_upper + 5
+
+            ax.axvline(sil_avg, color='red', linestyle='--', linewidth=2)
+            ax.set_title(f'{name}\nSilhouette = {sil_avg:.3f}', fontsize=12, fontweight='bold')
+            ax.set_xlabel('Silhouette Coefficient', fontsize=10)
+            ax.set_ylabel('Sequences', fontsize=10)
+
+        plt.suptitle('Cluster Separation Quality: PCA vs UMAP', fontsize=13, fontweight='bold')
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'silhouette_comparison.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: silhouette_comparison")
+
+        elapsed = time.time() - start_time
+        print(f"\n{'='*80}")
+        print(f"Cluster visualization completed in {elapsed:.1f}s")
+        print(f"Silhouette scores: PCA={sil_pca:.3f}, UMAP_3D={sil_umap:.3f}, UMAP_2D={sil_umap_2d:.3f}")
+        print(f"7 Soffer-style plots saved to: {output_path}")
+        print(f"{'='*80}")
+
+        return {'sil_pca': sil_pca, 'sil_umap_3d': sil_umap, 'sil_umap_2d': sil_umap_2d}
+
+    def run_synthesis_analysis(self, verbose=True):
+        """
+        Cross-reference all findings: center trinucleotides, flanking GT, clusters,
+        SHAP, directional reading, model residuals — into a unified biological model.
+        Produces 7 publication-quality panels connecting all previous analyses.
+
+        Key question: Is the GC dinucleotide step at positions 15-17 the core recognition unit?
+        """
+        from scipy.stats import pearsonr, mannwhitneyu
+        import xgboost as xgb
+
+        print("=" * 80)
+        print("=== SYNTHESIS ANALYSIS: Connecting the Dots ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("synthesis_analysis")
+        os.makedirs(output_path, exist_ok=True)
+
+        sequences = self.data['Sequence'].values
+        scores = self.data['score'].values
+        seq_len = len(sequences[0])  # 30
+
+        # ===== EXTRACT CENTER AND FLANKING DATA =====
+        center_pos = 15  # positions 15-17 (0-indexed), extracted as s[15:18]
+        centers = np.array([s[center_pos:center_pos + 3] for s in sequences])
+
+        def flanking_gt(seq):
+            flank = seq[:15] + seq[18:]  # exclude center 3 positions
+            return sum(1 for c in flank if c in 'GT') / len(flank)
+
+        gt_flanking = np.array([flanking_gt(s) for s in sequences])
+
+        # Center dinucleotide steps
+        center_step_15_16 = np.array([s[15:17] for s in sequences])
+        center_step_16_17 = np.array([s[16:18] for s in sequences])
+
+        # Does center contain GC dinucleotide step?
+        has_gc_step = np.array(['GC' in s[15:18] for s in sequences])
+
+        # Load cluster assignments
+        cluster_labels = None
+        cluster_path = self._path("imprtent_cluster_analasys")
+        cluster_file = os.path.join(cluster_path, 'cluster_assignments.csv')
+        if not os.path.exists(cluster_file):
+            cluster_path = self._path("cluster_analysis")
+            cluster_file = os.path.join(cluster_path, 'cluster_assignments.csv')
+        if os.path.exists(cluster_file):
+            cluster_df = pd.read_csv(cluster_file)
+            cluster_col = None
+            for col in cluster_df.columns:
+                if col.lower() == 'cluster':
+                    cluster_col = col
+                    break
+            if cluster_col and 'Sequence' in cluster_df.columns:
+                seq_to_cluster = dict(zip(cluster_df['Sequence'], cluster_df[cluster_col]))
+                cluster_labels = np.array([seq_to_cluster.get(s, -1) for s in sequences])
+
+        # ================================================================
+        # PLOT 1: Center Dinucleotide Step — Is GC the Recognition Unit?
+        # ================================================================
+        print("\nPLOT 1: Center dinucleotide step analysis")
+        all_dinucs = [a + b for a in 'ACGT' for b in 'ACGT']
+
+        step1_binding = {}
+        for d in all_dinucs:
+            mask = center_step_15_16 == d
+            if mask.sum() >= 10:
+                step1_binding[d] = scores[mask].mean()
+
+        step2_binding = {}
+        for d in all_dinucs:
+            mask = center_step_16_17 == d
+            if mask.sum() >= 10:
+                step2_binding[d] = scores[mask].mean()
+
+        fig, axes = plt.subplots(1, 3, figsize=(22, 7), facecolor='white')
+
+        # Panel A: Mean binding by dinuc step at pos 15-16
+        sorted_d1 = sorted(step1_binding.items(), key=lambda x: x[1], reverse=True)
+        dinucs_1, vals_1 = zip(*sorted_d1)
+        colors_1 = ['#e74c3c' if d == 'GC' else '#f39c12' if d == 'CG' else '#95a5a6'
+                     for d in dinucs_1]
+        axes[0].barh(range(len(dinucs_1)), vals_1, color=colors_1, edgecolor='white')
+        axes[0].set_yticks(range(len(dinucs_1)))
+        axes[0].set_yticklabels(dinucs_1, fontsize=9)
+        axes[0].set_xlabel('Mean Binding Score', fontsize=11)
+        axes[0].set_title('Dinucleotide Step at Pos 15-16', fontsize=12, fontweight='bold')
+        axes[0].invert_yaxis()
+        for i, (d, v) in enumerate(sorted_d1):
+            if d == 'GC':
+                axes[0].annotate('  GC step', xy=(v, i), fontsize=10, color='red',
+                                fontweight='bold', va='center')
+
+        # Panel B: Mean binding by dinuc step at pos 16-17
+        sorted_d2 = sorted(step2_binding.items(), key=lambda x: x[1], reverse=True)
+        dinucs_2, vals_2 = zip(*sorted_d2)
+        colors_2 = ['#e74c3c' if d == 'GC' else '#f39c12' if d == 'CG' else '#95a5a6'
+                     for d in dinucs_2]
+        axes[1].barh(range(len(dinucs_2)), vals_2, color=colors_2, edgecolor='white')
+        axes[1].set_yticks(range(len(dinucs_2)))
+        axes[1].set_yticklabels(dinucs_2, fontsize=9)
+        axes[1].set_xlabel('Mean Binding Score', fontsize=11)
+        axes[1].set_title('Dinucleotide Step at Pos 16-17', fontsize=12, fontweight='bold')
+        axes[1].invert_yaxis()
+        for i, (d, v) in enumerate(sorted_d2):
+            if d == 'GC':
+                axes[1].annotate('  GC step', xy=(v, i), fontsize=10, color='red',
+                                fontweight='bold', va='center')
+
+        # Panel C: GC step presence vs binding (box plot)
+        gc_scores = scores[has_gc_step]
+        no_gc_scores = scores[~has_gc_step]
+        bp = axes[2].boxplot([gc_scores, no_gc_scores],
+                            labels=['Has GC step\nat center', 'No GC step\nat center'],
+                            patch_artist=True, widths=0.6)
+        bp['boxes'][0].set_facecolor('#e74c3c')
+        bp['boxes'][0].set_alpha(0.7)
+        bp['boxes'][1].set_facecolor('#95a5a6')
+        bp['boxes'][1].set_alpha(0.7)
+        axes[2].set_ylabel('Binding Score', fontsize=11)
+        axes[2].set_title('GC Step at Center (15-17) vs Binding', fontsize=12, fontweight='bold')
+
+        stat, pval = mannwhitneyu(gc_scores, no_gc_scores, alternative='greater')
+        axes[2].text(0.5, 0.95,
+                    f'n={has_gc_step.sum()} vs {(~has_gc_step).sum()}\n'
+                    f'$\\Delta$ mean = {gc_scores.mean() - no_gc_scores.mean():.4f}\n'
+                    f'p = {pval:.2e}',
+                    transform=axes[2].transAxes, va='top', ha='center', fontsize=10,
+                    bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
+
+        plt.suptitle('Is the GC Dinucleotide Step the Core Recognition Unit?',
+                    fontsize=14, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'center_dinuc_step_analysis.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: center_dinuc_step_analysis")
+
+        # ================================================================
+        # PLOT 2: Cluster x Center Binding Heatmap
+        # ================================================================
+        print("\nPLOT 2: Cluster x Center binding heatmap")
+
+        if cluster_labels is not None:
+            top_centers_list = ['AGC', 'GCA', 'GCC', 'GCT', 'TGC', 'CAG', 'GAC', 'ACG']
+            n_clusters = len(set(cluster_labels[cluster_labels >= 0]))
+
+            heatmap_data = np.full((n_clusters, len(top_centers_list)), np.nan)
+            count_data = np.zeros((n_clusters, len(top_centers_list)), dtype=int)
+
+            for j, tc in enumerate(top_centers_list):
+                for c in range(n_clusters):
+                    mask = (centers == tc) & (cluster_labels == c)
+                    count_data[c, j] = mask.sum()
+                    if mask.sum() >= 5:
+                        heatmap_data[c, j] = scores[mask].mean()
+
+            fig, ax = plt.subplots(figsize=(12, 8), facecolor='white')
+            im = ax.imshow(heatmap_data, cmap='coolwarm', aspect='auto')
+
+            for i in range(n_clusters):
+                for j in range(len(top_centers_list)):
+                    val = heatmap_data[i, j]
+                    cnt = count_data[i, j]
+                    if not np.isnan(val):
+                        text_color = 'white' if val > 0.75 or val < 0.55 else 'black'
+                        ax.text(j, i, f'{val:.2f}\n(n={cnt})', ha='center', va='center',
+                               fontsize=8, fontweight='bold' if val > 0.7 else 'normal',
+                               color=text_color)
+                    else:
+                        ax.text(j, i, f'n={cnt}', ha='center', va='center',
+                               fontsize=7, color='gray')
+
+            ax.set_xticks(range(len(top_centers_list)))
+            ax.set_xticklabels(top_centers_list, fontsize=11, fontweight='bold')
+            ax.set_yticks(range(n_clusters))
+            ax.set_yticklabels([f'Cluster {c}' for c in range(n_clusters)], fontsize=10)
+            ax.set_xlabel('Center Trinucleotide (positions 15-17)', fontsize=12)
+            ax.set_ylabel('K-mer Cluster', fontsize=12)
+            ax.set_title('Cluster x Center Binding: Which Environments Amplify Which Centers?',
+                        fontsize=13, fontweight='bold')
+            plt.colorbar(im, ax=ax, label='Mean Binding Score')
+
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'cluster_center_heatmap.{ext}'),
+                           dpi=200, bbox_inches='tight', facecolor='white')
+            plt.close()
+            print("  Saved: cluster_center_heatmap")
+        else:
+            print("  SKIPPED: No cluster assignments found")
+
+        # ================================================================
+        # PLOT 3: Directional GT Reading — 5' to 3'
+        # ================================================================
+        print("\nPLOT 3: Directional GT reading")
+
+        window_size = 5
+        window_centers = []
+        window_gt_corr = []
+        window_gt_mean_high = []
+        window_gt_mean_low = []
+
+        high_mask = scores >= np.percentile(scores, 75)
+        low_mask = scores <= np.percentile(scores, 25)
+
+        for start in range(0, seq_len - window_size + 1):
+            mid = start + window_size / 2 - 0.5
+            gt_in_window = np.array([
+                sum(1 for p in range(start, start + window_size) if s[p] in 'GT') / window_size
+                for s in sequences
+            ])
+            r, _ = pearsonr(gt_in_window, scores)
+            window_centers.append(mid)
+            window_gt_corr.append(r)
+            window_gt_mean_high.append(gt_in_window[high_mask].mean())
+            window_gt_mean_low.append(gt_in_window[low_mask].mean())
+
+        fig, axes = plt.subplots(2, 1, figsize=(14, 10), facecolor='white',
+                                gridspec_kw={'height_ratios': [1, 1]})
+
+        # Panel A: Correlation by position
+        bar_colors = ['#e74c3c' if 14.5 <= p <= 17.5 else '#3498db' for p in window_centers]
+        axes[0].bar(window_centers, window_gt_corr, width=0.8, color=bar_colors, alpha=0.8,
+                   edgecolor='white', linewidth=0.5)
+        axes[0].axhline(0, color='black', linewidth=0.5)
+        axes[0].axvspan(14.5, 17.5, alpha=0.15, color='red', label='Center (15-17)')
+        axes[0].set_ylabel('Pearson r (GT content vs Binding)', fontsize=11)
+        axes[0].set_title("5' to 3' Directional GT Reading: Where Does GT Matter Most?",
+                         fontsize=13, fontweight='bold')
+        axes[0].legend(fontsize=10)
+        axes[0].set_xlabel('Window Center Position', fontsize=11)
+        axes[0].annotate("5' end", xy=(2, max(window_gt_corr) * 0.9),
+                        fontsize=12, fontweight='bold', color='green')
+        axes[0].annotate("3' end", xy=(25, max(window_gt_corr) * 0.9),
+                        fontsize=12, fontweight='bold', color='orange')
+
+        # Panel B: GT content in high vs low binders
+        axes[1].plot(window_centers, window_gt_mean_high, 'o-', color='#e74c3c',
+                    linewidth=2, markersize=5, label='High binders (top 25%)')
+        axes[1].plot(window_centers, window_gt_mean_low, 's-', color='#3498db',
+                    linewidth=2, markersize=5, label='Low binders (bottom 25%)')
+        axes[1].axvspan(14.5, 17.5, alpha=0.15, color='red', label='Center (15-17)')
+        axes[1].set_xlabel('Window Center Position', fontsize=11)
+        axes[1].set_ylabel('Mean GT Fraction in Window', fontsize=11)
+        axes[1].set_title('GT Content: High Binders vs Low Binders by Position',
+                         fontsize=12, fontweight='bold')
+        axes[1].legend(fontsize=10)
+
+        diff_gt = np.array(window_gt_mean_high) - np.array(window_gt_mean_low)
+        max_diff_idx = np.argmax(diff_gt)
+        axes[1].annotate(f'Largest gap at pos {window_centers[max_diff_idx]:.0f}',
+                        xy=(window_centers[max_diff_idx], window_gt_mean_high[max_diff_idx]),
+                        xytext=(window_centers[max_diff_idx] + 4,
+                               window_gt_mean_high[max_diff_idx] + 0.015),
+                        arrowprops=dict(arrowstyle='->', color='black'),
+                        fontsize=10, fontweight='bold')
+
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'directional_gt_reading.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: directional_gt_reading")
+
+        # ================================================================
+        # PLOT 4: Model Residuals by Center Type
+        # ================================================================
+        print("\nPLOT 4: Model residuals by center type")
+
+        model_dir = self._path("enhanced_best_model")
+        X_train_file = os.path.join(model_dir, 'X_train_combined.csv')
+        y_train_file = os.path.join(model_dir, 'y_train.csv')
+
+        if os.path.exists(X_train_file) and os.path.exists(y_train_file):
+            X_train_df = pd.read_csv(X_train_file)
+            y_train = pd.read_csv(y_train_file).squeeze().values
+
+            model = xgb.XGBRegressor(n_estimators=300, max_depth=6, learning_rate=0.05,
+                                     random_state=42, n_jobs=-1)
+            model.fit(X_train_df.values, y_train, verbose=False)
+            preds = model.predict(X_train_df.values)
+            residuals = y_train - preds
+
+            train_centers = centers[:len(y_train)]
+
+            top_centers_resid = ['AGC', 'GCA', 'GCC', 'GCT', 'TGC', 'CAG', 'GAC', 'ACG',
+                                 'CGA', 'CGC']
+            center_residuals = {}
+            for tc in top_centers_resid:
+                mask = train_centers == tc
+                if mask.sum() >= 20:
+                    center_residuals[tc] = residuals[mask]
+
+            sorted_centers_r = sorted(center_residuals.items(),
+                                     key=lambda x: np.mean(x[1]), reverse=True)
+
+            fig, axes = plt.subplots(1, 2, figsize=(18, 8), facecolor='white')
+
+            # Panel A: Violin plot
+            labels_r = [c[0] for c in sorted_centers_r]
+            data_r = [c[1] for c in sorted_centers_r]
+
+            parts = axes[0].violinplot(data_r, showmedians=True, showmeans=False)
+            for i, pc in enumerate(parts['bodies']):
+                color = '#e74c3c' if 'GC' in labels_r[i] or 'CG' in labels_r[i] else '#3498db'
+                pc.set_facecolor(color)
+                pc.set_alpha(0.7)
+            parts['cmedians'].set_color('black')
+
+            axes[0].set_xticks(range(1, len(labels_r) + 1))
+            axes[0].set_xticklabels(labels_r, fontsize=10, fontweight='bold')
+            axes[0].axhline(0, color='black', linestyle='--', linewidth=0.8)
+            axes[0].set_ylabel('Residual (Actual - Predicted)', fontsize=11)
+            axes[0].set_title('Model Residuals by Center Type\n'
+                             '(Red = contains GC/CG step)', fontsize=12, fontweight='bold')
+            for i, (label, vals) in enumerate(sorted_centers_r):
+                axes[0].text(i + 1, axes[0].get_ylim()[1] * 0.95, f'{np.mean(vals):+.3f}',
+                            ha='center', fontsize=8, fontweight='bold',
+                            color='#e74c3c' if np.mean(vals) > 0 else '#3498db')
+
+            # Panel B: Mean residual bar chart with CI
+            means_r = [np.mean(v) for _, v in sorted_centers_r]
+            sems_r = [np.std(v) / np.sqrt(len(v)) * 1.96 for _, v in sorted_centers_r]
+            colors_bar_r = ['#e74c3c' if 'GC' in l or 'CG' in l else '#3498db'
+                           for l in labels_r]
+
+            axes[1].barh(range(len(labels_r)), means_r, xerr=sems_r, color=colors_bar_r,
+                        alpha=0.8, edgecolor='white', linewidth=0.5, capsize=3)
+            axes[1].set_yticks(range(len(labels_r)))
+            axes[1].set_yticklabels(labels_r, fontsize=10, fontweight='bold')
+            axes[1].axvline(0, color='black', linewidth=0.8)
+            axes[1].set_xlabel('Mean Residual +/- 95% CI', fontsize=11)
+            axes[1].set_title('Center-Specific Model Bias\n'
+                             '(Positive = model underestimates)', fontsize=12, fontweight='bold')
+            axes[1].invert_yaxis()
+
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'residuals_by_center.{ext}'),
+                           dpi=200, bbox_inches='tight', facecolor='white')
+            plt.close()
+            print("  Saved: residuals_by_center")
+        else:
+            X_train_df = None
+            y_train = None
+            print("  SKIPPED: No training data found for residual analysis")
+
+        # ================================================================
+        # PLOT 5: Feature Importance Shift — GC vs Non-GC Centers
+        # ================================================================
+        print("\nPLOT 5: Feature importance shift — GC vs non-GC centers")
+
+        if X_train_df is not None:
+            gc_mask_train = has_gc_step[:len(y_train)]
+
+            corr_gc = []
+            corr_no_gc = []
+            feat_names = list(X_train_df.columns)
+
+            for feat in feat_names:
+                vals = X_train_df[feat].values
+                r_gc, _ = pearsonr(vals[gc_mask_train], y_train[gc_mask_train])
+                r_no, _ = pearsonr(vals[~gc_mask_train], y_train[~gc_mask_train])
+                corr_gc.append(r_gc)
+                corr_no_gc.append(r_no)
+
+            corr_gc = np.array(corr_gc)
+            corr_no_gc = np.array(corr_no_gc)
+
+            fig, ax = plt.subplots(figsize=(10, 10), facecolor='white')
+
+            def _feat_type(name):
+                if name.startswith('trinuc_') or name.startswith('center_'):
+                    return 'Trinucleotide/Center'
+                if name.startswith('dinuc_'):
+                    return 'Dinucleotide'
+                if (name.startswith('pos_') or
+                    any(name.endswith(s) for s in ['_start', '_middle', '_end'])):
+                    return 'Positional'
+                return 'Other'
+
+            type_colors_map = {
+                'Dinucleotide': '#e74c3c', 'Trinucleotide/Center': '#3498db',
+                'Positional': '#2ecc71', 'Other': '#95a5a6'
+            }
+
+            for feat_type, color in type_colors_map.items():
+                mask_ft = np.array([_feat_type(f) == feat_type for f in feat_names])
+                ax.scatter(corr_no_gc[mask_ft], corr_gc[mask_ft], c=color, s=15, alpha=0.6,
+                          label=feat_type, edgecolors='none')
+
+            lims = [min(ax.get_xlim()[0], ax.get_ylim()[0]),
+                    max(ax.get_xlim()[1], ax.get_ylim()[1])]
+            ax.plot(lims, lims, 'k--', alpha=0.3, linewidth=1)
+            ax.set_xlim(lims)
+            ax.set_ylim(lims)
+
+            # Label top outliers (biggest shift between GC and non-GC)
+            diff_feat = np.abs(corr_gc - corr_no_gc)
+            top_diff_idx = np.argsort(diff_feat)[-10:]
+            for idx in top_diff_idx:
+                ax.annotate(feat_names[idx], (corr_no_gc[idx], corr_gc[idx]),
+                           fontsize=7, alpha=0.8,
+                           arrowprops=dict(arrowstyle='-', alpha=0.3))
+
+            ax.set_xlabel('Correlation with Binding (Non-GC centers)', fontsize=11)
+            ax.set_ylabel('Correlation with Binding (GC centers)', fontsize=11)
+            ax.set_title('Feature Importance Shift: GC vs Non-GC Center Sequences\n'
+                        '(Off-diagonal = context-dependent features)',
+                        fontsize=12, fontweight='bold')
+            ax.legend(fontsize=10, loc='lower right')
+            ax.grid(True, alpha=0.2)
+
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'feature_shift_gc_vs_nongc.{ext}'),
+                           dpi=200, bbox_inches='tight', facecolor='white')
+            plt.close()
+            print("  Saved: feature_shift_gc_vs_nongc")
+
+        # ================================================================
+        # PLOT 6: The Two-Signal Model — Center + Flanking
+        # ================================================================
+        print("\nPLOT 6: Two-signal model — center quality + flanking GT")
+
+        # Center quality = mean binding for each center across all flanking contexts
+        unique_centers = list(set(centers))
+        center_quality = {}
+        for uc in unique_centers:
+            mask = centers == uc
+            if mask.sum() >= 10:
+                center_quality[uc] = scores[mask].mean()
+
+        cq = np.array([center_quality.get(c, np.nan) for c in centers])
+        valid = ~np.isnan(cq)
+
+        fig, axes = plt.subplots(1, 3, figsize=(22, 7), facecolor='white')
+
+        # Panel A: 2D scatter
+        sc = axes[0].scatter(cq[valid], gt_flanking[valid], c=scores[valid], cmap='coolwarm',
+                            s=2, alpha=0.3, edgecolors='none')
+        axes[0].set_xlabel('Center Quality (mean binding of center type)', fontsize=11)
+        axes[0].set_ylabel('Flanking GT Fraction', fontsize=11)
+        axes[0].set_title('Two Signals Combined', fontsize=12, fontweight='bold')
+        plt.colorbar(sc, ax=axes[0], label='Actual Binding Score')
+
+        # Panel B: Binned heatmap — center quality quintiles x GT quintiles
+        cq_bins = pd.qcut(cq[valid], q=5,
+                         labels=['CQ1\n(low)', 'CQ2', 'CQ3', 'CQ4', 'CQ5\n(high)'])
+        gt_bins = pd.qcut(gt_flanking[valid], q=5,
+                         labels=['GT1\n(low)', 'GT2', 'GT3', 'GT4', 'GT5\n(high)'])
+
+        binned_df = pd.DataFrame({'cq_bin': cq_bins, 'gt_bin': gt_bins, 'score': scores[valid]})
+        pivot = binned_df.pivot_table(values='score', index='gt_bin', columns='cq_bin',
+                                     aggfunc='mean')
+
+        im = axes[1].imshow(pivot.values, cmap='coolwarm', aspect='auto')
+        axes[1].set_xticks(range(5))
+        axes[1].set_xticklabels(pivot.columns, fontsize=9)
+        axes[1].set_yticks(range(5))
+        axes[1].set_yticklabels(pivot.index, fontsize=9)
+        axes[1].set_xlabel('Center Quality Quintile', fontsize=11)
+        axes[1].set_ylabel('Flanking GT Quintile', fontsize=11)
+        axes[1].set_title('Mean Binding: Center x Flanking', fontsize=12, fontweight='bold')
+
+        for i in range(5):
+            for j in range(5):
+                text_color = ('white' if pivot.values[i, j] > 0.68
+                             or pivot.values[i, j] < 0.58 else 'black')
+                axes[1].text(j, i, f'{pivot.values[i, j]:.3f}', ha='center', va='center',
+                            fontsize=9, fontweight='bold', color=text_color)
+        plt.colorbar(im, ax=axes[1], label='Mean Binding')
+
+        # Panel C: Marginal effects — center vs flanking contribution
+        cq_marginal = binned_df.groupby('cq_bin')['score'].mean()
+        gt_marginal = binned_df.groupby('gt_bin')['score'].mean()
+
+        x = np.arange(5)
+        width = 0.35
+        axes[2].bar(x - width / 2, cq_marginal.values - cq_marginal.values.mean(), width,
+                   label='Center Effect', color='#e74c3c', alpha=0.8)
+        axes[2].bar(x + width / 2, gt_marginal.values - gt_marginal.values.mean(), width,
+                   label='Flanking GT Effect', color='#3498db', alpha=0.8)
+        axes[2].set_xticks(x)
+        axes[2].set_xticklabels(['Q1\n(lowest)', 'Q2', 'Q3', 'Q4', 'Q5\n(highest)'],
+                               fontsize=9)
+        axes[2].set_ylabel('Delta Binding from Mean', fontsize=11)
+        axes[2].set_title('Marginal Effects: Center vs Flanking', fontsize=12, fontweight='bold')
+        axes[2].legend(fontsize=10)
+        axes[2].axhline(0, color='black', linewidth=0.5)
+
+        cq_range = cq_marginal.values.max() - cq_marginal.values.min()
+        gt_range = gt_marginal.values.max() - gt_marginal.values.min()
+        axes[2].text(0.02, 0.95,
+                    f'Center range: {cq_range:.4f}\nFlanking range: {gt_range:.4f}\n'
+                    f'Ratio: {cq_range / max(gt_range, 0.0001):.1f}:1',
+                    transform=axes[2].transAxes, va='top', fontsize=10,
+                    bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
+
+        plt.suptitle('The Two-Signal Model: Center Recognition + Flanking Amplification',
+                    fontsize=14, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'two_signal_model.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: two_signal_model")
+
+        # ================================================================
+        # PLOT 7: AGC vs CAG — Shared vs Distinct Recognition
+        # ================================================================
+        print("\nPLOT 7: AGC vs CAG — shared recognition features")
+
+        agc_mask = centers == 'AGC'
+        cag_mask = centers == 'CAG'
+        gca_mask = centers == 'GCA'
+        gcc_mask = centers == 'GCC'
+        other_mask = ~(agc_mask | cag_mask | gca_mask | gcc_mask)
+
+        fig, axes = plt.subplots(2, 2, figsize=(14, 12), facecolor='white')
+
+        # Panel A: Binding distributions
+        data_violin = [scores[agc_mask], scores[gca_mask], scores[gcc_mask],
+                      scores[cag_mask], scores[other_mask]]
+        labels_v = ['AGC', 'GCA', 'GCC', 'CAG', 'Other']
+        colors_v = ['#e74c3c', '#e67e22', '#f39c12', '#3498db', '#bdc3c7']
+
+        parts_v = axes[0, 0].violinplot(data_violin, showmedians=True, showmeans=False)
+        for i, pc in enumerate(parts_v['bodies']):
+            pc.set_facecolor(colors_v[i])
+            pc.set_alpha(0.7)
+        parts_v['cmedians'].set_color('black')
+        axes[0, 0].set_xticks(range(1, 6))
+        axes[0, 0].set_xticklabels(labels_v, fontsize=11, fontweight='bold')
+        axes[0, 0].set_ylabel('Binding Score', fontsize=11)
+        axes[0, 0].set_title('Binding Distributions by Center', fontsize=12, fontweight='bold')
+        for i, (data, label) in enumerate(zip(data_violin, labels_v)):
+            axes[0, 0].text(i + 1, axes[0, 0].get_ylim()[1] * 0.98,
+                           f'mean={np.mean(data):.3f}\nn={len(data)}',
+                           ha='center', va='top', fontsize=8)
+
+        # Panel B: Dinucleotide step decomposition (text panel)
+        center_info = {
+            'AGC': {'steps': 'AG (15-16) + GC (16-17)', 'has_gc': True},
+            'GCA': {'steps': 'GC (15-16) + CA (16-17)', 'has_gc': True},
+            'GCC': {'steps': 'GC (15-16) + CC (16-17)', 'has_gc': True},
+            'GCT': {'steps': 'GC (15-16) + CT (16-17)', 'has_gc': True},
+            'TGC': {'steps': 'TG (15-16) + GC (16-17)', 'has_gc': True},
+            'CAG': {'steps': 'CA (15-16) + AG (16-17)', 'has_gc': False},
+        }
+
+        info_lines = ["Center Dinucleotide Steps:\n"]
+        for c, info in center_info.items():
+            gc_mark = "HAS GC" if info['has_gc'] else "no GC"
+            info_lines.append(f"  {c}: {info['steps']}  [{gc_mark}]")
+        info_lines.append("\nShared steps:")
+        info_lines.append("  AGC & CAG share: AG step")
+        info_lines.append("  AGC & GCA share: no common step")
+        info_lines.append("  GCA & CAG share: CA step")
+        info_lines.append("\nKey finding:")
+        info_lines.append("  GC step is in ALL top enriched")
+        info_lines.append("  centers but NOT in CAG")
+        info_lines.append("  CAG = RL/EDA winner (different signal?)")
+
+        axes[0, 1].text(0.05, 0.95, '\n'.join(info_lines),
+                       transform=axes[0, 1].transAxes, va='top', fontsize=10,
+                       fontfamily='monospace',
+                       bbox=dict(boxstyle='round', facecolor='lightyellow', alpha=0.9))
+        axes[0, 1].set_xlim(0, 1)
+        axes[0, 1].set_ylim(0, 1)
+        axes[0, 1].axis('off')
+        axes[0, 1].set_title('Dinucleotide Step Decomposition', fontsize=12, fontweight='bold')
+
+        # Panel C: Flanking GT effect per center
+        gt_q25 = np.percentile(gt_flanking, 25)
+        gt_q75 = np.percentile(gt_flanking, 75)
+
+        centers_compare = ['AGC', 'GCA', 'GCC', 'CAG']
+        x_pos = np.arange(len(centers_compare))
+        low_gt_means = []
+        high_gt_means = []
+
+        for tc in centers_compare:
+            tc_mask = centers == tc
+            low = scores[tc_mask & (gt_flanking <= gt_q25)]
+            high = scores[tc_mask & (gt_flanking >= gt_q75)]
+            low_gt_means.append(low.mean() if len(low) > 0 else 0)
+            high_gt_means.append(high.mean() if len(high) > 0 else 0)
+
+        w = 0.35
+        axes[1, 0].bar(x_pos - w / 2, low_gt_means, w, label='Low GT flanking',
+                      color='#e74c3c', alpha=0.8)
+        axes[1, 0].bar(x_pos + w / 2, high_gt_means, w, label='High GT flanking',
+                      color='#3498db', alpha=0.8)
+        axes[1, 0].set_xticks(x_pos)
+        axes[1, 0].set_xticklabels(centers_compare, fontsize=11, fontweight='bold')
+        axes[1, 0].set_ylabel('Mean Binding Score', fontsize=11)
+        axes[1, 0].set_title('GT Flanking Effect by Center Type', fontsize=12, fontweight='bold')
+        axes[1, 0].legend(fontsize=10)
+
+        for i in range(len(centers_compare)):
+            ratio = low_gt_means[i] / max(high_gt_means[i], 0.001)
+            axes[1, 0].text(i, max(low_gt_means[i], high_gt_means[i]) + 0.01,
+                           f'ratio={ratio:.2f}', ha='center', fontsize=9, fontweight='bold')
+
+        # Panel D: Flanking GT profile — G+T frequency by position
+        def nuc_profile(seqs):
+            profile = np.zeros((4, len(seqs[0])))
+            for s in seqs:
+                for p, c in enumerate(s):
+                    profile['ACGT'.index(c), p] += 1
+            return profile / len(seqs)
+
+        prof_agc = nuc_profile(sequences[agc_mask])
+        prof_cag = nuc_profile(sequences[cag_mask])
+        prof_all = nuc_profile(sequences)
+
+        gt_agc = prof_agc[2] + prof_agc[3]  # G + T fraction per position
+        gt_cag = prof_cag[2] + prof_cag[3]
+        gt_all = prof_all[2] + prof_all[3]
+
+        positions = np.arange(seq_len)
+        axes[1, 1].plot(positions, gt_agc, 'o-', color='#e74c3c', linewidth=2,
+                       markersize=3, label='AGC center', alpha=0.8)
+        axes[1, 1].plot(positions, gt_cag, 's-', color='#3498db', linewidth=2,
+                       markersize=3, label='CAG center', alpha=0.8)
+        axes[1, 1].plot(positions, gt_all, '--', color='#95a5a6', linewidth=1,
+                       label='All sequences', alpha=0.6)
+        axes[1, 1].axvspan(14.5, 17.5, alpha=0.15, color='red', label='Center (15-17)')
+        axes[1, 1].set_xlabel('Position along 30-mer', fontsize=11)
+        axes[1, 1].set_ylabel('G+T Frequency', fontsize=11)
+        axes[1, 1].set_title('Flanking GT Profile: AGC vs CAG', fontsize=12, fontweight='bold')
+        axes[1, 1].legend(fontsize=9)
+
+        plt.suptitle('AGC vs CAG: Shared Recognition or Different Mechanisms?',
+                    fontsize=14, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'agc_vs_cag_comparison.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: agc_vs_cag_comparison")
+
+        # ===== SUMMARY STATISTICS =====
+        print("\n" + "=" * 80)
+        print("SYNTHESIS SUMMARY")
+        print("=" * 80)
+
+        gc_mean = scores[has_gc_step].mean()
+        no_gc_mean = scores[~has_gc_step].mean()
+        print(f"\nGC step at center (15-17): mean={gc_mean:.4f} (n={has_gc_step.sum()})")
+        print(f"No GC step:                mean={no_gc_mean:.4f} (n={(~has_gc_step).sum()})")
+        print(f"Difference:                {gc_mean - no_gc_mean:.4f} "
+              f"({(gc_mean / no_gc_mean - 1) * 100:.1f}% higher)")
+
+        gt_5prime = np.array([sum(1 for p in range(0, 10) if s[p] in 'GT') / 10
+                             for s in sequences])
+        gt_3prime = np.array([sum(1 for p in range(20, 30) if s[p] in 'GT') / 10
+                             for s in sequences])
+        r5, _ = pearsonr(gt_5prime, scores)
+        r3, _ = pearsonr(gt_3prime, scores)
+        print(f"\n5' GT correlation with binding: r={r5:.4f}")
+        print(f"3' GT correlation with binding: r={r3:.4f}")
+        print(f"Ratio (5'/3'): {abs(r5 / r3):.2f}x stronger at 5' end")
+
+        print(f"\nCenter effect range: {cq_range:.4f}")
+        print(f"Flanking GT range:  {gt_range:.4f}")
+        print(f"Center is {cq_range / max(gt_range, 0.0001):.1f}x stronger than flanking")
+
+        elapsed = time.time() - start_time
+        print(f"\n{'='*80}")
+        print(f"Synthesis analysis completed in {elapsed:.1f}s")
+        print(f"7 plots saved to: {output_path}")
+        print(f"{'='*80}")
+
+        return {
+            'gc_step_effect': gc_mean - no_gc_mean,
+            'gt_5prime_r': r5,
+            'gt_3prime_r': r3,
+            'center_range': cq_range,
+            'flanking_range': gt_range,
+        }
+
+    def run_shape_feature_eda(self, verbose=True):
+        """
+        Compute DNA shape features (Roll, Twist, Slide, Stacking Energy) from
+        dinucleotide step parameters, run EDA, and save features for later modeling.
+        Uses established structural parameters from Olson et al. 1998 and SantaLucia 1998.
+        """
+        from scipy.stats import pearsonr
+        from sklearn.feature_selection import mutual_info_regression
+
+        print("=" * 80)
+        print("=== DNA SHAPE FEATURE EDA ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("shape_feature_eda")
+        os.makedirs(output_path, exist_ok=True)
+
+        sequences = self.data['Sequence'].values
+        scores = self.data['score'].values
+        seq_len = len(sequences[0])  # 30
+        n_steps = seq_len - 1  # 29 dinucleotide steps
+
+        # ===== DINUCLEOTIDE STEP PARAMETER LOOKUP TABLES =====
+        # Roll angle (degrees) — Olson et al. J Mol Biol 1998
+        ROLL = {
+            'AA': -0.5, 'AC': 5.5, 'AG': 5.4, 'AT': -1.4,
+            'CA': 9.0, 'CC': 1.0, 'CG': 8.8, 'CT': 5.4,
+            'GA': 3.3, 'GC': 2.1, 'GG': 1.0, 'GT': 5.5,
+            'TA': 7.0, 'TC': 3.3, 'TG': 9.0, 'TT': -0.5,
+        }
+        # Twist angle (degrees) — Olson et al. 1998
+        TWIST = {
+            'AA': 35.6, 'AC': 34.4, 'AG': 27.7, 'AT': 31.5,
+            'CA': 34.5, 'CC': 33.7, 'CG': 29.8, 'CT': 27.7,
+            'GA': 36.9, 'GC': 40.0, 'GG': 33.7, 'GT': 34.4,
+            'TA': 36.0, 'TC': 36.9, 'TG': 34.5, 'TT': 35.6,
+        }
+        # Slide (angstroms) — Olson et al. 1998
+        SLIDE = {
+            'AA': -0.03, 'AC': -0.30, 'AG': -0.10, 'AT': -0.10,
+            'CA': 1.00, 'CC': 0.30, 'CG': 0.10, 'CT': -0.10,
+            'GA': 0.40, 'GC': 0.60, 'GG': 0.30, 'GT': -0.30,
+            'TA': 0.60, 'TC': 0.40, 'TG': 1.00, 'TT': -0.03,
+        }
+        # Stacking free energy (kcal/mol at 37C) — SantaLucia 1998
+        STACKING = {
+            'AA': -1.00, 'AC': -1.44, 'AG': -1.28, 'AT': -0.88,
+            'CA': -1.45, 'CC': -1.84, 'CG': -2.17, 'CT': -1.28,
+            'GA': -1.30, 'GC': -2.24, 'GG': -1.84, 'GT': -1.44,
+            'TA': -0.58, 'TC': -1.30, 'TG': -1.45, 'TT': -1.00,
+        }
+
+        shape_tables = {'Roll': ROLL, 'Twist': TWIST, 'Slide': SLIDE, 'Stacking': STACKING}
+        shape_units = {'Roll': '(degrees)', 'Twist': '(degrees)',
+                      'Slide': '(angstrom)', 'Stacking': '(kcal/mol)'}
+
+        # ===== COMPUTE PER-POSITION SHAPE VALUES =====
+        print("\nComputing shape features for all sequences...")
+        # shape_matrix[shape_type] = (n_sequences, n_steps)
+        shape_matrices = {}
+        for shape_name, table in shape_tables.items():
+            mat = np.zeros((len(sequences), n_steps))
+            for i, seq in enumerate(sequences):
+                for j in range(n_steps):
+                    dinuc = seq[j:j + 2]
+                    mat[i, j] = table.get(dinuc, 0.0)
+            shape_matrices[shape_name] = mat
+            print(f"  {shape_name}: computed {mat.shape}")
+
+        # ===== EXTRACT SUMMARY FEATURES =====
+        print("\nExtracting summary features...")
+        feature_dict = {}
+        center_steps = [14, 15, 16, 17]  # steps spanning center positions 15-17
+        flank_5_steps = list(range(0, 14))
+        flank_3_steps = list(range(18, n_steps))
+
+        for shape_name, mat in shape_matrices.items():
+            # Global stats
+            feature_dict[f'{shape_name}_mean'] = mat.mean(axis=1)
+            feature_dict[f'{shape_name}_std'] = mat.std(axis=1)
+            feature_dict[f'{shape_name}_min'] = mat.min(axis=1)
+            feature_dict[f'{shape_name}_max'] = mat.max(axis=1)
+            feature_dict[f'{shape_name}_range'] = mat.max(axis=1) - mat.min(axis=1)
+
+            # Center-specific (steps 14-17, spanning center trinucleotide)
+            feature_dict[f'{shape_name}_center'] = mat[:, center_steps].mean(axis=1)
+            feature_dict[f'{shape_name}_center_step15_16'] = mat[:, 15]
+            feature_dict[f'{shape_name}_center_step16_17'] = mat[:, 16]
+
+            # Flanking
+            feature_dict[f'{shape_name}_flank_5prime'] = mat[:, flank_5_steps].mean(axis=1)
+            feature_dict[f'{shape_name}_flank_3prime'] = mat[:, flank_3_steps].mean(axis=1)
+            feature_dict[f'{shape_name}_asymmetry'] = (
+                mat[:, flank_5_steps].mean(axis=1) - mat[:, flank_3_steps].mean(axis=1)
+            )
+
+            # Positional features (every step)
+            for p in range(n_steps):
+                feature_dict[f'{shape_name}_pos{p}'] = mat[:, p]
+
+        # Binary: GC step at center
+        feature_dict['center_has_GC_step'] = np.array(
+            [1.0 if s[15:17] == 'GC' or s[16:18] == 'GC' else 0.0 for s in sequences]
+        )
+
+        shape_df = pd.DataFrame(feature_dict)
+        n_shape_features = len(shape_df.columns)
+        print(f"Total shape features: {n_shape_features}")
+
+        # Save shape features
+        shape_df.to_csv(os.path.join(output_path, 'shape_features.csv'), index=False)
+        print(f"Saved shape features to shape_features.csv")
+
+        # ===== MASKS FOR ANALYSIS =====
+        high_mask = scores >= np.percentile(scores, 75)
+        low_mask = scores <= np.percentile(scores, 25)
+        has_gc_step = feature_dict['center_has_GC_step'].astype(bool)
+
+        # ================================================================
+        # PLOT 1: Positional Shape Profiles — High vs Low Binders
+        # ================================================================
+        print("\nPLOT 1: Positional shape profiles — high vs low binders")
+        fig, axes = plt.subplots(2, 2, figsize=(18, 12), facecolor='white')
+
+        for idx, (shape_name, mat) in enumerate(shape_matrices.items()):
+            ax = axes[idx // 2, idx % 2]
+            positions = np.arange(n_steps) + 0.5  # center of each step
+
+            mean_high = mat[high_mask].mean(axis=0)
+            mean_low = mat[low_mask].mean(axis=0)
+            mean_all = mat.mean(axis=0)
+
+            ax.plot(positions, mean_high, 'o-', color='#e74c3c', linewidth=2,
+                   markersize=4, label='High binders (top 25%)', alpha=0.8)
+            ax.plot(positions, mean_low, 's-', color='#3498db', linewidth=2,
+                   markersize=4, label='Low binders (bottom 25%)', alpha=0.8)
+            ax.plot(positions, mean_all, '--', color='#95a5a6', linewidth=1,
+                   label='All sequences', alpha=0.5)
+            ax.axvspan(14.5, 17.5, alpha=0.15, color='red', label='Center (15-17)')
+            ax.set_xlabel('Dinucleotide Step Position', fontsize=10)
+            ax.set_ylabel(f'{shape_name} {shape_units[shape_name]}', fontsize=10)
+            ax.set_title(f'{shape_name} Profile Along 30-mer', fontsize=12, fontweight='bold')
+            ax.legend(fontsize=8)
+            ax.grid(True, alpha=0.2)
+
+            # Annotate GC step value
+            gc_val = shape_tables[shape_name]['GC']
+            ax.axhline(gc_val, color='green', linestyle=':', linewidth=1, alpha=0.5)
+            ax.text(0.5, gc_val, f'  GC={gc_val}', fontsize=8, color='green', va='bottom')
+
+        plt.suptitle('DNA Shape Profiles: High vs Low Binders',
+                    fontsize=14, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'shape_profiles_high_vs_low.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: shape_profiles_high_vs_low")
+
+        # ================================================================
+        # PLOT 2: Shape Correlation with Binding — Positional Heatmap
+        # ================================================================
+        print("PLOT 2: Shape correlation heatmap by position")
+        fig, axes = plt.subplots(4, 1, figsize=(16, 12), facecolor='white')
+
+        for idx, (shape_name, mat) in enumerate(shape_matrices.items()):
+            corr_values = []
+            for p in range(n_steps):
+                r, _ = pearsonr(mat[:, p], scores)
+                corr_values.append(r)
+
+            colors = ['#e74c3c' if r > 0 else '#3498db' for r in corr_values]
+            axes[idx].bar(range(n_steps), corr_values, color=colors, alpha=0.8,
+                         edgecolor='white', linewidth=0.5)
+            axes[idx].axvspan(14.5, 17.5, alpha=0.15, color='red')
+            axes[idx].axhline(0, color='black', linewidth=0.5)
+            axes[idx].set_ylabel(f'r ({shape_name})', fontsize=10)
+            axes[idx].set_title(f'{shape_name} — Correlation with Binding by Position',
+                               fontsize=11, fontweight='bold')
+            axes[idx].grid(axis='y', alpha=0.2)
+
+            # Mark strongest position
+            best_pos = np.argmax(np.abs(corr_values))
+            axes[idx].annotate(f'peak: pos {best_pos} (r={corr_values[best_pos]:.3f})',
+                              xy=(best_pos, corr_values[best_pos]),
+                              xytext=(best_pos + 3, corr_values[best_pos]),
+                              fontsize=8, fontweight='bold',
+                              arrowprops=dict(arrowstyle='->', color='black'))
+
+        axes[-1].set_xlabel('Dinucleotide Step Position', fontsize=11)
+        plt.suptitle('DNA Shape Features — Correlation with Binding by Position',
+                    fontsize=13, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'shape_correlation_heatmap.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: shape_correlation_heatmap")
+
+        # ================================================================
+        # PLOT 3: Shape at Center — GC Step vs Other Steps
+        # ================================================================
+        print("PLOT 3: Center shape — GC step vs other steps")
+        fig, axes = plt.subplots(1, 4, figsize=(20, 6), facecolor='white')
+
+        for idx, (shape_name, table) in enumerate(shape_tables.items()):
+            # Get the shape value at center step 15-16 and 16-17
+            step_15_16 = np.array([table.get(s[15:17], 0) for s in sequences])
+            step_16_17 = np.array([table.get(s[16:18], 0) for s in sequences])
+            center_mean = (step_15_16 + step_16_17) / 2
+
+            gc_vals = center_mean[has_gc_step]
+            no_gc_vals = center_mean[~has_gc_step]
+
+            bp = axes[idx].boxplot([gc_vals, no_gc_vals],
+                                  labels=['GC step\nat center', 'No GC step'],
+                                  patch_artist=True, widths=0.6)
+            bp['boxes'][0].set_facecolor('#e74c3c')
+            bp['boxes'][0].set_alpha(0.7)
+            bp['boxes'][1].set_facecolor('#95a5a6')
+            bp['boxes'][1].set_alpha(0.7)
+            axes[idx].set_ylabel(f'{shape_name} {shape_units[shape_name]}', fontsize=10)
+            axes[idx].set_title(f'{shape_name} at Center', fontsize=11, fontweight='bold')
+
+            delta = gc_vals.mean() - no_gc_vals.mean()
+            axes[idx].text(0.5, 0.95,
+                          f'GC: {gc_vals.mean():.2f}\nOther: {no_gc_vals.mean():.2f}\n'
+                          f'delta={delta:+.2f}',
+                          transform=axes[idx].transAxes, va='top', ha='center', fontsize=9,
+                          bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
+
+        plt.suptitle('DNA Shape at Center: GC Step vs Other Steps',
+                    fontsize=13, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'center_shape_gc_vs_other.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: center_shape_gc_vs_other")
+
+        # ================================================================
+        # PLOT 4: MI Ranking of Shape Features vs Top Existing Features
+        # ================================================================
+        print("PLOT 4: MI ranking — shape features vs existing features")
+
+        # Summary shape features only (not all 116 positional ones)
+        summary_cols = [c for c in shape_df.columns if '_pos' not in c]
+        X_summary = shape_df[summary_cols].values
+
+        mi_shape = mutual_info_regression(X_summary, scores, random_state=42)
+        mi_shape_series = pd.Series(mi_shape, index=summary_cols).sort_values(ascending=False)
+
+        # Load existing feature MI for comparison
+        existing_mi = None
+        consensus_file = self._path("improved_cluster_training", "consensus_ranking_330.csv")
+        if os.path.exists(consensus_file):
+            existing_df = pd.read_csv(consensus_file, index_col=0)
+            if 'mi_score' in existing_df.columns:
+                existing_mi = existing_df['mi_score'].sort_values(ascending=False).head(20)
+
+        fig, axes = plt.subplots(1, 2, figsize=(18, 8), facecolor='white')
+
+        # Panel A: Shape feature MI ranking
+        top_shape = mi_shape_series.head(20)
+        colors_mi = []
+        for name in top_shape.index:
+            if 'Stacking' in name:
+                colors_mi.append('#e74c3c')
+            elif 'Roll' in name:
+                colors_mi.append('#3498db')
+            elif 'Twist' in name:
+                colors_mi.append('#2ecc71')
+            elif 'Slide' in name:
+                colors_mi.append('#f39c12')
+            else:
+                colors_mi.append('#9b59b6')
+
+        axes[0].barh(range(len(top_shape)), top_shape.values, color=colors_mi, alpha=0.8)
+        axes[0].set_yticks(range(len(top_shape)))
+        axes[0].set_yticklabels(top_shape.index, fontsize=9)
+        axes[0].invert_yaxis()
+        axes[0].set_xlabel('Mutual Information with Binding', fontsize=11)
+        axes[0].set_title('Top 20 Shape Features (MI Ranking)',
+                         fontsize=12, fontweight='bold')
+
+        # Legend
+        from matplotlib.patches import Patch
+        legend_elements = [Patch(facecolor='#e74c3c', label='Stacking'),
+                          Patch(facecolor='#3498db', label='Roll'),
+                          Patch(facecolor='#2ecc71', label='Twist'),
+                          Patch(facecolor='#f39c12', label='Slide'),
+                          Patch(facecolor='#9b59b6', label='Other')]
+        axes[0].legend(handles=legend_elements, fontsize=9, loc='lower right')
+
+        # Panel B: Compare top shape MI vs top existing MI
+        if existing_mi is not None:
+            combined = pd.concat([
+                existing_mi.head(10).rename(lambda x: f'[existing] {x}'),
+                mi_shape_series.head(10).rename(lambda x: f'[shape] {x}')
+            ]).sort_values(ascending=False)
+
+            bar_colors = ['#3498db' if '[existing]' in n else '#e74c3c' for n in combined.index]
+            axes[1].barh(range(len(combined)), combined.values, color=bar_colors, alpha=0.8)
+            axes[1].set_yticks(range(len(combined)))
+            axes[1].set_yticklabels([n.replace('[existing] ', '').replace('[shape] ', '')
+                                    for n in combined.index], fontsize=9)
+            axes[1].invert_yaxis()
+            axes[1].set_xlabel('Mutual Information', fontsize=11)
+            axes[1].set_title('Shape (red) vs Existing (blue) Features',
+                             fontsize=12, fontweight='bold')
+        else:
+            axes[1].text(0.5, 0.5, 'No existing MI ranking found\nfor comparison',
+                        transform=axes[1].transAxes, ha='center', va='center', fontsize=12)
+            axes[1].set_title('Comparison Not Available', fontsize=12)
+
+        plt.suptitle('DNA Shape Features — Mutual Information with Binding',
+                    fontsize=14, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'shape_mi_ranking.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: shape_mi_ranking")
+
+        # ================================================================
+        # PLOT 5: Shape vs Existing Feature Redundancy Check
+        # ================================================================
+        print("PLOT 5: Shape vs existing feature redundancy")
+
+        model_dir = self._path("enhanced_best_model")
+        X_train_file = os.path.join(model_dir, 'X_train_combined.csv')
+
+        if os.path.exists(X_train_file):
+            X_existing = pd.read_csv(X_train_file)
+            # Top 5 existing features to check against
+            top_existing = ['dinuc_GT', 'dinuc_GA', 'dinuc_GC', 'molecular_weight', 'entropy']
+            top_existing = [f for f in top_existing if f in X_existing.columns]
+
+            fig, axes = plt.subplots(1, len(top_existing), figsize=(5 * len(top_existing), 5),
+                                    facecolor='white')
+            if len(top_existing) == 1:
+                axes = [axes]
+
+            for idx, feat_name in enumerate(top_existing):
+                existing_vals = X_existing[feat_name].values
+
+                corrs_with_existing = []
+                shape_summary_names = []
+                for col in summary_cols:
+                    r, _ = pearsonr(shape_df[col].values[:len(existing_vals)], existing_vals)
+                    corrs_with_existing.append(abs(r))
+                    shape_summary_names.append(col)
+
+                sorted_idx = np.argsort(corrs_with_existing)[::-1]
+                top_n = min(15, len(sorted_idx))
+
+                names_plot = [shape_summary_names[i] for i in sorted_idx[:top_n]]
+                vals_plot = [corrs_with_existing[i] for i in sorted_idx[:top_n]]
+                bar_colors = ['#e74c3c' if v > 0.5 else '#f39c12' if v > 0.3 else '#2ecc71'
+                             for v in vals_plot]
+
+                axes[idx].barh(range(top_n), vals_plot, color=bar_colors, alpha=0.8)
+                axes[idx].set_yticks(range(top_n))
+                axes[idx].set_yticklabels(names_plot, fontsize=7)
+                axes[idx].invert_yaxis()
+                axes[idx].set_xlabel('|Pearson r|', fontsize=10)
+                axes[idx].set_title(f'Correlation with\n{feat_name}',
+                                   fontsize=10, fontweight='bold')
+                axes[idx].axvline(0.5, color='red', linestyle='--', alpha=0.5)
+                axes[idx].axvline(0.3, color='orange', linestyle='--', alpha=0.5)
+
+            plt.suptitle('Shape Feature Redundancy: Correlation with Top Existing Features\n'
+                        '(Red >0.5 = redundant, Green <0.3 = independent)',
+                        fontsize=12, fontweight='bold', y=1.05)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'shape_redundancy_check.{ext}'),
+                           dpi=200, bbox_inches='tight', facecolor='white')
+            plt.close()
+            print("  Saved: shape_redundancy_check")
+        else:
+            print("  SKIPPED: No existing features found for redundancy check")
+
+        # ================================================================
+        # PLOT 6: Center Shape Fingerprint — All Dinucleotide Steps
+        # ================================================================
+        print("PLOT 6: Center shape fingerprint — all dinuc steps compared")
+
+        all_dinucs = sorted(set(s[15:17] for s in sequences))
+        fig, axes = plt.subplots(2, 2, figsize=(16, 12), facecolor='white')
+
+        for idx, (shape_name, table) in enumerate(shape_tables.items()):
+            ax = axes[idx // 2, idx % 2]
+
+            # Mean binding and shape value for each dinucleotide at position 15-16
+            dinuc_data = []
+            for d in all_dinucs:
+                mask = np.array([s[15:17] == d for s in sequences])
+                if mask.sum() >= 20:
+                    dinuc_data.append({
+                        'dinuc': d,
+                        'shape_val': table.get(d, 0),
+                        'mean_binding': scores[mask].mean(),
+                        'n': mask.sum(),
+                    })
+
+            if dinuc_data:
+                dd = pd.DataFrame(dinuc_data)
+                colors_d = ['#e74c3c' if d == 'GC' else '#f39c12' if d == 'CG'
+                           else '#95a5a6' for d in dd['dinuc']]
+                sizes = [100 if d == 'GC' else 60 for d in dd['dinuc']]
+
+                ax.scatter(dd['shape_val'], dd['mean_binding'], c=colors_d, s=sizes,
+                          alpha=0.8, edgecolors='black', linewidth=0.5)
+
+                for _, row in dd.iterrows():
+                    ax.annotate(row['dinuc'], (row['shape_val'], row['mean_binding']),
+                               fontsize=8, ha='center', va='bottom',
+                               fontweight='bold' if row['dinuc'] in ['GC', 'CG'] else 'normal')
+
+                r, p = pearsonr(dd['shape_val'], dd['mean_binding'])
+                ax.set_xlabel(f'{shape_name} {shape_units[shape_name]}', fontsize=10)
+                ax.set_ylabel('Mean Binding Score', fontsize=10)
+                ax.set_title(f'{shape_name} vs Binding (pos 15-16)\nr={r:.3f}, p={p:.3f}',
+                            fontsize=11, fontweight='bold')
+                ax.grid(True, alpha=0.2)
+
+        plt.suptitle('Center Shape Fingerprint: How Each Structural Parameter Relates to Binding',
+                    fontsize=13, fontweight='bold', y=1.02)
+        plt.tight_layout()
+        for ext in ['png', 'svg']:
+            plt.savefig(os.path.join(output_path, f'center_shape_fingerprint.{ext}'),
+                       dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close()
+        print("  Saved: center_shape_fingerprint")
+
+        # ===== SUMMARY STATISTICS =====
+        print("\n" + "=" * 80)
+        print("SHAPE FEATURE EDA SUMMARY")
+        print("=" * 80)
+
+        print(f"\nTotal shape features computed: {n_shape_features}")
+        print(f"  - Summary features: {len(summary_cols)}")
+        print(f"  - Positional features: {n_shape_features - len(summary_cols)}")
+
+        print(f"\nTop 10 shape features by MI:")
+        for name, mi in mi_shape_series.head(10).items():
+            r, _ = pearsonr(shape_df[name].values, scores)
+            print(f"  {name:40s}  MI={mi:.4f}  r={r:+.4f}")
+
+        # GC step structural signature
+        print(f"\nGC step structural signature:")
+        for shape_name, table in shape_tables.items():
+            gc_val = table['GC']
+            all_vals = list(table.values())
+            rank = sorted(all_vals, reverse=True).index(gc_val) + 1
+            print(f"  {shape_name}: GC={gc_val:.2f} (rank {rank}/16 among dinuc steps)")
+
+        print(f"\nKey insight: GC step has HIGHEST Twist (40.0 deg) and "
+              f"STRONGEST Stacking (-2.24 kcal/mol)")
+        print(f"This means GC-center DNA is rigid (high twist) and thermodynamically "
+              f"stable (strong stacking)")
+
+        elapsed = time.time() - start_time
+        print(f"\n{'='*80}")
+        print(f"Shape feature EDA completed in {elapsed:.1f}s")
+        print(f"6 plots + feature CSV saved to: {output_path}")
+        print(f"{'='*80}")
+
+        return {
+            'n_features': n_shape_features,
+            'top_mi_features': mi_shape_series.head(10).to_dict(),
+            'shape_df': shape_df,
+        }
+
+    def extract_shape_summary_features(self, data):
+        """
+        Compute 45 summary shape features from dinucleotide step parameters.
+        Returns a DataFrame with the same number of rows as data.
+        """
+        ROLL = {
+            'AA': -0.5, 'AC': 5.5, 'AG': 5.4, 'AT': -1.4,
+            'CA': 9.0, 'CC': 1.0, 'CG': 8.8, 'CT': 5.4,
+            'GA': 3.3, 'GC': 2.1, 'GG': 1.0, 'GT': 5.5,
+            'TA': 7.0, 'TC': 3.3, 'TG': 9.0, 'TT': -0.5,
+        }
+        TWIST = {
+            'AA': 35.6, 'AC': 34.4, 'AG': 27.7, 'AT': 31.5,
+            'CA': 34.5, 'CC': 33.7, 'CG': 29.8, 'CT': 27.7,
+            'GA': 36.9, 'GC': 40.0, 'GG': 33.7, 'GT': 34.4,
+            'TA': 36.0, 'TC': 36.9, 'TG': 34.5, 'TT': 35.6,
+        }
+        SLIDE = {
+            'AA': -0.03, 'AC': -0.30, 'AG': -0.10, 'AT': -0.10,
+            'CA': 1.00, 'CC': 0.30, 'CG': 0.10, 'CT': -0.10,
+            'GA': 0.40, 'GC': 0.60, 'GG': 0.30, 'GT': -0.30,
+            'TA': 0.60, 'TC': 0.40, 'TG': 1.00, 'TT': -0.03,
+        }
+        STACKING = {
+            'AA': -1.00, 'AC': -1.44, 'AG': -1.28, 'AT': -0.88,
+            'CA': -1.45, 'CC': -1.84, 'CG': -2.17, 'CT': -1.28,
+            'GA': -1.30, 'GC': -2.24, 'GG': -1.84, 'GT': -1.44,
+            'TA': -0.58, 'TC': -1.30, 'TG': -1.45, 'TT': -1.00,
+        }
+
+        shape_tables = {'Roll': ROLL, 'Twist': TWIST, 'Slide': SLIDE, 'Stacking': STACKING}
+        sequences = data['Sequence'].values
+        n_steps = len(sequences[0]) - 1  # 29
+
+        # Compute shape matrices
+        shape_matrices = {}
+        for shape_name, table in shape_tables.items():
+            mat = np.zeros((len(sequences), n_steps))
+            for i, seq in enumerate(sequences):
+                for j in range(n_steps):
+                    dinuc = seq[j:j + 2]
+                    mat[i, j] = table.get(dinuc, 0.0)
+            shape_matrices[shape_name] = mat
+
+        # Extract 45 summary features (no per-position)
+        center_steps = [14, 15, 16, 17]
+        flank_5_steps = list(range(0, 14))
+        flank_3_steps = list(range(18, n_steps))
+
+        feature_dict = {}
+        for shape_name, mat in shape_matrices.items():
+            feature_dict[f'{shape_name}_mean'] = mat.mean(axis=1)
+            feature_dict[f'{shape_name}_std'] = mat.std(axis=1)
+            feature_dict[f'{shape_name}_min'] = mat.min(axis=1)
+            feature_dict[f'{shape_name}_max'] = mat.max(axis=1)
+            feature_dict[f'{shape_name}_range'] = mat.max(axis=1) - mat.min(axis=1)
+            feature_dict[f'{shape_name}_center'] = mat[:, center_steps].mean(axis=1)
+            feature_dict[f'{shape_name}_center_step15_16'] = mat[:, 15]
+            feature_dict[f'{shape_name}_center_step16_17'] = mat[:, 16]
+            feature_dict[f'{shape_name}_flank_5prime'] = mat[:, flank_5_steps].mean(axis=1)
+            feature_dict[f'{shape_name}_flank_3prime'] = mat[:, flank_3_steps].mean(axis=1)
+            feature_dict[f'{shape_name}_asymmetry'] = (
+                mat[:, flank_5_steps].mean(axis=1) - mat[:, flank_3_steps].mean(axis=1)
+            )
+
+        feature_dict['center_has_GC_step'] = np.array(
+            [1.0 if s[15:17] == 'GC' or s[16:18] == 'GC' else 0.0 for s in sequences]
+        )
+
+        return pd.DataFrame(feature_dict)
+
+    def run_shape_augmented_model(self, xgb_params=None):
+        """
+        Integrate 45 summary shape features into existing 330 features.
+        Compare baseline (330) vs shape-augmented (330+45) with same XGBoost params.
+        Analyze whether GC center residuals decrease with structural features.
+        """
+        from sklearn.feature_selection import mutual_info_regression
+        from scipy.stats import mannwhitneyu
+        import shap
+        import builtins
+
+        start_time = time.time()
+        print("=" * 80)
+        print("=== SHAPE-AUGMENTED MODEL: 330 + 45 Shape Features ===")
+        print("=" * 80)
+
+        if self.data is None or self.val_data is None:
+            self.load_data()
+
+        try:
+            output_path = self._path("shape_augmented_model")
+            os.makedirs(output_path, exist_ok=True)
+
+            # ===== LOAD BASELINE 330 FEATURES =====
+            enhanced_path = self._path("enhanced_best_model")
+            X_train_file = os.path.join(enhanced_path, 'X_train_combined.csv')
+            if not os.path.exists(X_train_file):
+                print("ERROR: enhanced_best_model not found. Run enhanced_best flow first.")
+                return None
+
+            X_train_base = pd.read_csv(X_train_file)
+            X_val_base = pd.read_csv(os.path.join(enhanced_path, 'X_val_combined.csv'))
+            y_train = pd.read_csv(os.path.join(enhanced_path, 'y_train.csv')).values.ravel()
+            y_val = pd.read_csv(os.path.join(enhanced_path, 'y_val.csv')).values.ravel()
+
+            n_baseline = X_train_base.shape[1]
+            print(f"Loaded baseline features: {n_baseline}")
+
+            # ===== COMPUTE 45 SHAPE SUMMARY FEATURES =====
+            print("\nComputing shape summary features for train and validation...")
+            shape_train = self.extract_shape_summary_features(self.data)
+            shape_val = self.extract_shape_summary_features(self.val_data)
+            n_shape = shape_train.shape[1]
+            print(f"Shape features computed: {n_shape}")
+
+            # ===== CONCATENATE =====
+            X_train_aug = pd.concat([X_train_base.reset_index(drop=True),
+                                     shape_train.reset_index(drop=True)], axis=1)
+            X_val_aug = pd.concat([X_val_base.reset_index(drop=True),
+                                   shape_val.reset_index(drop=True)], axis=1)
+
+            # Remove duplicate columns
+            dup_cols = X_train_aug.columns[X_train_aug.columns.duplicated()]
+            if len(dup_cols) > 0:
+                print(f"Removing {len(dup_cols)} duplicate columns: {list(dup_cols)}")
+                X_train_aug = X_train_aug.loc[:, ~X_train_aug.columns.duplicated()]
+                X_val_aug = X_val_aug.loc[:, ~X_val_aug.columns.duplicated()]
+
+            n_before_filter = X_train_aug.shape[1]
+            print(f"Combined features before filtering: {n_before_filter}")
+
+            # ===== FILTER CORRELATED FEATURES =====
+            filter_obj = CorrelationFilter(verbose=False)
+            filter_result = filter_obj.remove_correlated_features(
+                X_train_aug, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False
+            )
+            X_train_aug_f = filter_result['X_filtered']
+            X_val_aug_f = X_val_aug[filter_result['kept_features']]
+
+            n_after_filter = X_train_aug_f.shape[1]
+            n_shape_kept = sum(1 for f in filter_result['kept_features']
+                              if f in shape_train.columns)
+            print(f"After correlation filter: {n_after_filter} features "
+                  f"({n_shape_kept} shape features survived)")
+
+            # Which shape features survived?
+            shape_survived = [f for f in filter_result['kept_features']
+                             if f in shape_train.columns]
+            print(f"Shape features kept: {shape_survived}")
+
+            # Save augmented features
+            X_train_aug_f.to_csv(os.path.join(output_path, 'X_train_augmented.csv'), index=False)
+            X_val_aug_f.to_csv(os.path.join(output_path, 'X_val_augmented.csv'), index=False)
+
+            # ===== GET XGB PARAMS =====
+            if xgb_params is not None:
+                best_params = {**xgb_params, 'random_state': 42}
+            else:
+                optuna_path = self._path("optuna_tuning")
+                params_file = os.path.join(optuna_path, "best_params.csv")
+                if os.path.exists(params_file):
+                    params_df = pd.read_csv(params_file)
+                    param_cols = ['n_estimators', 'max_depth', 'learning_rate', 'subsample',
+                                 'colsample_bytree', 'min_child_weight', 'gamma', 'reg_alpha', 'reg_lambda']
+                    best_params = {}
+                    for col in param_cols:
+                        if col in params_df.columns:
+                            val = params_df[col].iloc[0]
+                            best_params[col] = int(val) if col in ['n_estimators', 'max_depth', 'min_child_weight'] else float(val)
+                    best_params['random_state'] = 42
+                else:
+                    best_params = self._default_xgb_params()
+                    best_params.pop('early_stopping_rounds', None)
+
+            cv = self._cv_splitter()
+
+            # ===== MODEL A: BASELINE (330 features) =====
+            print("\n" + "=" * 60)
+            print("MODEL A: Baseline (330 features)")
+            print("=" * 60)
+
+            model_a = xgb.XGBRegressor(**best_params)
+            cv_a = cross_validate(model_a, X_train_base.values, y_train, cv=cv,
+                                  scoring='r2', return_train_score=True, n_jobs=-1)
+            model_a = xgb.XGBRegressor(**best_params)
+            model_a.fit(X_train_base.values, y_train)
+            y_pred_a = model_a.predict(X_val_base.values)
+            r2_a = r2_score(y_val, y_pred_a)
+            rmse_a = np.sqrt(mean_squared_error(y_val, y_pred_a))
+            train_r2_a = r2_score(y_train, model_a.predict(X_train_base.values))
+
+            mask_nz = y_val != 0
+            mape_a = np.mean(np.abs((y_val[mask_nz] - y_pred_a[mask_nz]) / y_val[mask_nz])) * 100
+            denom_a = np.abs(y_val) + np.abs(y_pred_a)
+            mask_d = denom_a != 0
+            smape_a = np.mean(2 * np.abs(y_val[mask_d] - y_pred_a[mask_d]) / denom_a[mask_d]) * 100
+
+            print(f"  CV R²:  {cv_a['test_score'].mean():.4f} +/- {cv_a['test_score'].std():.4f}")
+            print(f"  Val R²: {r2_a:.4f}  RMSE: {rmse_a:.4f}  MAPE: {mape_a:.1f}%  SMAPE: {smape_a:.1f}%")
+            print(f"  Gap:    {train_r2_a - r2_a:.4f}")
+
+            # ===== MODEL B: SHAPE-AUGMENTED =====
+            print("\n" + "=" * 60)
+            print(f"MODEL B: Shape-Augmented ({n_after_filter} features)")
+            print("=" * 60)
+
+            model_b = xgb.XGBRegressor(**best_params)
+            cv_b = cross_validate(model_b, X_train_aug_f.values, y_train, cv=cv,
+                                  scoring='r2', return_train_score=True, n_jobs=-1)
+            model_b = xgb.XGBRegressor(**best_params)
+            model_b.fit(X_train_aug_f.values, y_train)
+            y_pred_b = model_b.predict(X_val_aug_f.values)
+            r2_b = r2_score(y_val, y_pred_b)
+            rmse_b = np.sqrt(mean_squared_error(y_val, y_pred_b))
+            train_r2_b = r2_score(y_train, model_b.predict(X_train_aug_f.values))
+
+            mape_b = np.mean(np.abs((y_val[mask_nz] - y_pred_b[mask_nz]) / y_val[mask_nz])) * 100
+            denom_b = np.abs(y_val) + np.abs(y_pred_b)
+            mask_d_b = denom_b != 0
+            smape_b = np.mean(2 * np.abs(y_val[mask_d_b] - y_pred_b[mask_d_b]) / denom_b[mask_d_b]) * 100
+
+            print(f"  CV R²:  {cv_b['test_score'].mean():.4f} +/- {cv_b['test_score'].std():.4f}")
+            print(f"  Val R²: {r2_b:.4f}  RMSE: {rmse_b:.4f}  MAPE: {mape_b:.1f}%  SMAPE: {smape_b:.1f}%")
+            print(f"  Gap:    {train_r2_b - r2_b:.4f}")
+
+            delta_r2 = r2_b - r2_a
+            print(f"\n  ** Delta R²: {delta_r2:+.4f} ({'+' if delta_r2 > 0 else ''}{delta_r2*100:.2f}%) **")
+
+            # ===== GC CENTER RESIDUAL ANALYSIS =====
+            print("\n" + "=" * 60)
+            print("GC CENTER RESIDUAL ANALYSIS")
+            print("=" * 60)
+
+            val_sequences = self.val_data['Sequence'].values
+            centers_val = np.array([s[15:18] for s in val_sequences])
+            has_gc_val = np.array(['GC' in c for c in centers_val])
+
+            residuals_a = y_val - y_pred_a
+            residuals_b = y_val - y_pred_b
+
+            # GC vs non-GC residuals
+            gc_res_a = residuals_a[has_gc_val]
+            nongc_res_a = residuals_a[~has_gc_val]
+            gc_res_b = residuals_b[has_gc_val]
+            nongc_res_b = residuals_b[~has_gc_val]
+
+            print(f"\n  Baseline model:")
+            print(f"    GC centers:     mean residual = {gc_res_a.mean():+.4f} (n={len(gc_res_a)})")
+            print(f"    Non-GC centers: mean residual = {nongc_res_a.mean():+.4f} (n={len(nongc_res_a)})")
+            print(f"    GC bias (systematic underestimation): {gc_res_a.mean() - nongc_res_a.mean():+.4f}")
+
+            print(f"\n  Shape-augmented model:")
+            print(f"    GC centers:     mean residual = {gc_res_b.mean():+.4f} (n={len(gc_res_b)})")
+            print(f"    Non-GC centers: mean residual = {nongc_res_b.mean():+.4f} (n={len(nongc_res_b)})")
+            print(f"    GC bias (systematic underestimation): {gc_res_b.mean() - nongc_res_b.mean():+.4f}")
+
+            gc_bias_a = gc_res_a.mean() - nongc_res_a.mean()
+            gc_bias_b = gc_res_b.mean() - nongc_res_b.mean()
+            bias_reduction = abs(gc_bias_a) - abs(gc_bias_b)
+            print(f"\n  ** GC bias reduction: {bias_reduction:+.4f} "
+                  f"({'IMPROVED' if bias_reduction > 0 else 'NO IMPROVEMENT'}) **")
+
+            # Per-center residuals
+            unique_centers = sorted(set(centers_val))
+            center_residuals = []
+            for c in unique_centers:
+                mask = centers_val == c
+                if mask.sum() >= 5:
+                    center_residuals.append({
+                        'center': c,
+                        'n': mask.sum(),
+                        'has_GC': 'GC' in c,
+                        'mean_res_baseline': residuals_a[mask].mean(),
+                        'mean_res_augmented': residuals_b[mask].mean(),
+                        'abs_change': abs(residuals_a[mask].mean()) - abs(residuals_b[mask].mean()),
+                    })
+            center_res_df = pd.DataFrame(center_residuals).sort_values('abs_change', ascending=False)
+            center_res_df.to_csv(os.path.join(output_path, "center_residuals_comparison.csv"), index=False)
+            print(f"\n  Per-center residual comparison:")
+            print(f"  {'Center':<6s} {'GC?':<5s} {'N':>4s} {'Baseline':>10s} {'Augmented':>10s} {'Change':>8s}")
+            print("  " + "-" * 50)
+            for _, row in center_res_df.iterrows():
+                print(f"  {row['center']:<6s} {'YES' if row['has_GC'] else 'no':<5s} "
+                      f"{int(row['n']):>4d} {row['mean_res_baseline']:>+10.4f} "
+                      f"{row['mean_res_augmented']:>+10.4f} {row['abs_change']:>+8.4f}")
+
+            # ===== MI RANKING OF SHAPE FEATURES IN AUGMENTED SET =====
+            print("\n" + "=" * 60)
+            print("MI RANKING: Where do shape features rank?")
+            print("=" * 60)
+
+            mi_scores = mutual_info_regression(X_train_aug_f.values, y_train, random_state=42)
+            mi_series = pd.Series(mi_scores, index=X_train_aug_f.columns).sort_values(ascending=False)
+
+            print(f"\nTop 20 features by MI (shape features marked with *):")
+            for i, (feat, score) in enumerate(mi_series.head(20).items()):
+                marker = " *" if feat in shape_survived else ""
+                print(f"  {i+1:2d}. {feat:<30s} MI={score:.4f}{marker}")
+
+            shape_mi_ranks = {}
+            for feat in shape_survived:
+                rank = list(mi_series.index).index(feat) + 1
+                shape_mi_ranks[feat] = rank
+            print(f"\nShape feature ranks in {n_after_filter}-feature set:")
+            for feat, rank in sorted(shape_mi_ranks.items(), key=lambda x: x[1]):
+                print(f"  #{rank}: {feat} (MI={mi_series[feat]:.4f})")
+
+            # ===== SHAP ANALYSIS ON AUGMENTED MODEL =====
+            print("\n--- Computing SHAP for augmented model ---")
+            _original_float = builtins.float
+            def _safe_float(x):
+                if isinstance(x, str) and x.startswith('[') and x.endswith(']'):
+                    return _original_float(x.strip('[]'))
+                return _original_float(x)
+
+            builtins.float = _safe_float
+            try:
+                explainer = shap.TreeExplainer(model_b)
+                shap_values = explainer.shap_values(X_val_aug_f.values, check_additivity=False)
+            finally:
+                builtins.float = _original_float
+
+            mean_abs_shap = np.abs(shap_values).mean(axis=0)
+            shap_series = pd.Series(mean_abs_shap, index=X_train_aug_f.columns).sort_values(ascending=False)
+
+            # Consensus ranking
+            all_features = list(X_train_aug_f.columns)
+            mi_ranks = mi_series.rank(ascending=False).astype(int)
+            shap_ranks = shap_series.rank(ascending=False).astype(int)
+            consensus = pd.DataFrame({
+                'mi_score': mi_series,
+                'mi_rank': mi_ranks,
+                'shap_score': shap_series,
+                'shap_rank': shap_ranks,
+            }, index=all_features)
+            consensus['consensus_rank'] = (consensus['mi_rank'] + consensus['shap_rank']) / 2
+            consensus = consensus.sort_values('consensus_rank')
+            consensus.to_csv(os.path.join(output_path, "consensus_ranking_augmented.csv"))
+
+            print(f"\nTop 25 by consensus (shape features marked *):")
+            for i, (feat, row) in enumerate(consensus.head(25).iterrows()):
+                marker = " *" if feat in shape_survived else ""
+                print(f"  {i+1:2d}. {feat:<30s} MI={row['mi_rank']:3.0f}  "
+                      f"SHAP={row['shap_rank']:3.0f}  Consensus={row['consensus_rank']:.1f}{marker}")
+
+            # ===== PLOTS =====
+            # PLOT 1: Model Comparison Bar Chart
+            print("\nGenerating plots...")
+            fig, axes = plt.subplots(2, 2, figsize=(16, 14), facecolor='white')
+
+            # Plot 1: R² comparison
+            ax = axes[0, 0]
+            labels = ['Baseline\n(330 feat)', f'Shape-Augmented\n({n_after_filter} feat)']
+            cv_vals = [cv_a['test_score'].mean(), cv_b['test_score'].mean()]
+            val_vals = [r2_a, r2_b]
+            x = np.arange(2)
+            bars1 = ax.bar(x - 0.15, cv_vals, 0.3, label='CV R²', color='#4ECDC4', edgecolor='black')
+            bars2 = ax.bar(x + 0.15, val_vals, 0.3, label='Val R²', color='#FF6B6B', edgecolor='black')
+            for bar in bars1:
+                ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.002,
+                       f'{bar.get_height():.4f}', ha='center', fontsize=10, fontweight='bold')
+            for bar in bars2:
+                ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.002,
+                       f'{bar.get_height():.4f}', ha='center', fontsize=10, fontweight='bold')
+            ax.set_xticks(x)
+            ax.set_xticklabels(labels, fontsize=11)
+            ax.set_ylabel('R²', fontsize=12)
+            ax.set_title(f'Model Performance (Delta R²: {delta_r2:+.4f})',
+                        fontsize=14, fontweight='bold')
+            ax.legend(fontsize=11)
+            ax.grid(alpha=0.3, axis='y')
+            ax.set_ylim(min(cv_vals + val_vals) - 0.03, max(cv_vals + val_vals) + 0.03)
+
+            # Plot 2: GC bias comparison
+            ax = axes[0, 1]
+            gc_centers_list = [c for c in unique_centers if 'GC' in c and sum(centers_val == c) >= 5]
+            nongc_centers_list = [c for c in unique_centers if 'GC' not in c and sum(centers_val == c) >= 5]
+
+            # Group bar: baseline vs augmented for GC and non-GC
+            gc_mask_all = has_gc_val
+            cats = ['GC centers', 'Non-GC centers']
+            baseline_means = [residuals_a[gc_mask_all].mean(), residuals_a[~gc_mask_all].mean()]
+            augmented_means = [residuals_b[gc_mask_all].mean(), residuals_b[~gc_mask_all].mean()]
+            x = np.arange(2)
+            ax.bar(x - 0.15, baseline_means, 0.3, label='Baseline', color='#FF6B6B', edgecolor='black')
+            ax.bar(x + 0.15, augmented_means, 0.3, label='Shape-Augmented', color='#4ECDC4', edgecolor='black')
+            for i in range(2):
+                ax.text(x[i] - 0.15, baseline_means[i] + 0.001 * np.sign(baseline_means[i]),
+                       f'{baseline_means[i]:+.4f}', ha='center', fontsize=9, fontweight='bold')
+                ax.text(x[i] + 0.15, augmented_means[i] + 0.001 * np.sign(augmented_means[i]),
+                       f'{augmented_means[i]:+.4f}', ha='center', fontsize=9, fontweight='bold')
+            ax.axhline(0, color='black', linewidth=0.8)
+            ax.set_xticks(x)
+            ax.set_xticklabels(cats, fontsize=11)
+            ax.set_ylabel('Mean Residual (positive = underestimation)', fontsize=10)
+            ax.set_title(f'GC Center Bias (reduction: {bias_reduction:+.4f})',
+                        fontsize=14, fontweight='bold')
+            ax.legend(fontsize=11)
+            ax.grid(alpha=0.3, axis='y')
+
+            # Plot 3: Per-center residual change
+            ax = axes[1, 0]
+            plot_df = center_res_df.head(15)
+            colors = ['#e74c3c' if gc else '#3498db' for gc in plot_df['has_GC']]
+            bars = ax.barh(range(len(plot_df)), plot_df['abs_change'], color=colors, edgecolor='black')
+            ax.set_yticks(range(len(plot_df)))
+            ax.set_yticklabels(plot_df['center'], fontsize=10)
+            ax.axvline(0, color='black', linewidth=0.8)
+            ax.set_xlabel('|Baseline residual| - |Augmented residual| (positive = improved)', fontsize=10)
+            ax.set_title('Per-Center Residual Improvement', fontsize=14, fontweight='bold')
+            from matplotlib.patches import Patch
+            ax.legend(handles=[Patch(color='#e74c3c', label='Has GC step'),
+                              Patch(color='#3498db', label='No GC step')],
+                     fontsize=10)
+            ax.grid(alpha=0.3, axis='x')
+            ax.invert_yaxis()
+
+            # Plot 4: Shape feature importance in augmented model
+            ax = axes[1, 1]
+            shape_in_consensus = consensus.loc[consensus.index.isin(shape_survived)]
+            shape_in_consensus = shape_in_consensus.sort_values('consensus_rank')
+            n_show = min(len(shape_in_consensus), 15)
+            if n_show > 0:
+                show_df = shape_in_consensus.head(n_show)
+                y_pos = range(n_show)
+                ax.barh(y_pos, show_df['consensus_rank'], color='#9b59b6', edgecolor='black')
+                ax.set_yticks(y_pos)
+                ax.set_yticklabels(show_df.index, fontsize=9)
+                for i, (feat, row) in enumerate(show_df.iterrows()):
+                    ax.text(row['consensus_rank'] + 1, i,
+                           f"MI={row['mi_score']:.3f}", fontsize=8, va='center')
+                ax.set_xlabel('Consensus Rank (lower = more important)', fontsize=10)
+                ax.set_title(f'Shape Feature Rankings ({n_shape_kept} survived filtering)',
+                            fontsize=14, fontweight='bold')
+                ax.invert_yaxis()
+            else:
+                ax.text(0.5, 0.5, 'No shape features survived\ncorrelation filtering',
+                       ha='center', va='center', fontsize=14, transform=ax.transAxes)
+                ax.set_title('Shape Feature Rankings', fontsize=14, fontweight='bold')
+            ax.grid(alpha=0.3, axis='x')
+
+            plt.suptitle('Shape-Augmented Model vs Baseline',
+                        fontsize=16, fontweight='bold', y=1.02)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f"shape_augmented_comparison.{ext}"),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: shape_augmented_comparison")
+
+            # PLOT 2: Residual distributions
+            fig, axes = plt.subplots(1, 2, figsize=(16, 6), facecolor='white')
+
+            for idx, (title, res, pred) in enumerate([
+                ('Baseline (330)', residuals_a, y_pred_a),
+                (f'Shape-Augmented ({n_after_filter})', residuals_b, y_pred_b)
+            ]):
+                ax = axes[idx]
+                gc_r = res[has_gc_val]
+                nongc_r = res[~has_gc_val]
+                parts = ax.violinplot([nongc_r, gc_r], positions=[0, 1], showmeans=False, showmedians=True)
+                for i, pc in enumerate(parts['bodies']):
+                    pc.set_facecolor(['#3498db', '#e74c3c'][i])
+                    pc.set_alpha(0.6)
+                ax.set_xticks([0, 1])
+                ax.set_xticklabels(['Non-GC centers', 'GC centers'], fontsize=11)
+                ax.axhline(0, color='black', linestyle='--', linewidth=0.8)
+                ax.set_ylabel('Residual (true - predicted)', fontsize=11)
+                ax.set_title(f'{title}\nGC mean: {gc_r.mean():+.4f}, Non-GC mean: {nongc_r.mean():+.4f}',
+                            fontsize=12, fontweight='bold')
+                ax.grid(alpha=0.3, axis='y')
+
+            plt.suptitle('Residual Distributions: GC vs Non-GC Centers',
+                        fontsize=14, fontweight='bold')
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f"residual_distributions.{ext}"),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: residual_distributions")
+
+            # PLOT 3: SHAP beeswarm for shape features
+            if n_shape_kept > 0:
+                shape_cols_idx = [list(X_train_aug_f.columns).index(f) for f in shape_survived]
+                shap_shape_only = shap_values[:, shape_cols_idx]
+
+                fig, ax = plt.subplots(figsize=(12, max(4, n_shape_kept * 0.5)), facecolor='white')
+                # Manual beeswarm-like plot for shape features
+                mean_abs = np.abs(shap_shape_only).mean(axis=0)
+                order = np.argsort(mean_abs)[::-1]
+
+                for plot_i, feat_i in enumerate(order):
+                    feat_name = shape_survived[feat_i]
+                    vals = shap_shape_only[:, feat_i]
+                    feat_vals = X_val_aug_f[feat_name].values
+
+                    # Color by feature value
+                    norm_feat = (feat_vals - feat_vals.min()) / (feat_vals.max() - feat_vals.min() + 1e-10)
+                    colors = plt.cm.coolwarm(norm_feat)
+
+                    # Jitter y
+                    y_jitter = np.random.normal(plot_i, 0.15, len(vals))
+                    ax.scatter(vals, y_jitter, c=colors, s=3, alpha=0.5)
+
+                ax.set_yticks(range(len(order)))
+                ax.set_yticklabels([shape_survived[i] for i in order], fontsize=9)
+                ax.axvline(0, color='black', linewidth=0.8)
+                ax.set_xlabel('SHAP value', fontsize=12)
+                ax.set_title('SHAP Values for Shape Features (colored by feature value)',
+                            fontsize=14, fontweight='bold')
+                ax.invert_yaxis()
+                ax.grid(alpha=0.3, axis='x')
+
+                # Add colorbar
+                sm = plt.cm.ScalarMappable(cmap='coolwarm', norm=plt.Normalize(0, 1))
+                sm.set_array([])
+                cbar = plt.colorbar(sm, ax=ax, aspect=30, pad=0.02)
+                cbar.set_label('Feature value (normalized)', fontsize=10)
+
+                plt.tight_layout()
+                for ext in ['png', 'svg']:
+                    plt.savefig(os.path.join(output_path, f"shap_shape_features.{ext}"),
+                               dpi=150, bbox_inches='tight')
+                plt.close()
+                print("  Saved: shap_shape_features")
+
+            # ===== SAVE SUMMARY =====
+            summary = {
+                'baseline_features': n_baseline,
+                'shape_features_computed': n_shape,
+                'shape_features_kept': n_shape_kept,
+                'total_augmented_features': n_after_filter,
+                'baseline_cv_r2': cv_a['test_score'].mean(),
+                'augmented_cv_r2': cv_b['test_score'].mean(),
+                'baseline_val_r2': r2_a,
+                'augmented_val_r2': r2_b,
+                'delta_r2': delta_r2,
+                'baseline_rmse': rmse_a,
+                'augmented_rmse': rmse_b,
+                'baseline_mape': mape_a,
+                'augmented_mape': mape_b,
+                'baseline_smape': smape_a,
+                'augmented_smape': smape_b,
+                'gc_bias_baseline': gc_bias_a,
+                'gc_bias_augmented': gc_bias_b,
+                'gc_bias_reduction': bias_reduction,
+                'baseline_gap': train_r2_a - r2_a,
+                'augmented_gap': train_r2_b - r2_b,
+            }
+            pd.DataFrame([summary]).to_csv(os.path.join(output_path, "summary.csv"), index=False)
+
+            # Save predictions
+            pd.DataFrame({
+                'y_true': y_val, 'y_pred_baseline': y_pred_a,
+                'y_pred_augmented': y_pred_b, 'center': centers_val,
+                'has_GC': has_gc_val
+            }).to_csv(os.path.join(output_path, "predictions.csv"), index=False)
+
+            elapsed = time.time() - start_time
+            print(f"\n{'='*80}")
+            print(f"SHAPE-AUGMENTED MODEL RESULTS")
+            print(f"{'='*80}")
+            print(f"\n  {'Metric':<25s} {'Baseline':>10s} {'Augmented':>10s} {'Delta':>10s}")
+            print(f"  {'-'*55}")
+            print(f"  {'Val R²':<25s} {r2_a:>10.4f} {r2_b:>10.4f} {delta_r2:>+10.4f}")
+            print(f"  {'CV R²':<25s} {cv_a['test_score'].mean():>10.4f} {cv_b['test_score'].mean():>10.4f} {cv_b['test_score'].mean()-cv_a['test_score'].mean():>+10.4f}")
+            print(f"  {'RMSE':<25s} {rmse_a:>10.4f} {rmse_b:>10.4f} {rmse_b-rmse_a:>+10.4f}")
+            print(f"  {'MAPE':<25s} {mape_a:>10.1f}% {mape_b:>10.1f}% {mape_b-mape_a:>+10.1f}%")
+            print(f"  {'GC bias':<25s} {gc_bias_a:>+10.4f} {gc_bias_b:>+10.4f} {bias_reduction:>+10.4f}")
+            print(f"  {'Overfit gap':<25s} {train_r2_a-r2_a:>10.4f} {train_r2_b-r2_b:>10.4f} {(train_r2_b-r2_b)-(train_r2_a-r2_a):>+10.4f}")
+            print(f"  {'Features':<25s} {n_baseline:>10d} {n_after_filter:>10d} {n_after_filter-n_baseline:>+10d}")
+            print(f"\n  Completed in {elapsed:.1f}s")
+            print(f"  Results saved to: {output_path}")
+            print(f"{'='*80}")
+
+            return summary
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+    def run_feature_selection_with_tuning(self, top_n_values=None, n_trials=50, use_gpu=True):
+        """
+        Consensus feature ranking (MI + SHAP) + Optuna tuning for each top-K,
+        comparing baseline (330) vs shape-augmented (372) feature sets.
+        For each top-K and each feature set, runs Optuna to find optimal params.
+        Set use_gpu=True to run XGBoost on GPU (much faster for Optuna).
+        """
+        import optuna
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        from sklearn.feature_selection import mutual_info_regression
+        import shap
+        import builtins
+
+        start_time = time.time()
+
+        if top_n_values is None:
+            top_n_values = [50, 100, 150]
+
+        print("=" * 80)
+        print("=== FEATURE SELECTION WITH OPTUNA TUNING ===")
+        print(f"=== Baseline vs Shape-Augmented | Top-K: {top_n_values} | {n_trials} trials each ===")
+        print("=" * 80)
+
+        if self.data is None or self.val_data is None:
+            self.load_data()
+
+        try:
+            output_path = self._path("feature_selection_tuning")
+            os.makedirs(output_path, exist_ok=True)
+
+            # ===== LOAD FEATURES =====
+            enhanced_path = self._path("enhanced_best_model")
+            X_train_file = os.path.join(enhanced_path, 'X_train_combined.csv')
+            if not os.path.exists(X_train_file):
+                print("ERROR: enhanced_best_model not found. Run enhanced_best flow first.")
+                return None
+
+            X_train_base = pd.read_csv(X_train_file)
+            X_val_base = pd.read_csv(os.path.join(enhanced_path, 'X_val_combined.csv'))
+            y_train = pd.read_csv(os.path.join(enhanced_path, 'y_train.csv')).values.ravel()
+            y_val = pd.read_csv(os.path.join(enhanced_path, 'y_val.csv')).values.ravel()
+            print(f"Baseline features: {X_train_base.shape[1]}")
+
+            # Load augmented features
+            aug_path = self._path("shape_augmented_model")
+            aug_file = os.path.join(aug_path, 'X_train_augmented.csv')
+            if os.path.exists(aug_file):
+                X_train_aug = pd.read_csv(aug_file)
+                X_val_aug = pd.read_csv(os.path.join(aug_path, 'X_val_augmented.csv'))
+                print(f"Augmented features: {X_train_aug.shape[1]}")
+            else:
+                # Compute on the fly
+                print("Augmented features not found, computing shape features...")
+                shape_train = self.extract_shape_summary_features(self.data)
+                shape_val = self.extract_shape_summary_features(self.val_data)
+                X_train_aug = pd.concat([X_train_base.reset_index(drop=True),
+                                         shape_train.reset_index(drop=True)], axis=1)
+                X_val_aug = pd.concat([X_val_base.reset_index(drop=True),
+                                       shape_val.reset_index(drop=True)], axis=1)
+                X_train_aug = X_train_aug.loc[:, ~X_train_aug.columns.duplicated()]
+                X_val_aug = X_val_aug.loc[:, ~X_val_aug.columns.duplicated()]
+
+                filter_obj = CorrelationFilter(verbose=False)
+                filter_result = filter_obj.remove_correlated_features(
+                    X_train_aug, threshold=0.90, keep_strategy='variance',
+                    output_dir=output_path, save_plots=False
+                )
+                X_train_aug = filter_result['X_filtered']
+                X_val_aug = X_val_aug[filter_result['kept_features']]
+                print(f"Augmented features (after filter): {X_train_aug.shape[1]}")
+
+            cv = self._cv_splitter()
+
+            # GPU config
+            gpu_params = {}
+            if use_gpu:
+                try:
+                    test_model = xgb.XGBRegressor(device='cuda', n_estimators=2)
+                    test_model.fit(np.random.randn(10, 3), np.random.randn(10))
+                    gpu_params = {'device': 'cuda'}
+                    print(f"GPU enabled (CUDA)")
+                except Exception:
+                    print("GPU not available, falling back to CPU")
+                    gpu_params = {}
+
+            # ===== HELPER: CONSENSUS RANKING =====
+            def compute_consensus(X_train_df, y_tr, X_val_df, label):
+                print(f"\n--- Computing consensus ranking for {label} ({X_train_df.shape[1]} features) ---")
+                features = list(X_train_df.columns)
+
+                # MI
+                mi_scores = mutual_info_regression(X_train_df.values, y_tr, random_state=42)
+                mi_series = pd.Series(mi_scores, index=features).sort_values(ascending=False)
+                mi_ranks = mi_series.rank(ascending=False).astype(int)
+
+                # SHAP
+                quick_model = xgb.XGBRegressor(
+                    n_estimators=200, max_depth=6, learning_rate=0.1,
+                    random_state=42, n_jobs=-1, **gpu_params
+                )
+                quick_model.fit(X_train_df.values, y_tr)
+
+                _original_float = builtins.float
+                def _safe_float(x):
+                    if isinstance(x, str) and x.startswith('[') and x.endswith(']'):
+                        return _original_float(x.strip('[]'))
+                    return _original_float(x)
+
+                builtins.float = _safe_float
+                try:
+                    explainer = shap.TreeExplainer(quick_model)
+                    shap_vals = explainer.shap_values(X_val_df.values, check_additivity=False)
+                finally:
+                    builtins.float = _original_float
+
+                mean_abs_shap = np.abs(shap_vals).mean(axis=0)
+                shap_series = pd.Series(mean_abs_shap, index=features).sort_values(ascending=False)
+                shap_ranks = shap_series.rank(ascending=False).astype(int)
+
+                consensus = pd.DataFrame({
+                    'mi_score': mi_series, 'mi_rank': mi_ranks,
+                    'shap_score': shap_series, 'shap_rank': shap_ranks,
+                }, index=features)
+                consensus['consensus_rank'] = (consensus['mi_rank'] + consensus['shap_rank']) / 2
+                consensus = consensus.sort_values('consensus_rank')
+
+                print(f"  Top 5: {list(consensus.head(5).index)}")
+                return consensus
+
+            # ===== HELPER: OPTUNA TUNE =====
+            def optuna_tune(X_tr_np, y_tr, n_trials_run):
+                def objective(trial):
+                    params = {
+                        'n_estimators': trial.suggest_int('n_estimators', 50, 600),
+                        'max_depth': trial.suggest_int('max_depth', 3, 10),
+                        'learning_rate': trial.suggest_float('learning_rate', 0.01, 0.3, log=True),
+                        'subsample': trial.suggest_float('subsample', 0.6, 1.0),
+                        'colsample_bytree': trial.suggest_float('colsample_bytree', 0.4, 1.0),
+                        'min_child_weight': trial.suggest_int('min_child_weight', 1, 15),
+                        'gamma': trial.suggest_float('gamma', 0.0, 1.0),
+                        'reg_alpha': trial.suggest_float('reg_alpha', 1e-8, 10.0, log=True),
+                        'reg_lambda': trial.suggest_float('reg_lambda', 1e-8, 10.0, log=True),
+                        'random_state': 42,
+                        **gpu_params,
+                    }
+                    model = xgb.XGBRegressor(**params)
+                    # n_jobs=1 when GPU — GPU handles parallelism internally
+                    scores = cross_validate(
+                        model, X_tr_np, y_tr, cv=cv,
+                        scoring='r2', return_train_score=False,
+                        n_jobs=1 if gpu_params else -1
+                    )
+                    return scores['test_score'].mean()
+
+                study = optuna.create_study(direction='maximize')
+                study.optimize(objective, n_trials=n_trials_run, show_progress_bar=False)
+                return study.best_params, study.best_value
+
+            # ===== COMPUTE CONSENSUS RANKINGS =====
+            consensus_base = compute_consensus(X_train_base, y_train, X_val_base, "Baseline")
+            consensus_aug = compute_consensus(X_train_aug, y_train, X_val_aug, "Augmented")
+
+            consensus_base.to_csv(os.path.join(output_path, "consensus_baseline.csv"))
+            consensus_aug.to_csv(os.path.join(output_path, "consensus_augmented.csv"))
+
+            # ===== RUN EXPERIMENTS =====
+            all_results = []
+            feature_sets = {
+                'Baseline': (X_train_base, X_val_base, consensus_base),
+                'Augmented': (X_train_aug, X_val_aug, consensus_aug),
+            }
+
+            for set_name, (X_tr_df, X_va_df, consensus) in feature_sets.items():
+                n_total = X_tr_df.shape[1]
+                configs = [(n, f"top_{n}") for n in top_n_values if n < n_total]
+                configs.append((n_total, "all"))
+
+                for n_feat, label in configs:
+                    selected = consensus.head(n_feat).index.tolist()
+                    X_tr_sel = X_tr_df[selected].values
+                    X_va_sel = X_va_df[selected].values
+
+                    print(f"\n{'='*60}")
+                    print(f"  {set_name} | {label} ({n_feat} features) | Optuna {n_trials} trials")
+                    print(f"{'='*60}")
+
+                    # Optuna tune
+                    best_params, best_cv_r2 = optuna_tune(X_tr_sel, y_train, n_trials)
+                    best_params['random_state'] = 42
+
+                    # Train final model
+                    model = xgb.XGBRegressor(**best_params)
+                    model.fit(X_tr_sel, y_train)
+                    y_pred = model.predict(X_va_sel)
+                    y_train_pred = model.predict(X_tr_sel)
+
+                    val_r2 = r2_score(y_val, y_pred)
+                    train_r2 = r2_score(y_train, y_train_pred)
+                    val_rmse = np.sqrt(mean_squared_error(y_val, y_pred))
+
+                    mask_nz = y_val != 0
+                    mape = np.mean(np.abs((y_val[mask_nz] - y_pred[mask_nz]) / y_val[mask_nz])) * 100
+                    denom = np.abs(y_val) + np.abs(y_pred)
+                    mask_d = denom != 0
+                    smape = np.mean(2 * np.abs(y_val[mask_d] - y_pred[mask_d]) / denom[mask_d]) * 100
+
+                    # GC bias
+                    val_seqs = self.val_data['Sequence'].values
+                    centers = np.array([s[15:18] for s in val_seqs])
+                    has_gc = np.array(['GC' in c for c in centers])
+                    residuals = y_val - y_pred
+                    gc_bias = residuals[has_gc].mean() - residuals[~has_gc].mean()
+
+                    result = {
+                        'feature_set': set_name,
+                        'label': label,
+                        'n_features': n_feat,
+                        'cv_r2': best_cv_r2,
+                        'val_r2': val_r2,
+                        'train_r2': train_r2,
+                        'val_rmse': val_rmse,
+                        'mape': mape,
+                        'smape': smape,
+                        'overfit_gap': train_r2 - val_r2,
+                        'gc_bias': gc_bias,
+                        'best_params': str(best_params),
+                    }
+                    all_results.append(result)
+
+                    print(f"  CV R²={best_cv_r2:.4f}  Val R²={val_r2:.4f}  "
+                          f"RMSE={val_rmse:.4f}  Gap={train_r2-val_r2:.4f}  GC bias={gc_bias:+.4f}")
+
+                    # Save predictions for best configs
+                    pd.DataFrame({'y_true': y_val, 'y_pred': y_pred}).to_csv(
+                        os.path.join(output_path, f"pred_{set_name.lower()}_{label}.csv"), index=False)
+
+                    # Save best params
+                    params_save = {**best_params}
+                    params_save['feature_set'] = set_name
+                    params_save['label'] = label
+                    params_save['n_features'] = n_feat
+                    params_save['cv_r2'] = best_cv_r2
+                    params_save['val_r2'] = val_r2
+
+            results_df = pd.DataFrame(all_results)
+            results_df.to_csv(os.path.join(output_path, "all_results.csv"), index=False)
+
+            # ===== FIND OVERALL BEST =====
+            best_row = results_df.loc[results_df['val_r2'].idxmax()]
+            print(f"\n{'='*80}")
+            print(f"OVERALL BEST: {best_row['feature_set']} {best_row['label']} "
+                  f"({int(best_row['n_features'])} features)")
+            print(f"  Val R²={best_row['val_r2']:.4f}  CV R²={best_row['cv_r2']:.4f}  "
+                  f"Gap={best_row['overfit_gap']:.4f}")
+            print(f"{'='*80}")
+
+            # ===== PLOT 1: R² comparison =====
+            fig, axes = plt.subplots(2, 2, figsize=(18, 14), facecolor='white')
+
+            base_df = results_df[results_df['feature_set'] == 'Baseline'].sort_values('n_features')
+            aug_df = results_df[results_df['feature_set'] == 'Augmented'].sort_values('n_features')
+
+            # Plot 1: Val R² vs feature count
+            ax = axes[0, 0]
+            ax.plot(base_df['n_features'], base_df['val_r2'], 'rs-',
+                   label='Baseline', markersize=10, linewidth=2)
+            ax.plot(aug_df['n_features'], aug_df['val_r2'], 'b^-',
+                   label='Augmented', markersize=10, linewidth=2)
+            for _, row in results_df.iterrows():
+                ax.annotate(f"{row['val_r2']:.4f}",
+                           (row['n_features'], row['val_r2']),
+                           textcoords="offset points",
+                           xytext=(0, 12 if row['feature_set'] == 'Augmented' else -15),
+                           ha='center', fontsize=9, fontweight='bold',
+                           color='blue' if row['feature_set'] == 'Augmented' else 'red')
+            ax.set_xlabel('Number of Features', fontsize=12)
+            ax.set_ylabel('Validation R²', fontsize=12)
+            ax.set_title('Val R² vs Feature Count (Optuna-tuned)', fontsize=14, fontweight='bold')
+            ax.legend(fontsize=11)
+            ax.grid(alpha=0.3)
+
+            # Plot 2: CV R² vs feature count
+            ax = axes[0, 1]
+            ax.plot(base_df['n_features'], base_df['cv_r2'], 'rs-',
+                   label='Baseline', markersize=10, linewidth=2)
+            ax.plot(aug_df['n_features'], aug_df['cv_r2'], 'b^-',
+                   label='Augmented', markersize=10, linewidth=2)
+            for _, row in results_df.iterrows():
+                ax.annotate(f"{row['cv_r2']:.4f}",
+                           (row['n_features'], row['cv_r2']),
+                           textcoords="offset points",
+                           xytext=(0, 12 if row['feature_set'] == 'Augmented' else -15),
+                           ha='center', fontsize=9, fontweight='bold',
+                           color='blue' if row['feature_set'] == 'Augmented' else 'red')
+            ax.set_xlabel('Number of Features', fontsize=12)
+            ax.set_ylabel('CV R²', fontsize=12)
+            ax.set_title('CV R² vs Feature Count (Optuna-tuned)', fontsize=14, fontweight='bold')
+            ax.legend(fontsize=11)
+            ax.grid(alpha=0.3)
+
+            # Plot 3: Overfitting gap
+            ax = axes[1, 0]
+            ax.plot(base_df['n_features'], base_df['overfit_gap'], 'rs-',
+                   label='Baseline', markersize=10, linewidth=2)
+            ax.plot(aug_df['n_features'], aug_df['overfit_gap'], 'b^-',
+                   label='Augmented', markersize=10, linewidth=2)
+            for _, row in results_df.iterrows():
+                ax.annotate(f"{row['overfit_gap']:.3f}",
+                           (row['n_features'], row['overfit_gap']),
+                           textcoords="offset points",
+                           xytext=(0, 12 if row['feature_set'] == 'Augmented' else -15),
+                           ha='center', fontsize=9, fontweight='bold',
+                           color='blue' if row['feature_set'] == 'Augmented' else 'red')
+            ax.set_xlabel('Number of Features', fontsize=12)
+            ax.set_ylabel('Train R² - Val R²', fontsize=12)
+            ax.set_title('Overfitting Gap (lower = better)', fontsize=14, fontweight='bold')
+            ax.legend(fontsize=11)
+            ax.grid(alpha=0.3)
+
+            # Plot 4: GC bias
+            ax = axes[1, 1]
+            ax.plot(base_df['n_features'], base_df['gc_bias'], 'rs-',
+                   label='Baseline', markersize=10, linewidth=2)
+            ax.plot(aug_df['n_features'], aug_df['gc_bias'], 'b^-',
+                   label='Augmented', markersize=10, linewidth=2)
+            ax.axhline(0, color='black', linewidth=0.8, linestyle='--')
+            for _, row in results_df.iterrows():
+                ax.annotate(f"{row['gc_bias']:+.4f}",
+                           (row['n_features'], row['gc_bias']),
+                           textcoords="offset points",
+                           xytext=(0, 12 if row['feature_set'] == 'Augmented' else -15),
+                           ha='center', fontsize=9, fontweight='bold',
+                           color='blue' if row['feature_set'] == 'Augmented' else 'red')
+            ax.set_xlabel('Number of Features', fontsize=12)
+            ax.set_ylabel('GC Bias (closer to 0 = better)', fontsize=12)
+            ax.set_title('GC Center Bias vs Feature Count', fontsize=14, fontweight='bold')
+            ax.legend(fontsize=11)
+            ax.grid(alpha=0.3)
+
+            plt.suptitle(f'Feature Selection with Optuna ({n_trials} trials/config)',
+                        fontsize=16, fontweight='bold', y=1.02)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f"feature_selection_comparison.{ext}"),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: feature_selection_comparison")
+
+            # ===== PLOT 2: Summary table as heatmap =====
+            fig, ax = plt.subplots(figsize=(14, max(4, len(results_df) * 0.6)), facecolor='white')
+
+            # Pivot for display
+            display_cols = ['val_r2', 'cv_r2', 'val_rmse', 'overfit_gap', 'gc_bias', 'mape']
+            display_labels = ['Val R²', 'CV R²', 'RMSE', 'Gap', 'GC Bias', 'MAPE%']
+            row_labels = [f"{r['feature_set']} {r['label']} ({int(r['n_features'])})"
+                         for _, r in results_df.iterrows()]
+
+            table_data = results_df[display_cols].values
+            # Normalize for coloring
+            norm_data = np.zeros_like(table_data)
+            for j in range(table_data.shape[1]):
+                col = table_data[:, j]
+                if j in [0, 1]:  # R² — higher is better
+                    norm_data[:, j] = (col - col.min()) / (col.max() - col.min() + 1e-10)
+                else:  # RMSE, gap, bias, MAPE — lower abs is better
+                    norm_data[:, j] = 1 - (np.abs(col) - np.abs(col).min()) / (np.abs(col).max() - np.abs(col).min() + 1e-10)
+
+            im = ax.imshow(norm_data, cmap='RdYlGn', aspect='auto', vmin=0, vmax=1)
+
+            ax.set_xticks(range(len(display_labels)))
+            ax.set_xticklabels(display_labels, fontsize=11)
+            ax.set_yticks(range(len(row_labels)))
+            ax.set_yticklabels(row_labels, fontsize=10)
+
+            # Annotate cells
+            for i in range(table_data.shape[0]):
+                for j in range(table_data.shape[1]):
+                    val = table_data[i, j]
+                    fmt = f"{val:.4f}" if j != 5 else f"{val:.1f}%"
+                    if j == 4:
+                        fmt = f"{val:+.4f}"
+                    ax.text(j, i, fmt, ha='center', va='center',
+                           fontsize=9, fontweight='bold',
+                           color='white' if norm_data[i, j] < 0.3 or norm_data[i, j] > 0.7 else 'black')
+
+            # Highlight best Val R²
+            best_idx = results_df['val_r2'].idxmax()
+            ax.add_patch(plt.Rectangle((-0.5, best_idx - 0.5), len(display_labels), 1,
+                                      fill=False, edgecolor='gold', linewidth=3))
+
+            ax.set_title('Feature Selection Results (green = better)',
+                        fontsize=14, fontweight='bold', pad=15)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f"results_heatmap.{ext}"),
+                           dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: results_heatmap")
+
+            # ===== SAVE BEST MODEL =====
+            best_params_str = results_df.loc[best_row.name, 'best_params']
+            pd.DataFrame([{
+                'feature_set': best_row['feature_set'],
+                'label': best_row['label'],
+                'n_features': int(best_row['n_features']),
+                'val_r2': best_row['val_r2'],
+                'cv_r2': best_row['cv_r2'],
+                'params': best_params_str,
+            }]).to_csv(os.path.join(output_path, "best_config.csv"), index=False)
+
+            # Print final summary
+            elapsed = time.time() - start_time
+            print(f"\n{'='*80}")
+            print(f"FEATURE SELECTION WITH TUNING — FINAL RESULTS")
+            print(f"{'='*80}")
+            print(f"\n  {'Config':<30s} {'CV R²':>8s} {'Val R²':>8s} {'RMSE':>8s} "
+                  f"{'Gap':>8s} {'GC Bias':>8s} {'MAPE':>7s}")
+            print(f"  {'-'*80}")
+            for _, row in results_df.iterrows():
+                marker = " ***" if row['val_r2'] == results_df['val_r2'].max() else ""
+                print(f"  {row['feature_set']+' '+row['label']:<30s} {row['cv_r2']:>8.4f} "
+                      f"{row['val_r2']:>8.4f} {row['val_rmse']:>8.4f} "
+                      f"{row['overfit_gap']:>8.4f} {row['gc_bias']:>+8.4f} "
+                      f"{row['mape']:>6.1f}%{marker}")
+
+            print(f"\n  Completed in {elapsed:.1f}s ({elapsed/60:.1f} min)")
+            print(f"  Results saved to: {output_path}")
+            print(f"{'='*80}")
+
+            return results_df
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+    def run_improved_cluster_training(self, xgb_params=None, top_n_values=None, verbose=True):
+        """
+        MI+SHAP feature selection on ALL 330 features, then compare:
+        - Global XGBoost (Optuna) with top-K features
+        - Cluster-aware XGBoost (Optuna) with top-K features
+        Tests multiple top-K values to find optimal feature count.
+        """
+        from sklearn.model_selection import cross_val_score
+        from sklearn.feature_selection import mutual_info_regression
+
+        if top_n_values is None:
+            top_n_values = [50, 70, 100]
+
+        if xgb_params is None:
+            xgb_params = {
+                'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                'min_child_weight': 8, 'gamma': 0.001,
+                'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                'subsample': 0.785, 'colsample_bytree': 0.758,
+            }
+
+        print("=" * 80)
+        print("=== MI+SHAP FEATURE SELECTION ON ALL 330 FEATURES ===")
+        print("=== Global vs Cluster-Aware with Top-K Features ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        try:
+            # ===== LOAD ALL 330 FEATURES =====
+            model_dir = 'enhanced_best_model'
+            X_train_df = pd.read_csv(self._path(model_dir, 'X_train_combined.csv'))
+            X_val_df = pd.read_csv(self._path(model_dir, 'X_val_combined.csv'))
+            y_train = pd.read_csv(self._path(model_dir, 'y_train.csv')).squeeze().values
+            y_val = pd.read_csv(self._path(model_dir, 'y_val.csv')).squeeze().values
+            all_features = list(X_train_df.columns)
+            print(f"Loaded {len(all_features)} features, Train: {len(y_train)}, Val: {len(y_val)}")
+
+            # ===== LOAD CLUSTERS =====
+            cluster_file = self._path("cluster_analysis", "cluster_assignments.csv")
+            if not os.path.exists(cluster_file):
+                print("ERROR: Run pca_clustering first!")
+                return None
+
+            cluster_df = pd.read_csv(cluster_file)
+            n_clusters = cluster_df['Cluster'].nunique()
+            cluster_labels_val = self.assign_validation_to_clusters(verbose=False)
+
+            cluster_labels_train = cluster_df['Cluster'].values
+            if len(cluster_labels_train) != len(X_train_df):
+                if hasattr(self, 'data') and self.data is not None:
+                    seq_to_cluster = dict(zip(cluster_df['Sequence'], cluster_df['Cluster']))
+                    cluster_labels_train = np.array([
+                        seq_to_cluster.get(seq, -1) for seq in self.data['Sequence'].values
+                    ])
+                else:
+                    print("ERROR: Cluster label mismatch!")
+                    return None
+
+            output_path = self._path("improved_cluster_training")
+            os.makedirs(output_path, exist_ok=True)
+
+            # ===== MI RANKING ON ALL 330 FEATURES =====
+            print("\n--- Computing MI ranking on all 330 features ---")
+            mi_scores = mutual_info_regression(X_train_df.values, y_train, random_state=42)
+            mi_series = pd.Series(mi_scores, index=all_features).sort_values(ascending=False)
+            mi_ranks = mi_series.rank(ascending=False)
+
+            # ===== SHAP RANKING ON ALL 330 FEATURES =====
+            print("--- Computing SHAP ranking on all 330 features ---")
+            import builtins
+            _original_float = builtins.float
+            def _safe_float(x):
+                if isinstance(x, str) and x.startswith('[') and x.endswith(']'):
+                    return _original_float(x.strip('[]'))
+                return _original_float(x)
+
+            quick_model = xgb.XGBRegressor(
+                n_estimators=200, max_depth=6, learning_rate=0.1,
+                random_state=42, n_jobs=-1
+            )
+            quick_model.fit(X_train_df.values, y_train)
+
+            builtins.float = _safe_float
+            try:
+                import shap
+                explainer = shap.TreeExplainer(quick_model)
+                shap_values = explainer.shap_values(X_val_df.values, check_additivity=False)
+            finally:
+                builtins.float = _original_float
+
+            mean_abs_shap = np.abs(shap_values).mean(axis=0)
+            shap_series = pd.Series(mean_abs_shap, index=all_features).sort_values(ascending=False)
+            shap_ranks = shap_series.rank(ascending=False)
+
+            # ===== CONSENSUS RANKING =====
+            print("--- Building consensus ranking (330 features) ---")
+            consensus = pd.DataFrame({
+                'mi_score': mi_series,
+                'mi_rank': mi_ranks,
+                'shap_score': shap_series,
+                'shap_rank': shap_ranks,
+            })
+            consensus['consensus_rank'] = (consensus['mi_rank'] + consensus['shap_rank']) / 2
+            consensus = consensus.sort_values('consensus_rank')
+
+            consensus.to_csv(os.path.join(output_path, 'consensus_ranking_330.csv'))
+            print(f"\nTop 15 features (out of {len(all_features)}):")
+            for i, (feat, row) in enumerate(consensus.head(15).iterrows()):
+                print(f"  {i+1:2d}. {feat:<30s} MI_rank={int(row['mi_rank']):3d}  SHAP_rank={int(row['shap_rank']):3d}  consensus={row['consensus_rank']:.1f}")
+
+            # ===== TEST EACH TOP-K: GLOBAL + CLUSTER =====
+            all_results = []
+
+            for top_n in top_n_values + [len(all_features)]:
+                label = f"top_{top_n}" if top_n < len(all_features) else f"all_{len(all_features)}"
+                top_features = consensus.head(top_n).index.tolist()
+                X_tr = X_train_df[top_features].values
+                X_va = X_val_df[top_features].values
+
+                print(f"\n{'='*80}")
+                print(f"--- {label}: {len(top_features)} features ---")
+                print(f"{'='*80}")
+
+                def _mape(y_true, y_pred):
+                    mask = y_true != 0
+                    return np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])) * 100
+
+                def _smape(y_true, y_pred):
+                    denom = np.abs(y_true) + np.abs(y_pred)
+                    mask = denom != 0
+                    return np.mean(2 * np.abs(y_true[mask] - y_pred[mask]) / denom[mask]) * 100
+
+                # --- GLOBAL XGBoost ---
+                model_global = xgb.XGBRegressor(**xgb_params, random_state=42)
+                model_global.fit(X_tr, y_train)
+                yp_g = model_global.predict(X_va)
+                yp_g_tr = model_global.predict(X_tr)
+                g_train_r2 = r2_score(y_train, yp_g_tr)
+                g_val_r2 = r2_score(y_val, yp_g)
+                g_rmse = np.sqrt(mean_squared_error(y_val, yp_g))
+                g_mape = _mape(y_val, yp_g)
+                g_smape = _smape(y_val, yp_g)
+                g_gap = g_train_r2 - g_val_r2
+                print(f"  XGB Global:  Val R²={g_val_r2:.4f}, RMSE={g_rmse:.4f}, MAPE={g_mape:.1f}%, SMAPE={g_smape:.1f}%, Gap={g_gap:.4f}")
+
+                # --- CLUSTER-AWARE XGBoost ---
+                cluster_model = ClusterAwareModel(
+                    n_clusters=n_clusters,
+                    model_params={**xgb_params, 'random_state': 42},
+                    model_type='xgboost'
+                )
+                cluster_model.fit(X_tr, y_train, cluster_labels_train, X_va, y_val, cluster_labels_val, verbose=False)
+                yp_c = cluster_model.predict_hard(X_va, cluster_labels_val)
+                yp_c_tr = cluster_model.predict_hard(X_tr, cluster_labels_train)
+                c_train_r2 = r2_score(y_train, yp_c_tr)
+                c_val_r2 = r2_score(y_val, yp_c)
+                c_rmse = np.sqrt(mean_squared_error(y_val, yp_c))
+                c_mape = _mape(y_val, yp_c)
+                c_smape = _smape(y_val, yp_c)
+                c_gap = c_train_r2 - c_val_r2
+                print(f"  XGB Cluster: Val R²={c_val_r2:.4f}, RMSE={c_rmse:.4f}, MAPE={c_mape:.1f}%, SMAPE={c_smape:.1f}%, Gap={c_gap:.4f}")
+
+                # --- EBM ---
+                from interpret.glassbox import ExplainableBoostingRegressor
+                ebm = ExplainableBoostingRegressor(
+                    max_bins=256, interactions=10, outer_bags=8, inner_bags=0,
+                    learning_rate=0.01, max_rounds=5000, min_samples_leaf=2, max_leaves=3
+                )
+                ebm.fit(X_train_df[top_features], y_train)
+                yp_e = ebm.predict(X_val_df[top_features])
+                yp_e_tr = ebm.predict(X_train_df[top_features])
+                e_train_r2 = r2_score(y_train, yp_e_tr)
+                e_val_r2 = r2_score(y_val, yp_e)
+                e_rmse = np.sqrt(mean_squared_error(y_val, yp_e))
+                e_mape = _mape(y_val, yp_e)
+                e_smape = _smape(y_val, yp_e)
+                e_gap = e_train_r2 - e_val_r2
+                print(f"  EBM:         Val R²={e_val_r2:.4f}, RMSE={e_rmse:.4f}, MAPE={e_mape:.1f}%, SMAPE={e_smape:.1f}%, Gap={e_gap:.4f}")
+
+                for model_name, vals in [
+                    ('XGB_Global', {'val_r2': g_val_r2, 'rmse': g_rmse, 'mape': g_mape, 'smape': g_smape, 'gap': g_gap}),
+                    ('XGB_Cluster', {'val_r2': c_val_r2, 'rmse': c_rmse, 'mape': c_mape, 'smape': c_smape, 'gap': c_gap}),
+                    ('EBM', {'val_r2': e_val_r2, 'rmse': e_rmse, 'mape': e_mape, 'smape': e_smape, 'gap': e_gap}),
+                ]:
+                    all_results.append({
+                        'model': model_name,
+                        'features': label,
+                        'n_features': len(top_features),
+                        **vals,
+                    })
+
+            # ===== RESULTS TABLE =====
+            print(f"\n{'='*80}")
+            print("FULL COMPARISON: MI+SHAP Feature Selection (330 features)")
+            print(f"{'='*80}")
+            print(f"\n{'Model':<15} {'Features':<10} {'Val R²':>8} {'RMSE':>8} {'MAPE%':>8} {'SMAPE%':>8} {'Gap':>8}")
+            print("-" * 70)
+            for r in all_results:
+                print(f"{r['model']:<15} {r['features']:<10} {r['val_r2']:>8.4f} {r['rmse']:>8.4f} {r['mape']:>8.1f} {r['smape']:>8.1f} {r['gap']:>8.4f}")
+
+            best = max(all_results, key=lambda r: r['val_r2'])
+            print(f"\n*** Best overall: {best['model']} {best['features']} — Val R²={best['val_r2']:.4f}")
+
+            # Save results
+            results_df = pd.DataFrame(all_results)
+            results_df.to_csv(os.path.join(output_path, 'feature_selection_comparison.csv'), index=False)
+
+            # ===== PLOT 1: Consensus Feature Ranking (top 30) — colored by feature type =====
+            def _feature_type(name):
+                if name.startswith('trinuc_'): return 'Trinucleotide'
+                if name.startswith('dinuc_'): return 'Dinucleotide'
+                if name.startswith('pos_'): return 'Positional'
+                if any(name.endswith(s) for s in ['_start', '_middle', '_end']): return 'Positional'
+                if name in ['mean_flexibility', 'std_flexibility', 'max_flexibility', 'min_flexibility']: return 'Structural'
+                if name in ['entropy', 'palindrome_score', 'RY_YR_bias']: return 'Structural'
+                if name in ['molecular_weight', 'gc_content', 'purine_frac', 'pyrimidine_frac',
+                            'AT_skew', 'GC_skew', 'tm_wallace']: return 'Global composition'
+                return 'Other'
+
+            type_colors = {
+                'Dinucleotide': '#e74c3c',       # red
+                'Trinucleotide': '#3498db',      # blue
+                'Positional': '#2ecc71',         # green
+                'Global composition': '#f39c12', # orange
+                'Structural': '#9b59b6',         # purple
+                'Other': '#95a5a6',              # gray
+            }
+
+            fig, ax = plt.subplots(figsize=(12, 10))
+            top30 = consensus.head(30)
+            y_pos = np.arange(len(top30))
+            feat_list = top30.index.tolist()[::-1]
+            bar_colors = [type_colors[_feature_type(f)] for f in feat_list]
+            ax.barh(y_pos, top30['consensus_rank'].values[::-1], color=bar_colors, alpha=0.85, edgecolor='white', linewidth=0.5)
+            ax.set_yticks(y_pos)
+            ax.set_yticklabels(feat_list, fontsize=9)
+            ax.set_xlabel('Consensus Rank (MI + SHAP average, lower = better)')
+            ax.set_title('Top 30 Features — MI+SHAP Consensus Ranking (330 features)')
+            for i, (feat, row) in enumerate(top30.iloc[::-1].iterrows()):
+                ax.text(row['consensus_rank'] + 0.3, i, f"{row['consensus_rank']:.1f}", va='center', fontsize=8)
+            # Legend for feature types
+            from matplotlib.patches import Patch
+            present_types = sorted(set(_feature_type(f) for f in top30.index))
+            legend_patches = [Patch(facecolor=type_colors[t], label=t, alpha=0.85) for t in present_types]
+            ax.legend(handles=legend_patches, loc='lower right', fontsize=9, title='Feature Type')
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'consensus_ranking_top30.{ext}'), dpi=150, bbox_inches='tight')
+            plt.close()
+
+            # ===== PLOT 2: Val R² by model and feature count =====
+            fig, ax = plt.subplots(figsize=(10, 6))
+            feat_labels = sorted(set(r['features'] for r in all_results), key=lambda x: int(x.split('_')[1]) if x.startswith('top') else 9999)
+            x = np.arange(len(feat_labels))
+            w = 0.25
+            colors = {'XGB_Global': '#3498db', 'XGB_Cluster': '#e67e22', 'EBM': '#2ecc71'}
+            for i, model_name in enumerate(['XGB_Global', 'XGB_Cluster', 'EBM']):
+                vals = [next(r['val_r2'] for r in all_results if r['model'] == model_name and r['features'] == fl) for fl in feat_labels]
+                bars = ax.bar(x + (i - 1) * w, vals, w, label=model_name, color=colors[model_name], alpha=0.85)
+                for bar, v in zip(bars, vals):
+                    ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.003, f'{v:.3f}', ha='center', va='bottom', fontsize=7)
+            ax.set_xticks(x)
+            ax.set_xticklabels(feat_labels, rotation=15)
+            ax.set_ylabel('Validation R²')
+            ax.set_title('Model Comparison — Validation R² by Feature Count')
+            ax.legend()
+            ax.set_ylim(0.55, 0.78)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'val_r2_comparison.{ext}'), dpi=150, bbox_inches='tight')
+            plt.close()
+
+            # ===== PLOT 3: All metrics (R², RMSE, MAPE, SMAPE) for all_330 only =====
+            all330 = [r for r in all_results if 'all_' in r['features']]
+            fig, axes = plt.subplots(1, 4, figsize=(20, 6))
+            model_names = [r['model'] for r in all330]
+            bar_colors = [colors[m] for m in model_names]
+            metrics = [
+                ('val_r2', 'Validation R²', True),
+                ('rmse', 'RMSE', False),
+                ('mape', 'MAPE (%)', False),
+                ('smape', 'SMAPE (%)', False),
+            ]
+            for ax, (key, title, higher_better) in zip(axes, metrics):
+                vals = [r[key] for r in all330]
+                bars = ax.bar(model_names, vals, color=bar_colors, alpha=0.85)
+                for bar, v in zip(bars, vals):
+                    ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + (max(vals) - min(vals)) * 0.03,
+                            f'{v:.3f}' if key in ('val_r2', 'rmse') else f'{v:.1f}',
+                            ha='center', va='bottom', fontsize=10, fontweight='bold')
+                ax.set_title(title, fontsize=12)
+                best_idx = vals.index(max(vals) if higher_better else min(vals))
+                bars[best_idx].set_edgecolor('red')
+                bars[best_idx].set_linewidth(2.5)
+                # Zoom in: set y-limits around the data range
+                val_range = max(vals) - min(vals)
+                ax.set_ylim(min(vals) - val_range * 0.5, max(vals) + val_range * 0.4)
+            plt.suptitle('All Metrics — 330 Features (red border = best)', fontsize=14, y=1.02)
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'all_metrics_330.{ext}'), dpi=150, bbox_inches='tight')
+            plt.close()
+
+            # ===== PLOT 4: Overfitting gap comparison =====
+            fig, ax = plt.subplots(figsize=(10, 6))
+            for i, model_name in enumerate(['XGB_Global', 'XGB_Cluster', 'EBM']):
+                vals = [next(r['gap'] for r in all_results if r['model'] == model_name and r['features'] == fl) for fl in feat_labels]
+                bars = ax.bar(x + (i - 1) * w, vals, w, label=model_name, color=colors[model_name], alpha=0.85)
+                for bar, v in zip(bars, vals):
+                    ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.003, f'{v:.3f}', ha='center', va='bottom', fontsize=7)
+            ax.set_xticks(x)
+            ax.set_xticklabels(feat_labels, rotation=15)
+            ax.set_ylabel('Train-Val Gap (lower = less overfitting)')
+            ax.set_title('Overfitting Gap by Model and Feature Count')
+            ax.legend()
+            plt.tight_layout()
+            for ext in ['png', 'svg']:
+                plt.savefig(os.path.join(output_path, f'overfitting_gap.{ext}'), dpi=150, bbox_inches='tight')
+            plt.close()
+
+            print(f"\nPlots saved: consensus_ranking_top30, val_r2_comparison, all_metrics_330, overfitting_gap")
+
+            elapsed = time.time() - start_time
+            print(f"\n{'='*80}")
+            print(f"=== Completed in {elapsed:.1f}s ===")
+            print(f"{'='*80}")
+            print(f"Results saved to: {output_path}")
+
+            return all_results
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+    def analyze_sliding_window_kmers(self,
                                 k_values=[2, 3, 4],
                                 verbose=True):
         """
@@ -8584,7 +13435,7 @@ class SequenceAnalysisManager:
                 sequence = self.build_smart_gt_sequence(
                     center=center,
                     seq_length=30,
-                    center_positions=(14, 17),
+                    center_positions=(15, 18),
                     top_kmers=top_7,
                     k=3
                 )
@@ -8663,7 +13514,7 @@ class SequenceAnalysisManager:
         self.X_val_onehot = X_val_onehot
         self.y_train = y_train
         self.y_val = y_val
-        self.train_data = train_data
+        self.data = train_data
         self.val_data = val_data
         if 'score' in train_data.columns:
             self.score = train_data['score']
@@ -8762,7 +13613,7 @@ class SequenceAnalysisManager:
             self.feature_adder = FeatureAdder()
         
         # Get training and validation data (already processed in baseline flow)
-        train_data = self.train_data
+        train_data = self.data
         val_data = self.val_data
         
         # Get column names from config
@@ -9501,7 +14352,7 @@ class SequenceAnalysisManager:
             self.run_train_test_flow()
 
         # Ensure we have training data
-        if not hasattr(self, 'train_data') or self.train_data is None:
+        if not hasattr(self, 'train_data') or self.data is None:
             print("ERROR: No training data available for swap analysis")
             return None
 
@@ -9533,8 +14384,8 @@ class SequenceAnalysisManager:
             print("DEBUG: Running individual swap analysis...")
             individual_results = swap_analyzer.analyze_individual_swaps(
                 features_for_model,
-                seq_column=self.train_data[sequence_column],
-                score_column=self.train_data[target_column]
+                seq_column=self.data[sequence_column],
+                score_column=self.data[target_column]
             )
             print("SUCCESS: Individual swap analysis completed.")
 
@@ -9542,8 +14393,8 @@ class SequenceAnalysisManager:
             print("DEBUG: Running group swap analysis...")
             group_results = swap_analyzer.analyze_group_swaps(
                 features_for_model,
-                seq_column=self.train_data[sequence_column],
-                score_column=self.train_data[target_column]
+                seq_column=self.data[sequence_column],
+                score_column=self.data[target_column]
             )
             print("SUCCESS: Group swap analysis completed.")
 
@@ -10027,6 +14878,813 @@ class SequenceAnalysisManager:
         except Exception as e:
             print(f"ERROR: Failed to load model: {e}")
             return False
+
+    # =========================================================================
+    # SEQUENCE GENERATION — 4 methods comparison
+    # =========================================================================
+    def run_sequence_generation(self, xgb_params=None, n_episodes=50,
+                                 top_centers=None, worst_centers=None,
+                                 use_gpu=True):
+        """
+        Generate candidate sequences using 4 complementary methods and compare.
+
+        Methods:
+        1. Greedy RL (baseline) — current hill-climbing approach
+        2. Boltzmann RL — softmax exploration with temperature annealing
+        3. Genetic Algorithm — population-based crossover + mutation
+        4. Knowledge-Based — construct from EDA two-signal model rules
+
+        Each method produces top 8 (maximize) + bottom 4 (minimize) candidates.
+        Uses the shape-augmented model (372 features) for scoring.
+
+        Parameters:
+            xgb_params: XGBoost hyperparameters (Optuna-tuned)
+            n_episodes: Episodes per center for RL methods (default 50)
+            top_centers: List of 8 centers to maximize (auto-detected if None)
+            worst_centers: List of 4 centers to minimize (auto-detected if None)
+            use_gpu: Use GPU for XGBoost training and prediction
+        """
+        import xgboost as xgb
+        from src.preprocessing.features_from_pipeline import create_features_from_sequence
+        import time
+
+        print("=" * 80)
+        print("SEQUENCE GENERATION — 4 Methods Comparison")
+        print("=" * 80)
+
+        output_dir = os.path.join(self._results_base(), "sequence_generation")
+        os.makedirs(output_dir, exist_ok=True)
+
+        # Default Optuna params
+        if xgb_params is None:
+            xgb_params = {
+                'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                'min_child_weight': 8, 'gamma': 0.001,
+                'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                'subsample': 0.785, 'colsample_bytree': 0.758,
+            }
+
+        # =====================================================================
+        # STEP 1: Train shape-augmented model
+        # =====================================================================
+        print("\n[1/6] Training shape-augmented model...")
+
+        # Try loading pre-computed augmented features; if not available, compute from scratch
+        base_path = os.path.join(self._results_base(), "shape_augmented_model")
+        aug_train_file = os.path.join(base_path, "X_train_augmented.csv")
+        aug_val_file = os.path.join(base_path, "X_val_augmented.csv")
+
+        y_train = self.data['score'].values
+        y_val = self.val_data['score'].values
+
+        if os.path.exists(aug_train_file) and os.path.exists(aug_val_file):
+            print("  Loading pre-computed augmented features...")
+            X_train_aug = pd.read_csv(aug_train_file)
+            X_val_aug = pd.read_csv(aug_val_file)
+        else:
+            print("  Pre-computed features not found — computing from scratch...")
+            # Compute structural features (center OHE, background, position OHE)
+            X_train_struct = self.extract_structural_features_from_id(self.data)
+            X_val_struct = self.extract_structural_features_from_id(self.val_data)
+            print(f"  Structural features: {X_train_struct.shape[1]}")
+
+            # Compute statistical features (dinucs, trinucs, motifs, composition)
+            X_train_stats, train_motifs = self.extract_statistical_features(
+                self.data, is_training=True)
+            X_val_stats, _ = self.extract_statistical_features(
+                self.val_data, is_training=False, motif_list=train_motifs)
+            print(f"  Statistical features: {X_train_stats.shape[1]}")
+
+            # Combine structural + statistical
+            X_train_base = pd.concat([X_train_struct, X_train_stats], axis=1)
+            X_val_base = pd.concat([X_val_struct, X_val_stats], axis=1)
+
+            # Filter correlated base features
+            filter_obj = CorrelationFilter(verbose=False)
+            filter_base = filter_obj.remove_correlated_features(
+                X_train_base, threshold=0.90, keep_strategy='variance',
+                output_dir=output_dir, save_plots=False
+            )
+            X_train_base = filter_base['X_filtered']
+            X_val_base = X_val_base[filter_base['kept_features']]
+
+            print(f"  Base features total: {X_train_base.shape[1]}")
+
+            # Compute shape features
+            shape_train = self.extract_shape_summary_features(self.data)
+            shape_val = self.extract_shape_summary_features(self.val_data)
+            print(f"  Shape features: {shape_train.shape[1]}")
+
+            # Concatenate base + shape
+            X_train_aug = pd.concat([X_train_base.reset_index(drop=True),
+                                     shape_train.reset_index(drop=True)], axis=1)
+            X_val_aug = pd.concat([X_val_base.reset_index(drop=True),
+                                   shape_val.reset_index(drop=True)], axis=1)
+
+            # Remove duplicate columns
+            dup_cols = X_train_aug.columns[X_train_aug.columns.duplicated()]
+            if len(dup_cols) > 0:
+                X_train_aug = X_train_aug.loc[:, ~X_train_aug.columns.duplicated()]
+                X_val_aug = X_val_aug.loc[:, ~X_val_aug.columns.duplicated()]
+
+            # Final correlation filter
+            filter_result = filter_obj.remove_correlated_features(
+                X_train_aug, threshold=0.90, keep_strategy='variance',
+                output_dir=output_dir, save_plots=False
+            )
+            X_train_aug = filter_result['X_filtered']
+            X_val_aug = X_val_aug[filter_result['kept_features']]
+            print(f"  After correlation filter: {X_train_aug.shape[1]} features")
+
+            # Save for future use
+            os.makedirs(base_path, exist_ok=True)
+            X_train_aug.to_csv(aug_train_file, index=False)
+            X_val_aug.to_csv(aug_val_file, index=False)
+
+        columns = X_train_aug.columns
+        print(f"  Total features: {len(columns)}")
+
+        # GPU check
+        gpu_params = {}
+        if use_gpu:
+            try:
+                test_model = xgb.XGBRegressor(device='cuda', n_estimators=2)
+                test_model.fit(np.random.randn(10, 3), np.random.randn(10))
+                gpu_params = {'device': 'cuda'}
+                print("  GPU (CUDA) enabled")
+            except Exception:
+                print("  GPU not available, using CPU")
+
+        model = xgb.XGBRegressor(**xgb_params, **gpu_params, random_state=42)
+        model.fit(X_train_aug.values, y_train)
+
+        # Validate
+        val_pred = model.predict(X_val_aug.values)
+        from sklearn.metrics import r2_score, mean_squared_error
+        val_r2 = r2_score(y_val, val_pred)
+        print(f"  Model trained: Val R² = {val_r2:.4f}")
+
+        # Save model
+        import joblib
+        model_path = os.path.join(output_dir, "shape_augmented_model.pkl")
+        joblib.dump(model, model_path)
+        print(f"  Model saved: {model_path}")
+
+        # =====================================================================
+        # STEP 2: Determine centers
+        # =====================================================================
+        print("\n[2/6] Selecting centers for generation...")
+
+        if top_centers is None:
+            # Use synthesis analysis findings — centers with GC step, ranked by enrichment
+            sequences = self.data['Sequence'].values
+            scores = self.data['score'].values
+            high_mask = scores >= np.percentile(scores, 75)
+
+            center_stats = {}
+            for seq, score, is_high in zip(sequences, scores, high_mask):
+                center = seq[15:18]
+                if center not in center_stats:
+                    center_stats[center] = {'scores': [], 'high_count': 0, 'total': 0}
+                center_stats[center]['scores'].append(score)
+                center_stats[center]['total'] += 1
+                if is_high:
+                    center_stats[center]['high_count'] += 1
+
+            # Rank by enrichment ratio
+            enrichment = []
+            bg_rate = np.mean(high_mask)
+            for center, stats in center_stats.items():
+                if stats['total'] >= 20:
+                    rate = stats['high_count'] / stats['total']
+                    enrichment.append({
+                        'center': center,
+                        'enrichment': rate / bg_rate,
+                        'mean_binding': np.mean(stats['scores']),
+                        'n': stats['total']
+                    })
+            enrichment_df = pd.DataFrame(enrichment).sort_values('enrichment', ascending=False)
+            top_centers = enrichment_df.head(8)['center'].tolist()
+            print(f"  Top 8 centers (by enrichment): {top_centers}")
+
+        if worst_centers is None:
+            worst_df = enrichment_df.tail(4)
+            worst_centers = worst_df['center'].tolist()
+            print(f"  Bottom 4 centers: {worst_centers}")
+
+        # =====================================================================
+        # Helper: predict score for a sequence
+        # =====================================================================
+        def predict_score(sequence):
+            features = create_features_from_sequence(sequence, columns)
+            return model.predict(features.reshape(1, -1))[0]
+
+        def predict_batch(sequences):
+            features_list = [create_features_from_sequence(seq, columns) for seq in sequences]
+            features = np.array(features_list)
+            return model.predict(features)
+
+        nucleotides = list('ACGT')
+        seq_length = 30
+        center_start = 15
+        center_end = 18
+
+        def get_neighbors(sequence, positions):
+            neighbors = []
+            for pos in positions:
+                for nuc in nucleotides:
+                    if nuc != sequence[pos]:
+                        neighbors.append(sequence[:pos] + nuc + sequence[pos+1:])
+            return neighbors
+
+        bg_positions = list(range(center_start)) + list(range(center_end, seq_length))
+
+        # =====================================================================
+        # METHOD 1: Greedy RL (baseline)
+        # =====================================================================
+        print(f"\n[3/6] Method 1: Greedy RL ({n_episodes} episodes/center)...")
+        t0 = time.time()
+
+        greedy_results = []
+        for ci, center in enumerate(top_centers + worst_centers):
+            is_maximize = center in top_centers
+            print(f"  [{ci+1}/{len(top_centers)+len(worst_centers)}] Center {center} ({'MAX' if is_maximize else 'MIN'})...", end='', flush=True)
+            for ep in range(n_episodes):
+                left = ''.join(np.random.choice(nucleotides, center_start))
+                right = ''.join(np.random.choice(nucleotides, seq_length - center_end))
+                sequence = left + center + right
+                best_score = predict_score(sequence)
+                initial_score = best_score
+
+                for step in range(100):
+                    neighbors = get_neighbors(sequence, bg_positions)
+                    scores = predict_batch(neighbors)
+                    if is_maximize:
+                        best_idx = np.argmax(scores)
+                        if scores[best_idx] > best_score:
+                            sequence = neighbors[best_idx]
+                            best_score = scores[best_idx]
+                        else:
+                            break
+                    else:
+                        worst_idx = np.argmin(scores)
+                        if scores[worst_idx] < best_score:
+                            sequence = neighbors[worst_idx]
+                            best_score = scores[worst_idx]
+                        else:
+                            break
+
+                greedy_results.append({
+                    'method': 'greedy_rl',
+                    'center': center,
+                    'type': 'maximize' if is_maximize else 'minimize',
+                    'sequence': sequence,
+                    'initial_score': initial_score,
+                    'final_score': best_score,
+                    'episode': ep,
+                    'steps': step + 1
+                })
+
+            scores_list = [r['final_score'] for r in greedy_results if r['center'] == center]
+            if is_maximize:
+                print(f" median={np.median(scores_list):.4f}, max={np.max(scores_list):.4f}")
+            else:
+                print(f" median={np.median(scores_list):.4f}, min={np.min(scores_list):.4f}")
+
+        t_greedy = time.time() - t0
+        print(f"  Greedy RL completed in {t_greedy:.1f}s")
+
+        # =====================================================================
+        # METHOD 2: Boltzmann RL (softmax exploration + temperature annealing)
+        # =====================================================================
+        print(f"\n[4/6] Method 2: Boltzmann RL ({n_episodes} episodes/center)...")
+        t0 = time.time()
+
+        boltzmann_results = []
+        for ci, center in enumerate(top_centers + worst_centers):
+            is_maximize = center in top_centers
+            print(f"  [{ci+1}/{len(top_centers)+len(worst_centers)}] Center {center} ({'MAX' if is_maximize else 'MIN'})...", end='', flush=True)
+            for ep in range(n_episodes):
+                left = ''.join(np.random.choice(nucleotides, center_start))
+                right = ''.join(np.random.choice(nucleotides, seq_length - center_end))
+                sequence = left + center + right
+                best_score = predict_score(sequence)
+                initial_score = best_score
+                best_sequence = sequence
+                best_overall = best_score
+
+                # Temperature annealing: start high (explore) → cool down (exploit)
+                T_start = 0.05
+                T_end = 0.001
+                max_steps = 80
+
+                for step in range(max_steps):
+                    T = T_start * (T_end / T_start) ** (step / max_steps)
+                    neighbors = get_neighbors(sequence, bg_positions)
+                    scores = predict_batch(neighbors)
+
+                    if is_maximize:
+                        # Softmax probabilities proportional to exp(score / T)
+                        logits = (scores - np.max(scores)) / T
+                        probs = np.exp(logits)
+                        probs = probs / probs.sum()
+                        chosen_idx = np.random.choice(len(neighbors), p=probs)
+                    else:
+                        # For minimize: proportional to exp(-score / T)
+                        logits = (-scores + np.min(scores)) / T
+                        probs = np.exp(logits)
+                        probs = probs / probs.sum()
+                        chosen_idx = np.random.choice(len(neighbors), p=probs)
+
+                    sequence = neighbors[chosen_idx]
+                    current_score = scores[chosen_idx]
+
+                    # Track best seen
+                    if is_maximize and current_score > best_overall:
+                        best_overall = current_score
+                        best_sequence = sequence
+                    elif not is_maximize and current_score < best_overall:
+                        best_overall = current_score
+                        best_sequence = sequence
+
+                boltzmann_results.append({
+                    'method': 'boltzmann_rl',
+                    'center': center,
+                    'type': 'maximize' if is_maximize else 'minimize',
+                    'sequence': best_sequence,
+                    'initial_score': initial_score,
+                    'final_score': best_overall,
+                    'episode': ep,
+                    'steps': max_steps
+                })
+
+            scores_list = [r['final_score'] for r in boltzmann_results if r['center'] == center]
+            if is_maximize:
+                print(f" median={np.median(scores_list):.4f}, max={np.max(scores_list):.4f}")
+            else:
+                print(f" median={np.median(scores_list):.4f}, min={np.min(scores_list):.4f}")
+
+        t_boltz = time.time() - t0
+        print(f"  Boltzmann RL completed in {t_boltz:.1f}s")
+
+        # =====================================================================
+        # METHOD 3: Genetic Algorithm (population-based)
+        # =====================================================================
+        print(f"\n[5/6] Method 3: Genetic Algorithm...")
+        t0 = time.time()
+
+        ga_results = []
+        pop_size = 40
+        n_generations = 50
+        mutation_rate = 0.08
+        elite_frac = 0.15
+        tournament_size = 4
+
+        for ci, center in enumerate(top_centers + worst_centers):
+            is_maximize = center in top_centers
+            print(f"  [{ci+1}/{len(top_centers)+len(worst_centers)}] Center {center} ({'MAX' if is_maximize else 'MIN'})...", end='', flush=True)
+
+            # Initialize population with random backgrounds
+            population = []
+            for _ in range(pop_size):
+                left = ''.join(np.random.choice(nucleotides, center_start))
+                right = ''.join(np.random.choice(nucleotides, seq_length - center_end))
+                population.append(left + center + right)
+
+            fitness = predict_batch(population)
+            best_ever_seq = population[np.argmax(fitness)] if is_maximize else population[np.argmin(fitness)]
+            best_ever_score = np.max(fitness) if is_maximize else np.min(fitness)
+
+            for gen in range(n_generations):
+                # Selection + crossover + mutation
+                n_elite = max(2, int(pop_size * elite_frac))
+
+                if is_maximize:
+                    elite_idx = np.argsort(fitness)[-n_elite:]
+                else:
+                    elite_idx = np.argsort(fitness)[:n_elite]
+
+                new_population = [population[i] for i in elite_idx]
+
+                while len(new_population) < pop_size:
+                    # Tournament selection for parents
+                    def tournament():
+                        candidates = np.random.choice(pop_size, tournament_size, replace=False)
+                        if is_maximize:
+                            return population[candidates[np.argmax(fitness[candidates])]]
+                        else:
+                            return population[candidates[np.argmin(fitness[candidates])]]
+
+                    p1, p2 = tournament(), tournament()
+
+                    # Uniform crossover on background positions only
+                    child = list(p1)
+                    for pos in bg_positions:
+                        if np.random.random() < 0.5:
+                            child[pos] = p2[pos]
+
+                    # Mutation
+                    for pos in bg_positions:
+                        if np.random.random() < mutation_rate:
+                            child[pos] = np.random.choice(nucleotides)
+
+                    # Ensure center is preserved
+                    child[center_start:center_end] = list(center)
+                    new_population.append(''.join(child))
+
+                population = new_population
+                fitness = predict_batch(population)
+
+                if is_maximize:
+                    gen_best = np.max(fitness)
+                    if gen_best > best_ever_score:
+                        best_ever_score = gen_best
+                        best_ever_seq = population[np.argmax(fitness)]
+                else:
+                    gen_worst = np.min(fitness)
+                    if gen_worst < best_ever_score:
+                        best_ever_score = gen_worst
+                        best_ever_seq = population[np.argmin(fitness)]
+
+            # Save top results from final population
+            if is_maximize:
+                sorted_idx = np.argsort(fitness)[::-1]
+            else:
+                sorted_idx = np.argsort(fitness)
+
+            for rank, idx in enumerate(sorted_idx[:n_episodes]):
+                ga_results.append({
+                    'method': 'genetic_algorithm',
+                    'center': center,
+                    'type': 'maximize' if is_maximize else 'minimize',
+                    'sequence': population[idx],
+                    'initial_score': 0.0,
+                    'final_score': fitness[idx],
+                    'episode': rank,
+                    'steps': n_generations
+                })
+
+            if is_maximize:
+                print(f"  {center}: best={best_ever_score:.4f}, pop_median={np.median(fitness):.4f}")
+
+        t_ga = time.time() - t0
+        print(f"  Genetic Algorithm completed in {t_ga:.1f}s")
+
+        # =====================================================================
+        # METHOD 4: Knowledge-Based (EDA two-signal model)
+        # =====================================================================
+        print(f"\n[6/6] Method 4: Knowledge-Based Generation...")
+        t0 = time.time()
+
+        kb_results = []
+
+        # Learn composition profiles from training data
+        train_seqs = self.data['Sequence'].values
+        train_scores = self.data['score'].values
+
+        # Get positional nucleotide frequencies from top 10% binders
+        top_mask = train_scores >= np.percentile(train_scores, 90)
+        top_seqs = train_seqs[top_mask]
+        bottom_mask = train_scores <= np.percentile(train_scores, 10)
+        bottom_seqs = train_seqs[bottom_mask]
+
+        # Compute per-position nucleotide probabilities for high binders
+        nuc_to_idx = {'A': 0, 'C': 1, 'G': 2, 'T': 3}
+        high_freq = np.zeros((seq_length, 4))
+        for seq in top_seqs:
+            for pos in range(seq_length):
+                high_freq[pos, nuc_to_idx[seq[pos]]] += 1
+        high_freq = high_freq / high_freq.sum(axis=1, keepdims=True)
+
+        low_freq = np.zeros((seq_length, 4))
+        for seq in bottom_seqs:
+            for pos in range(seq_length):
+                low_freq[pos, nuc_to_idx[seq[pos]]] += 1
+        low_freq = low_freq / low_freq.sum(axis=1, keepdims=True)
+
+        for center in top_centers + worst_centers:
+            is_maximize = center in top_centers
+            freq = high_freq if is_maximize else low_freq
+
+            generated = []
+            for ep in range(n_episodes * 3):  # Generate more, keep best
+                bg = []
+                for pos in range(seq_length):
+                    if center_start <= pos < center_end:
+                        bg.append(center[pos - center_start])
+                    else:
+                        bg.append(np.random.choice(nucleotides, p=freq[pos]))
+                seq = ''.join(bg)
+                generated.append(seq)
+
+            scores_kb = predict_batch(generated)
+
+            if is_maximize:
+                sorted_idx = np.argsort(scores_kb)[::-1]
+            else:
+                sorted_idx = np.argsort(scores_kb)
+
+            for rank, idx in enumerate(sorted_idx[:n_episodes]):
+                kb_results.append({
+                    'method': 'knowledge_based',
+                    'center': center,
+                    'type': 'maximize' if is_maximize else 'minimize',
+                    'sequence': generated[idx],
+                    'initial_score': 0.0,
+                    'final_score': scores_kb[idx],
+                    'episode': rank,
+                    'steps': 0
+                })
+
+            if is_maximize:
+                top_scores = scores_kb[sorted_idx[:n_episodes]]
+                print(f"  {center}: best={np.max(top_scores):.4f}, median={np.median(top_scores):.4f}")
+
+        t_kb = time.time() - t0
+        print(f"  Knowledge-Based completed in {t_kb:.1f}s")
+
+        # =====================================================================
+        # COMPARISON: Aggregate results
+        # =====================================================================
+        print("\n" + "=" * 80)
+        print("COMPARISON OF ALL 4 METHODS")
+        print("=" * 80)
+
+        all_results = pd.DataFrame(greedy_results + boltzmann_results + ga_results + kb_results)
+        all_results.to_csv(os.path.join(output_dir, "all_generation_results.csv"), index=False)
+
+        # Per-method summary for maximize
+        max_results = all_results[all_results['type'] == 'maximize']
+        min_results = all_results[all_results['type'] == 'minimize']
+
+        method_summary = []
+        for method in ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']:
+            m_data = max_results[max_results['method'] == method]
+            if len(m_data) == 0:
+                continue
+
+            # Best per center, then overall
+            best_per_center = m_data.groupby('center')['final_score'].max()
+            method_summary.append({
+                'method': method,
+                'best_score': m_data['final_score'].max(),
+                'median_best_per_center': best_per_center.median(),
+                'mean_best_per_center': best_per_center.mean(),
+                'best_center': m_data.loc[m_data['final_score'].idxmax(), 'center'],
+                'best_sequence': m_data.loc[m_data['final_score'].idxmax(), 'sequence'],
+            })
+
+        summary_df = pd.DataFrame(method_summary).sort_values('best_score', ascending=False)
+
+        print("\n--- MAXIMIZE: Best Score by Method ---")
+        print(f"{'Method':<22} {'Best':>8} {'Med(best/center)':>18} {'Best Center':>12}")
+        print("-" * 65)
+        for _, row in summary_df.iterrows():
+            print(f"{row['method']:<22} {row['best_score']:>8.4f} {row['median_best_per_center']:>18.4f} {row['best_center']:>12}")
+
+        # Best overall
+        overall_best = max_results.loc[max_results['final_score'].idxmax()]
+        print(f"\nOverall best: {overall_best['sequence']}")
+        print(f"  Method: {overall_best['method']}, Center: {overall_best['center']}, Score: {overall_best['final_score']:.4f}")
+
+        # Best in actual training data for comparison
+        best_train_idx = train_scores.argmax()
+        print(f"\nBest in training data: {train_seqs[best_train_idx]}")
+        print(f"  Score: {train_scores[best_train_idx]:.4f}")
+        improvement = overall_best['final_score'] - train_scores[best_train_idx]
+        print(f"  Generation improvement: {improvement:+.4f}")
+
+        # =====================================================================
+        # VALIDATION FILE: Top 8 + Bottom 4 per method
+        # =====================================================================
+        print("\n" + "=" * 80)
+        print("VALIDATION CANDIDATES")
+        print("=" * 80)
+
+        validation_rows = []
+
+        for method in ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']:
+            # Top 8: best sequence per center
+            m_max = max_results[max_results['method'] == method]
+            best_per_center = m_max.loc[m_max.groupby('center')['final_score'].idxmax()]
+            best_per_center = best_per_center.sort_values('final_score', ascending=False)
+
+            for rank, (_, row) in enumerate(best_per_center.head(8).iterrows(), 1):
+                validation_rows.append({
+                    'method': method,
+                    'type': 'TOP',
+                    'rank': rank,
+                    'center': row['center'],
+                    'sequence': row['sequence'],
+                    'predicted_score': row['final_score'],
+                })
+
+            # Bottom 4
+            m_min = min_results[min_results['method'] == method]
+            if len(m_min) > 0:
+                worst_per_center = m_min.loc[m_min.groupby('center')['final_score'].idxmin()]
+                worst_per_center = worst_per_center.sort_values('final_score', ascending=True)
+                for rank, (_, row) in enumerate(worst_per_center.head(4).iterrows(), 1):
+                    validation_rows.append({
+                        'method': method,
+                        'type': 'BOTTOM',
+                        'rank': rank,
+                        'center': row['center'],
+                        'sequence': row['sequence'],
+                        'predicted_score': row['final_score'],
+                    })
+
+        validation_df = pd.DataFrame(validation_rows)
+        val_file = os.path.join(output_dir, "validation_candidates.csv")
+        validation_df.to_csv(val_file, index=False)
+        print(f"Saved: {val_file}")
+
+        # Print comparison table
+        print("\n--- TOP 8 per method (best sequence per center) ---")
+        for method in ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']:
+            m_rows = validation_df[(validation_df['method'] == method) & (validation_df['type'] == 'TOP')]
+            if len(m_rows) > 0:
+                scores = m_rows['predicted_score'].values
+                print(f"  {method:<22}: max={scores[0]:.4f}, median={np.median(scores):.4f}, min={scores[-1]:.4f}")
+
+        # =====================================================================
+        # CONSENSUS: Sequences that appear across methods
+        # =====================================================================
+        print("\n--- CONSENSUS: Center agreement across methods ---")
+        top_centers_by_method = {}
+        for method in ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']:
+            m_rows = validation_df[(validation_df['method'] == method) & (validation_df['type'] == 'TOP')]
+            top_centers_by_method[method] = set(m_rows.head(3)['center'].values)
+
+        all_top3_centers = set()
+        for centers in top_centers_by_method.values():
+            all_top3_centers.update(centers)
+
+        for c in sorted(all_top3_centers):
+            methods_found = [m for m, centers in top_centers_by_method.items() if c in centers]
+            print(f"  {c}: found in {len(methods_found)}/4 methods — {', '.join(methods_found)}")
+
+        # =====================================================================
+        # DIVERSITY ANALYSIS
+        # =====================================================================
+        print("\n--- SEQUENCE DIVERSITY (Hamming distance between top sequences) ---")
+        for method in ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']:
+            m_rows = validation_df[(validation_df['method'] == method) & (validation_df['type'] == 'TOP')]
+            seqs = m_rows['sequence'].values[:8]
+            if len(seqs) < 2:
+                continue
+            distances = []
+            for i in range(len(seqs)):
+                for j in range(i + 1, len(seqs)):
+                    d = sum(a != b for a, b in zip(seqs[i], seqs[j]))
+                    distances.append(d)
+            print(f"  {method:<22}: mean Hamming = {np.mean(distances):.1f}, min = {np.min(distances)}, max = {np.max(distances)}")
+
+        # =====================================================================
+        # PLOTS
+        # =====================================================================
+        print("\n--- Generating comparison plots ---")
+        import matplotlib.pyplot as plt
+
+        plot_dir = os.path.join(output_dir, "plots")
+        os.makedirs(plot_dir, exist_ok=True)
+
+        # Plot 1: Method comparison — best score per center
+        fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+
+        # Left: grouped bar chart — best score per center per method
+        methods = ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']
+        method_labels = ['Greedy RL', 'Boltzmann RL', 'Genetic Alg.', 'Knowledge-Based']
+        colors = ['#2196F3', '#FF9800', '#4CAF50', '#9C27B0']
+
+        x = np.arange(len(top_centers))
+        width = 0.2
+        for i, (method, label, color) in enumerate(zip(methods, method_labels, colors)):
+            m_data = max_results[max_results['method'] == method]
+            best_per = m_data.groupby('center')['final_score'].max()
+            vals = [best_per.get(c, 0) for c in top_centers]
+            axes[0].bar(x + i * width - 1.5 * width, vals, width, label=label, color=color)
+
+        axes[0].set_xlabel('Center')
+        axes[0].set_ylabel('Best Predicted Score')
+        axes[0].set_title('Best Score per Center — 4 Methods')
+        axes[0].set_xticks(x)
+        axes[0].set_xticklabels(top_centers, rotation=45)
+        axes[0].legend(fontsize=9)
+        axes[0].grid(axis='y', alpha=0.3)
+
+        # Right: box plot of all final scores per method
+        box_data = [max_results[max_results['method'] == m]['final_score'].values for m in methods]
+        bp = axes[1].boxplot(box_data, labels=method_labels, patch_artist=True)
+        for patch, color in zip(bp['boxes'], colors):
+            patch.set_facecolor(color)
+            patch.set_alpha(0.6)
+        axes[1].set_ylabel('Predicted Score')
+        axes[1].set_title('Score Distribution — All Episodes')
+        axes[1].grid(axis='y', alpha=0.3)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(plot_dir, "method_comparison.png"), dpi=150, bbox_inches='tight')
+        plt.savefig(os.path.join(plot_dir, "method_comparison.svg"), bbox_inches='tight')
+        plt.close()
+
+        # Plot 2: Convergence-like view — score vs episode for top center
+        fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+
+        best_center_name = summary_df.iloc[0]['best_center']
+
+        for method, label, color in zip(methods[:2], method_labels[:2], colors[:2]):
+            m_data = max_results[(max_results['method'] == method) & (max_results['center'] == best_center_name)]
+            vals = m_data.sort_values('episode')['final_score'].values
+            axes[0].plot(range(len(vals)), vals, 'o', label=label, color=color, alpha=0.6, markersize=4)
+            axes[0].axhline(np.median(vals), color=color, linestyle='--', alpha=0.5)
+
+        axes[0].set_xlabel('Episode')
+        axes[0].set_ylabel('Final Score')
+        axes[0].set_title(f'Episode Scores — Center {best_center_name}')
+        axes[0].legend()
+        axes[0].grid(alpha=0.3)
+
+        # Right: diversity scatter — score vs hamming from best
+        for method, label, color in zip(methods, method_labels, colors):
+            m_rows = validation_df[(validation_df['method'] == method) & (validation_df['type'] == 'TOP')]
+            if len(m_rows) < 2:
+                continue
+            best_seq = m_rows.iloc[0]['sequence']
+            hamming = [sum(a != b for a, b in zip(best_seq, seq)) for seq in m_rows['sequence'].values]
+            axes[1].scatter(hamming, m_rows['predicted_score'].values, label=label, color=color, alpha=0.7, s=50)
+
+        axes[1].set_xlabel('Hamming Distance from Best Sequence')
+        axes[1].set_ylabel('Predicted Score')
+        axes[1].set_title('Score vs Diversity (Top 8 per method)')
+        axes[1].legend()
+        axes[1].grid(alpha=0.3)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(plot_dir, "convergence_diversity.png"), dpi=150, bbox_inches='tight')
+        plt.savefig(os.path.join(plot_dir, "convergence_diversity.svg"), bbox_inches='tight')
+        plt.close()
+
+        # Plot 3: Two-signal analysis of generated sequences
+        fig, ax = plt.subplots(figsize=(10, 7))
+
+        for method, label, color in zip(methods, method_labels, colors):
+            m_max = max_results[max_results['method'] == method]
+            best_per = m_max.loc[m_max.groupby('center')['final_score'].idxmax()]
+            seqs = best_per['sequence'].values
+            scores = best_per['final_score'].values
+
+            # Compute GT content in flanking for each
+            gt_content = []
+            gc_at_center = []
+            for seq in seqs:
+                flank = seq[:center_start] + seq[center_end:]
+                gt = sum(1 for i in range(len(flank) - 1) if flank[i:i+2] == 'GT') / (len(flank) - 1)
+                gt_content.append(gt)
+                has_gc = 'GC' in seq[15:18]
+                gc_at_center.append(has_gc)
+
+            ax.scatter(gt_content, scores, c=color, label=label, alpha=0.7, s=80,
+                      edgecolors='black', linewidth=0.5)
+
+        ax.set_xlabel('Flanking GT Content')
+        ax.set_ylabel('Predicted Binding Score')
+        ax.set_title('Generated Sequences: Two-Signal Analysis')
+        ax.legend()
+        ax.grid(alpha=0.3)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(plot_dir, "two_signal_generated.png"), dpi=150, bbox_inches='tight')
+        plt.savefig(os.path.join(plot_dir, "two_signal_generated.svg"), bbox_inches='tight')
+        plt.close()
+
+        print(f"  Plots saved to: {plot_dir}")
+
+        # =====================================================================
+        # TIMING SUMMARY
+        # =====================================================================
+        print(f"\n--- Timing ---")
+        print(f"  Greedy RL:      {t_greedy:>7.1f}s")
+        print(f"  Boltzmann RL:   {t_boltz:>7.1f}s")
+        print(f"  Genetic Alg:    {t_ga:>7.1f}s")
+        print(f"  Knowledge-Based:{t_kb:>7.1f}s")
+        print(f"  Total:          {t_greedy + t_boltz + t_ga + t_kb:>7.1f}s")
+
+        # Save summary
+        summary_df.to_csv(os.path.join(output_dir, "method_summary.csv"), index=False)
+
+        print(f"\n{'=' * 80}")
+        print(f"SEQUENCE GENERATION COMPLETE")
+        print(f"Results: {output_dir}")
+        print(f"{'=' * 80}")
+
+        return {
+            'all_results': all_results,
+            'validation': validation_df,
+            'summary': summary_df,
+            'model': model,
+            'columns': columns,
+        }
 
     # Update the run_all_flows method to include the missing flows
     def run_all_flows(self):

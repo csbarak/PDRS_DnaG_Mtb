@@ -181,14 +181,92 @@ def create_features_from_sequence(sequence,columns, center_start=15, center_end=
     palindrome_score = sum(1 for i in range(seq_len) if sequence[i] == rev_comp[i]) / seq_len
     features.append(palindrome_score)
 
-    # Create DataFrame with exact column names from training
-    features_dict = {col: 0.0 for col in columns}  # Initialize all with 0
-    
-    # Fill in the features we generated (up to the number we have)
+    # =========================================================================
+    # PART 4: SHAPE FEATURES (Roll, Twist, Slide, Stacking Energy)
+    # Only computed if columns contain shape feature names
+    # =========================================================================
+    shape_feature_names = [
+        'Roll_mean', 'Roll_std', 'Roll_min', 'Roll_max', 'Roll_range',
+        'Roll_center', 'Roll_center_step15_16', 'Roll_center_step16_17',
+        'Roll_flank_5prime', 'Roll_flank_3prime', 'Roll_asymmetry',
+        'Twist_mean', 'Twist_std', 'Twist_min', 'Twist_max', 'Twist_range',
+        'Twist_center', 'Twist_center_step15_16', 'Twist_center_step16_17',
+        'Twist_flank_5prime', 'Twist_flank_3prime', 'Twist_asymmetry',
+        'Slide_mean', 'Slide_std', 'Slide_min', 'Slide_max', 'Slide_range',
+        'Slide_center', 'Slide_center_step15_16', 'Slide_center_step16_17',
+        'Slide_flank_5prime', 'Slide_flank_3prime', 'Slide_asymmetry',
+        'Stacking_mean', 'Stacking_std', 'Stacking_min', 'Stacking_max', 'Stacking_range',
+        'Stacking_center', 'Stacking_center_step15_16', 'Stacking_center_step16_17',
+        'Stacking_flank_5prime', 'Stacking_flank_3prime', 'Stacking_asymmetry',
+        'center_has_GC_step'
+    ]
+
+    # Check if any shape features are in the columns list
+    columns_set = set(columns)
+    has_shape = any(sf in columns_set for sf in shape_feature_names)
+
+    shape_dict = {}
+    if has_shape:
+        # Lookup tables — must match extract_shape_summary_features() in PrimaseDataWorkflow
+        ROLL = {'AA': -0.5, 'AC': 5.5, 'AG': 5.4, 'AT': -1.4, 'CA': 9.0, 'CC': 1.0,
+                'CG': 8.8, 'CT': 5.4, 'GA': 3.3, 'GC': 2.1, 'GG': 1.0, 'GT': 5.5,
+                'TA': 7.0, 'TC': 3.3, 'TG': 9.0, 'TT': -0.5}
+        TWIST = {'AA': 35.6, 'AC': 34.4, 'AG': 27.7, 'AT': 31.5, 'CA': 34.5, 'CC': 33.7,
+                 'CG': 29.8, 'CT': 27.7, 'GA': 36.9, 'GC': 40.0, 'GG': 33.7, 'GT': 34.4,
+                 'TA': 36.0, 'TC': 36.9, 'TG': 34.5, 'TT': 35.6}
+        SLIDE = {'AA': -0.03, 'AC': -0.30, 'AG': -0.10, 'AT': -0.10, 'CA': 1.00, 'CC': 0.30,
+                 'CG': 0.10, 'CT': -0.10, 'GA': 0.40, 'GC': 0.60, 'GG': 0.30, 'GT': -0.30,
+                 'TA': 0.60, 'TC': 0.40, 'TG': 1.00, 'TT': -0.03}
+        STACKING = {'AA': -1.00, 'AC': -1.44, 'AG': -1.28, 'AT': -0.88, 'CA': -1.45, 'CC': -1.84,
+                    'CG': -2.17, 'CT': -1.28, 'GA': -1.30, 'GC': -2.24, 'GG': -1.84, 'GT': -1.44,
+                    'TA': -0.58, 'TC': -1.30, 'TG': -1.45, 'TT': -1.00}
+
+        tables = {'Roll': ROLL, 'Twist': TWIST, 'Slide': SLIDE, 'Stacking': STACKING}
+
+        # Compute per-position values
+        steps = [sequence[i:i+2] for i in range(seq_len - 1)]
+        shape_values = {}
+        for name, table in tables.items():
+            vals = np.array([table.get(s, 0.0) for s in steps])
+            shape_values[name] = vals
+
+        # Ranges matching extract_shape_summary_features() exactly
+        center_steps = [14, 15, 16, 17]
+        flank_5_steps = list(range(0, 14))
+        flank_3_steps = list(range(18, len(steps)))  # 18..28
+
+        for name, vals in shape_values.items():
+            shape_dict[f'{name}_mean'] = np.mean(vals)
+            shape_dict[f'{name}_std'] = np.std(vals)
+            shape_dict[f'{name}_min'] = np.min(vals)
+            shape_dict[f'{name}_max'] = np.max(vals)
+            shape_dict[f'{name}_range'] = np.max(vals) - np.min(vals)
+            shape_dict[f'{name}_center'] = np.mean(vals[center_steps])
+            shape_dict[f'{name}_center_step15_16'] = vals[15]
+            shape_dict[f'{name}_center_step16_17'] = vals[16]
+            shape_dict[f'{name}_flank_5prime'] = np.mean(vals[flank_5_steps])
+            shape_dict[f'{name}_flank_3prime'] = np.mean(vals[flank_3_steps])
+            shape_dict[f'{name}_asymmetry'] = np.mean(vals[flank_5_steps]) - np.mean(vals[flank_3_steps])
+
+        # center_has_GC_step — must match: s[15:17] == 'GC' or s[16:18] == 'GC'
+        shape_dict['center_has_GC_step'] = 1.0 if (sequence[15:17] == 'GC' or sequence[16:18] == 'GC') else 0.0
+
+    # =========================================================================
+    # BUILD FINAL FEATURE ARRAY
+    # =========================================================================
+    # Initialize all columns to 0, fill base features by index, shape by name
+    features_dict = {col: 0.0 for col in columns}
+
+    # Fill base features by index position (existing behavior)
     for i, col in enumerate(columns):
         if i < len(features):
             features_dict[col] = features[i]
-    
+
+    # Fill shape features by name (robust to column ordering)
+    for col in columns:
+        if col in shape_dict:
+            features_dict[col] = shape_dict[col]
+
     # Convert to array in the exact order of columns
     return np.array([features_dict[col] for col in columns])
 

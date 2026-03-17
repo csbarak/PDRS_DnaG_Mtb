@@ -156,31 +156,55 @@ def assign_sequences_to_clusters(sequences,
 class ClusterAwareModel:
     """
     Trains and predicts using cluster-specific models.
-    
+
     Two prediction modes:
     1. Hard assignment: Assign sequence to nearest cluster, use that model
     2. Soft assignment: Weighted average of all cluster models based on distance to centroids
+
+    Supports multiple model types:
+    - 'xgboost': XGBRegressor (default)
+    - 'ebm': ExplainableBoostingRegressor (InterpretML)
     """
-    
-    def __init__(self, n_clusters=8, model_params=None):
+
+    def __init__(self, n_clusters=8, model_params=None, model_type='xgboost'):
         """
         Initialize cluster-aware model.
-        
+
         Parameters:
         -----------
         n_clusters : int
             Number of clusters
         model_params : dict
-            XGBoost parameters (if None, uses defaults)
+            Model parameters (if None, uses defaults for the chosen model_type)
+        model_type : str
+            'xgboost' or 'ebm'
         """
         self.n_clusters = n_clusters
         self.cluster_models = {}
         self.cluster_stats = {}
         self.cluster_centroids = None
-        
-        # Default XGBoost parameters
+        self.model_type = model_type
+
         if model_params is None:
-            self.model_params = {
+            self.model_params = self._default_params()
+        else:
+            self.model_params = model_params
+
+    def _default_params(self):
+        """Return default parameters for the chosen model type."""
+        if self.model_type == 'ebm':
+            return {
+                'max_bins': 256,
+                'interactions': 10,
+                'outer_bags': 8,
+                'inner_bags': 0,
+                'learning_rate': 0.01,
+                'max_rounds': 5000,
+                'min_samples_leaf': 2,
+                'max_leaves': 3,
+            }
+        else:  # xgboost
+            return {
                 'n_estimators': 100,
                 'max_depth': 6,
                 'learning_rate': 0.1,
@@ -188,8 +212,15 @@ class ClusterAwareModel:
                 'colsample_bytree': 0.8,
                 'random_state': 42
             }
+
+    def _create_model(self, params=None):
+        """Create a model instance of the configured type."""
+        p = params or self.model_params
+        if self.model_type == 'ebm':
+            from interpret.glassbox import ExplainableBoostingRegressor
+            return ExplainableBoostingRegressor(**p)
         else:
-            self.model_params = model_params
+            return xgb.XGBRegressor(**p)
 
     def fit(self, X_train, y_train, cluster_labels_train, 
             X_val=None, y_val=None, cluster_labels_val=None,
@@ -222,7 +253,7 @@ class ClusterAwareModel:
                 continue
             
             # Train model
-            model = xgb.XGBRegressor(**self.model_params)
+            model = self._create_model()
             model.fit(X_cluster_train, y_cluster_train)
             
             # Evaluate on training data
@@ -595,9 +626,9 @@ class ClusterAwareModel:
             if n_samples < 30:
                 print(f"⚠️  WARNING: Only {n_samples} samples, skipping hyperparameter search...")
                 print(f"           Using default params instead.")
-                
+
                 # Use default params
-                model = xgb.XGBRegressor(**self.model_params)
+                model = self._create_model()
                 model.fit(X_cluster_full, y_cluster_full)
                 
                 # Store with default params
@@ -636,8 +667,8 @@ class ClusterAwareModel:
             if verbose:
                 print(f"\n  🔍 Searching hyperparameters...")
             
-            base_model = xgb.XGBRegressor(random_state=42)
-            
+            base_model = self._create_model()
+
             grid_search = GridSearchCV(
                 estimator=base_model,
                 param_grid=param_grid,
@@ -684,7 +715,7 @@ class ClusterAwareModel:
             if verbose:
                 print(f"\n  🔄 Retraining on full cluster data ({n_samples} samples)...")
             
-            final_model = xgb.XGBRegressor(**best_params, random_state=42)
+            final_model = self._create_model(params=best_params)
             final_model.fit(X_cluster_full, y_cluster_full)
             
             # Evaluate on full training
@@ -839,6 +870,142 @@ class ClusterAwareModel:
         values = param_grid.values()
         return [dict(zip(keys, v)) for v in product(*values)]
     
+    def fit_with_optuna(self, X_train, y_train, cluster_labels_train,
+                        X_val=None, y_val=None, cluster_labels_val=None,
+                        n_trials=30, verbose=True):
+        """
+        Train cluster models with per-cluster Optuna Bayesian optimization.
+        Supports both XGBoost and EBM model types.
+        """
+        import optuna
+        from sklearn.model_selection import cross_val_score
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+        if verbose:
+            print("=" * 80)
+            print(f"CLUSTER-AWARE OPTUNA TUNING ({self.model_type.upper()}, {n_trials} trials/cluster)")
+            print("=" * 80)
+
+        results = {}
+        best_params_per_cluster = {}
+
+        for cluster_id in range(self.n_clusters):
+            if verbose:
+                print(f"\n{'='*80}")
+                print(f"Cluster {cluster_id}")
+                print(f"{'='*80}")
+
+            mask_train = (cluster_labels_train == cluster_id)
+            X_cluster = X_train[mask_train]
+            y_cluster = y_train[mask_train]
+            n_samples = mask_train.sum()
+
+            if n_samples < 30:
+                if verbose:
+                    print(f"  Only {n_samples} samples, using defaults")
+                model = self._create_model()
+                model.fit(X_cluster, y_cluster)
+                self.cluster_models[cluster_id] = model
+                self.cluster_stats[cluster_id] = {
+                    'n_samples': n_samples,
+                    'mean_score': y_cluster.mean(),
+                    'std_score': y_cluster.std(),
+                    'best_params': self.model_params,
+                }
+                results[cluster_id] = {'model': model, 'n_train': n_samples,
+                                        'best_params': self.model_params}
+                continue
+
+            # Define Optuna objective
+            def objective(trial):
+                if self.model_type == 'ebm':
+                    from interpret.glassbox import ExplainableBoostingRegressor
+                    params = {
+                        'max_bins': trial.suggest_int('max_bins', 128, 512),
+                        'interactions': trial.suggest_int('interactions', 5, 30),
+                        'outer_bags': trial.suggest_int('outer_bags', 4, 16),
+                        'inner_bags': trial.suggest_int('inner_bags', 0, 4),
+                        'learning_rate': trial.suggest_float('learning_rate', 0.005, 0.05, log=True),
+                        'max_rounds': trial.suggest_int('max_rounds', 1000, 5000),
+                        'min_samples_leaf': trial.suggest_int('min_samples_leaf', 2, 10),
+                        'max_leaves': trial.suggest_int('max_leaves', 2, 5),
+                    }
+                    model = ExplainableBoostingRegressor(**params)
+                else:
+                    params = {
+                        'n_estimators': trial.suggest_int('n_estimators', 50, 600),
+                        'max_depth': trial.suggest_int('max_depth', 3, 10),
+                        'learning_rate': trial.suggest_float('learning_rate', 0.01, 0.2, log=True),
+                        'min_child_weight': trial.suggest_int('min_child_weight', 1, 20),
+                        'gamma': trial.suggest_float('gamma', 1e-4, 1.0, log=True),
+                        'reg_alpha': trial.suggest_float('reg_alpha', 0.01, 5.0, log=True),
+                        'reg_lambda': trial.suggest_float('reg_lambda', 0.1, 5.0, log=True),
+                        'subsample': trial.suggest_float('subsample', 0.5, 1.0),
+                        'colsample_bytree': trial.suggest_float('colsample_bytree', 0.5, 1.0),
+                        'random_state': 42,
+                    }
+                    model = xgb.XGBRegressor(**params)
+
+                cv_scores = cross_val_score(model, X_cluster, y_cluster,
+                                            cv=3, scoring='r2', n_jobs=-1)
+                return cv_scores.mean()
+
+            # Run Optuna
+            study = optuna.create_study(direction='maximize')
+            study.optimize(objective, n_trials=n_trials, show_progress_bar=verbose)
+
+            best_params = study.best_params
+            best_cv_r2 = study.best_value
+            best_params_per_cluster[cluster_id] = best_params
+
+            if verbose:
+                print(f"  Best CV R²: {best_cv_r2:.4f}")
+                print(f"  Best params: { {k: round(v,4) if isinstance(v,float) else v for k,v in best_params.items()} }")
+
+            # Retrain on full cluster data with best params
+            final_model = self._create_model(params=best_params)
+            final_model.fit(X_cluster, y_cluster)
+
+            y_pred_train = final_model.predict(X_cluster)
+            train_r2 = r2_score(y_cluster, y_pred_train)
+            train_rmse = np.sqrt(mean_squared_error(y_cluster, y_pred_train))
+
+            results[cluster_id] = {
+                'model': final_model,
+                'best_params': best_params,
+                'best_cv_r2': best_cv_r2,
+                'n_train': n_samples,
+                'train_r2': train_r2,
+                'train_rmse': train_rmse,
+                'mean_score': y_cluster.mean(),
+                'std_score': y_cluster.std(),
+            }
+
+            # Evaluate on validation
+            if X_val is not None and y_val is not None and cluster_labels_val is not None:
+                mask_val = (cluster_labels_val == cluster_id)
+                if mask_val.sum() > 0:
+                    y_pred_val = final_model.predict(X_val[mask_val])
+                    val_r2 = r2_score(y_val[mask_val], y_pred_val)
+                    val_rmse = np.sqrt(mean_squared_error(y_val[mask_val], y_pred_val))
+                    results[cluster_id]['val_r2'] = val_r2
+                    results[cluster_id]['val_rmse'] = val_rmse
+                    results[cluster_id]['n_val'] = mask_val.sum()
+
+                    if verbose:
+                        print(f"  Train R²: {train_r2:.4f}, Val R²: {val_r2:.4f}, Gap: {train_r2-val_r2:.4f}")
+
+            self.cluster_models[cluster_id] = final_model
+            self.cluster_stats[cluster_id] = {
+                'n_samples': n_samples,
+                'mean_score': y_cluster.mean(),
+                'std_score': y_cluster.std(),
+                'train_r2': train_r2,
+                'best_params': best_params,
+            }
+
+        return results
+
     def save(self, output_dir):
         """Save all cluster models."""
         os.makedirs(output_dir, exist_ok=True)

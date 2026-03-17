@@ -11,7 +11,8 @@ def main():
                       choices=["eda", "stats", "pca_clustering", "model_analysis", "baseline",
                                "baseline_comp", "baseline_comp_withCV", "enhanced_best", "bio_eda",
                                "quality_features_training","top_k_important_features_training",
-                               "assign_val_clusters", "cluster_training", "optuna_tuning",
+                               "assign_val_clusters", "cluster_training", "optuna_tuning", "advanced_eda",
+                               "deep_eda", "robust_centers", "cluster_viz", "synthesis", "shape_eda", "shape_model", "select_tune", "feature_reduction", "model_comparison", "improved_cluster",
                                "features", "extract", "analyze", "compare", "select", "train",
                                "swaps", "test",'k-mer_window', "residuals", "generate_seq", "all"], 
                       default= ["eda"],  
@@ -144,6 +145,62 @@ def main():
                 result = manager.run_cluster_aware_training(use_enhanced_model=True, temperature=1.0)
             elif flow == "optuna_tuning":
                 result = manager.run_optuna_tuning(n_trials=100, feature_set='combined')
+            elif flow == "advanced_eda":
+                result = manager.run_advanced_eda()
+            elif flow == "deep_eda":
+                result = manager.run_deep_eda()
+            elif flow == "robust_centers":
+                result = manager.run_robust_centers_analysis()
+            elif flow == "cluster_viz":
+                result = manager.run_cluster_visualization()
+            elif flow == "synthesis":
+                result = manager.run_synthesis_analysis()
+            elif flow == "shape_eda":
+                result = manager.run_shape_feature_eda()
+            elif flow == "shape_model":
+                # Optuna best params from MT_500 tuning (trial 25/100)
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                }
+                result = manager.run_shape_augmented_model(xgb_params=optuna_params)
+            elif flow == "select_tune":
+                result = manager.run_feature_selection_with_tuning(
+                    top_n_values=[50, 100, 150],
+                    n_trials=50,
+                    use_gpu=True
+                )
+            elif flow == "feature_reduction":
+                # Optuna best params from MT_500 tuning (trial 25/100)
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                }
+                result = manager.run_feature_reduction_experiment(xgb_params=optuna_params)
+            elif flow == "model_comparison":
+                # Optuna best params from MT_500 tuning (trial 25/100)
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                }
+                result = manager.run_model_comparison(xgb_params=optuna_params)
+            elif flow == "improved_cluster":
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                }
+                result = manager.run_improved_cluster_training(
+                    xgb_params=optuna_params,
+                    top_n_values=[50, 70, 100]
+                )
             elif flow == 'k-mer_window':
                 results = manager.analyze_sliding_window_kmers(
                     k_values=[2, 3, 4],
@@ -169,24 +226,18 @@ def main():
                     verbose=True
                 )
 
-            # elif flow == "generate_seq":
-            #     all_candidates = manager.generate_top_binding_candidates(
-            #         n_candidates=10,
-            #         use_cluster_aware=True,
-            #         verbose=True
-            #     )
-
-            #     # sequences_to_validation = manager.select_best_centers_for_validation(
-            #     #     all_candidates,
-            #     #     top_n=5,
-            #     #     min_samples=10,
-            #     #     w_mean=0.60,        
-            #     #     w_consistency=0.25, 
-            #     #     w_sample_size=0.15,
-            #     #     bonus_for_large_n=True,
-            #     #     large_n_threshold=30,
-            #     #     verbose= True
-            #     # )
+            elif flow == "generate_seq":
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                }
+                result = manager.run_sequence_generation(
+                    xgb_params=optuna_params,
+                    n_episodes=20,
+                    use_gpu=True
+                )
 
             elif flow == "all":
                 print("DEBUG: Running all flows in sequence")

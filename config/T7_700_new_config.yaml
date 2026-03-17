@@ -1,0 +1,81 @@
+# T7 Primase Configuration — 700 New Data
+# Used for validation: confirm GTC as known recognition site
+data_path: "data/primase_T7_700_new_train_data.csv"
+val_data_path: "data/primase_T7_700_new_val_data.csv"
+results_path: "results"
+model_path: "models"
+target_column: "score"
+sequence_column: "Sequence"
+binding_threshold: 0.3
+test_size: 0.2
+random_state: 42
+verbose: True
+testing: False
+testing_data_path: "data/update_oligo_filtered.csv"
+
+# EDA settings
+eda:
+  mid_kmer_size: 3
+  top_n_kmers: 20
+  add_mid_kmer_features: False
+
+# Feature engineering settings
+feature_engineering:
+  include_one_hot: True
+  include_motifs: True
+  include_positions: True
+  include_ratios: True
+  k_range: [1, 5]
+
+# Feature selection settings
+feature_selection:
+  collinear_threshold: 0.9
+  variance_threshold: 1.0
+  correlation_threshold: 0.1
+  top_n_features: 15
+  use_advanced_selection: True
+  selection_method: "combined"
+  n_features_to_select: "auto"
+
+# Model type settings
+model_type: "auto"
+
+# XGBoost model settings
+model:
+  common:
+    subsample: 0.8
+    colsample_bytree: 0.8
+    random_state: 42
+  regression:
+    objective: "reg:squarederror"
+    eval_metric: "rmse"
+    n_estimators: 100
+    learning_rate: 0.1
+    max_depth: 5
+  classification:
+    objective: "binary:logistic"
+    eval_metric: "auc"
+    n_estimators: 100
+    learning_rate: 0.1
+    max_depth: 4
+    scale_pos_weight: 1
+
+# Visualization settings
+visualization:
+  figsize: [10, 6]
+  style: "whitegrid"
+  palette: "viridis"
+
+# Swap analysis settings
+swap_analysis:
+  n_samples: 10
+  nucleotides: ["A", "T", "G", "C"]
+  save_plots: True
+  plot_format: "png"
+
+# Statistical tests settings
+statistical_tests:
+  top_n_motifs: 10
+  motif_sort_by: "mean"
+  alpha: 0.05
+  effect_size_threshold: 0.2
