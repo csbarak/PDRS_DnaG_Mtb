@@ -1826,7 +1826,7 @@ class SequenceAnalysisManager:
         ax5.set_title('Silhouette Score vs k (★ = optimal)', 
                     fontsize=13, fontweight='bold')
         ax5.legend(loc='best', fontsize=10, framealpha=0.9)
-        ax5.grid(True, alpha=0.3)
+        ax5.grid(False)
         
         # 6. Score Separation vs k curves ← זה החשוב!
         ax6 = fig.add_subplot(gs[3, :])
@@ -1849,7 +1849,7 @@ class SequenceAnalysisManager:
         ax6.set_title('Score Separation vs k (★ = optimal) - MAIN CRITERION', 
                     fontsize=13, fontweight='bold')
         ax6.legend(loc='best', fontsize=10, framealpha=0.9)
-        ax6.grid(True, alpha=0.3)
+        ax6.grid(False)
         
         plt.suptitle('Encoding Method Comparison (Ranked by Separation)', 
                     fontsize=16, fontweight='bold', y=0.998)
@@ -2000,7 +2000,7 @@ class SequenceAnalysisManager:
                         color='darkgreen' if is_winner else 'black')
             
             ax.set_ylim(-0.05, 1.05)
-            ax.grid(True, alpha=0.3, axis='y', linestyle='--')
+            ax.grid(False)
             
             # Info box - ✅ רק SEPARATION!
             info_text = f'SEPARATION: {separation:.3f}'
@@ -2076,7 +2076,7 @@ class SequenceAnalysisManager:
         ax.set_xticks(range(n_clusters))
         ax.set_xticklabels(cluster_ids_sorted, fontsize=11, fontweight='bold')
         ax.set_ylim(0, 1)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False)
         
         # Add mean score text
         for i, mean_val in enumerate(cluster_means_sorted):
@@ -2451,7 +2451,7 @@ class SequenceAnalysisManager:
                     fontsize=13, fontweight='bold', pad=10
                 )
                 ax.invert_yaxis()
-                ax.grid(axis='x', alpha=0.3, linestyle='--')
+                ax.grid(False)
                 
                 # Add importance values on bars
                 for i, (feat, imp) in enumerate(zip(top_features['feature'], top_features['importance'])):
@@ -2533,7 +2533,7 @@ class SequenceAnalysisManager:
                 ax.set_xticks(x_pos)
                 ax.set_xticklabels(models, rotation=15, ha='right')
                 ax.legend()
-                ax.grid(axis='y', alpha=0.3)
+                ax.grid(False)
                 
                 # Add warning zone for overfitting metrics
                 if metric == 'r2_gap':
@@ -2644,7 +2644,7 @@ class SequenceAnalysisManager:
                     ax.invert_yaxis()
                     ax.set_xlabel('Importance', fontsize=12, fontweight='bold')
                     ax.set_title(f'XGBoost - {feature_type}\nTop 20 Features', fontsize=14, fontweight='bold')
-                    ax.grid(axis='x', alpha=0.3)
+                    ax.grid(False)
             
             plt.tight_layout()
             plt.savefig(os.path.join(output_path, "feature_importance.png"), dpi=300, bbox_inches='tight')
@@ -3004,7 +3004,7 @@ class SequenceAnalysisManager:
                 fontsize=18, fontweight='bold', pad=15
             )
             ax.invert_yaxis()
-            ax.grid(axis='x', alpha=0.3, linestyle='--')
+            ax.grid(False)
             ax.tick_params(axis='both', which='major', labelsize=13)
             
             for i, (feat, imp) in enumerate(zip(top_features['feature'], top_features['importance'])):
@@ -3122,7 +3122,7 @@ class SequenceAnalysisManager:
                             for _, r in combined_df.iterrows()], fontsize=11, rotation=0)
             ax.tick_params(axis='both', which='major', labelsize=12)
             ax.set_ylim(0, max(combined_df['cv_val_r2_mean']) * 1.2)
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # Add value labels on bars
             for i, (val, std) in enumerate(zip(combined_df['cv_val_r2_mean'], combined_df['cv_val_r2_std'])):
@@ -3141,7 +3141,7 @@ class SequenceAnalysisManager:
                             for _, r in combined_df.iterrows()], fontsize=11, rotation=0)
             ax.tick_params(axis='both', which='major', labelsize=12)
             ax.set_ylim(0, max(combined_df['cv_val_rmse_mean']) * 1.2)
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # Add value labels on bars
             for i, val in enumerate(combined_df['cv_val_rmse_mean']):
@@ -3179,7 +3179,7 @@ class SequenceAnalysisManager:
                 ax.set_ylabel('R² Score', fontweight='bold')
                 ax.set_title(f'{model_name} - {feature_type}\n5-Fold CV Distribution', 
                             fontweight='bold', fontsize=11)
-                ax.grid(axis='y', alpha=0.3)
+                ax.grid(False)
                 
                 train_mean = fold_scores['train_r2'].mean()
                 val_mean = fold_scores['test_r2'].mean()
@@ -3869,7 +3869,7 @@ class SequenceAnalysisManager:
                 fontsize=13, fontweight='bold', pad=15
             )
             ax.invert_yaxis()
-            ax.grid(axis='x', alpha=0.3, linestyle='--')
+            ax.grid(False)
             
             plt.tight_layout()
             plt.savefig(os.path.join(output_path, "feature_importance_enhanced.png"), dpi=300, bbox_inches='tight')
@@ -3932,7 +3932,7 @@ class SequenceAnalysisManager:
             ax.set_xticks(x)
             ax.set_xticklabels(['Baseline', 'Enhanced'])
             ax.legend()
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # 2. RMSE Comparison
             ax = axes[0, 1]
@@ -3944,7 +3944,7 @@ class SequenceAnalysisManager:
             ax.set_xticks(x)
             ax.set_xticklabels(['Baseline', 'Enhanced'])
             ax.legend()
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # 3. Feature Count Comparison
             ax = axes[1, 0]
@@ -3953,7 +3953,7 @@ class SequenceAnalysisManager:
             ax.set_title('Feature Count: Baseline vs. Enhanced', fontweight='bold')
             ax.set_xticks(x)
             ax.set_xticklabels(['Baseline', 'Enhanced'])
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # Add numbers on bars
             for i, v in enumerate(comparison_df['Features_Count']):
@@ -3971,7 +3971,7 @@ class SequenceAnalysisManager:
             ax.set_title('Performance Improvement (Enhanced - Baseline)', fontweight='bold')
             ax.set_xticks(range(len(metrics)))
             ax.set_xticklabels(metrics)
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # Add values on bars
             for i, (bar, val) in enumerate(zip(bars, values)):
@@ -6153,7 +6153,7 @@ class SequenceAnalysisManager:
             ax.set_xticks(x)
             ax.set_xticklabels(comparison_df['Model'], rotation=45, ha='right', fontsize=8)
             ax.legend()
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # 2. Feature Count vs Performance
             ax = axes[0, 1]
@@ -6186,7 +6186,7 @@ class SequenceAnalysisManager:
             ax.set_xlabel('Importance', fontweight='bold')
             ax.set_title('Top 20 Features (colored by quality score)', fontweight='bold')
             ax.invert_yaxis()
-            ax.grid(axis='x', alpha=0.3)
+            ax.grid(False)
             
             # 4. Quality score distribution of selected features
             ax = axes[1, 1]
@@ -6198,7 +6198,7 @@ class SequenceAnalysisManager:
             ax.set_ylabel('Number of Features', fontweight='bold')
             ax.set_title(f'Distribution of Selected Features (>= {quality_threshold})', fontweight='bold')
             ax.set_xticks(range(6))
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # Add numbers on bars
             for bar in bars:
@@ -6658,7 +6658,7 @@ class SequenceAnalysisManager:
             ax.set_xticks(x)
             ax.set_xticklabels(comparison_df['Model'], rotation=45, ha='right', fontsize=8)
             ax.legend()
-            ax.grid(axis='y', alpha=0.3)
+            ax.grid(False)
             
             # 2. Feature Count vs Performance (Efficiency Plot)
             ax = axes[0, 1]
@@ -6698,7 +6698,7 @@ class SequenceAnalysisManager:
             ax.set_title(f'Feature Importance: Original vs New (Top-{top_k})', fontweight='bold')
             ax.legend()
             ax.invert_yaxis()
-            ax.grid(axis='x', alpha=0.3)
+            ax.grid(False)
             
             # 4. Importance change (which features became more/less important)
             ax = axes[1, 1]
@@ -6720,7 +6720,7 @@ class SequenceAnalysisManager:
             ax.set_title(f'Which Features Changed Importance?\n(Green = Increased, Red = Decreased)', 
                         fontweight='bold')
             ax.invert_yaxis()
-            ax.grid(axis='x', alpha=0.3)
+            ax.grid(False)
             
             plt.tight_layout()
             plt.savefig(os.path.join(output_path, f"top{top_k}_features_comparison.png"), 
@@ -8247,7 +8247,7 @@ class SequenceAnalysisManager:
                    ha='center', va='center',
                    bbox=dict(boxstyle='round,pad=0.3', facecolor='white',
                             edgecolor='black', linewidth=1.5, alpha=0.9))
-        ax.grid(True, alpha=0.3)
+        ax.grid(False)
         plt.tight_layout()
         for ext in ['png', 'svg']:
             plt.savefig(os.path.join(output_path, f'pca_3d_soffer_style.{ext}'),
@@ -8275,7 +8275,7 @@ class SequenceAnalysisManager:
                    ha='center', va='center',
                    bbox=dict(boxstyle='round,pad=0.3', facecolor='white',
                             edgecolor='black', linewidth=1.5, alpha=0.9))
-        ax.grid(True, alpha=0.3)
+        ax.grid(False)
         plt.tight_layout()
         for ext in ['png', 'svg']:
             plt.savefig(os.path.join(output_path, f'umap_3d_soffer_style.{ext}'),
@@ -8305,7 +8305,7 @@ class SequenceAnalysisManager:
         ax.set_zlabel(f'PC3 ({var_explained[2]:.1%})', fontsize=11)
         ax.set_title('PCA 3D — Cluster Assignment', fontsize=13, fontweight='bold')
         ax.legend(fontsize=8, markerscale=3, loc='upper left', framealpha=0.9)
-        ax.grid(True, alpha=0.3)
+        ax.grid(False)
         plt.tight_layout()
         for ext in ['png', 'svg']:
             plt.savefig(os.path.join(output_path, f'pca_3d_clusters_soffer.{ext}'),
@@ -8335,7 +8335,7 @@ class SequenceAnalysisManager:
         ax.set_zlabel('UMAP 3', fontsize=11)
         ax.set_title('UMAP 3D — Cluster Assignment', fontsize=13, fontweight='bold')
         ax.legend(fontsize=8, markerscale=3, loc='upper left', framealpha=0.9)
-        ax.grid(True, alpha=0.3)
+        ax.grid(False)
         plt.tight_layout()
         for ext in ['png', 'svg']:
             plt.savefig(os.path.join(output_path, f'umap_3d_clusters_soffer.{ext}'),
@@ -8378,7 +8378,7 @@ class SequenceAnalysisManager:
         ax.set_xlabel('UMAP 1', fontsize=12)
         ax.set_ylabel('UMAP 2', fontsize=12)
         ax.set_title('UMAP 2D — Cluster Assignment (Soffer Style)', fontsize=13, fontweight='bold')
-        ax.grid(True, alpha=0.2)
+        ax.grid(False)
         plt.tight_layout()
         for ext in ['png', 'svg']:
             plt.savefig(os.path.join(output_path, f'umap_2d_soffer_style.{ext}'),
@@ -8436,7 +8436,7 @@ class SequenceAnalysisManager:
                      fontsize=13, fontweight='bold')
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
-        ax.grid(axis='x', alpha=0.3)
+        ax.grid(False)
 
         plt.tight_layout()
         for ext in ['png', 'svg']:
@@ -8912,7 +8912,7 @@ class SequenceAnalysisManager:
                         '(Off-diagonal = context-dependent features)',
                         fontsize=12, fontweight='bold')
             ax.legend(fontsize=10, loc='lower right')
-            ax.grid(True, alpha=0.2)
+            ax.grid(False)
 
             plt.tight_layout()
             for ext in ['png', 'svg']:
@@ -9327,7 +9327,7 @@ class SequenceAnalysisManager:
             ax.set_ylabel(f'{shape_name} {shape_units[shape_name]}', fontsize=10)
             ax.set_title(f'{shape_name} Profile Along 30-mer', fontsize=12, fontweight='bold')
             ax.legend(fontsize=8)
-            ax.grid(True, alpha=0.2)
+            ax.grid(False)
 
             # Annotate GC step value
             gc_val = shape_tables[shape_name]['GC']
@@ -9363,7 +9363,7 @@ class SequenceAnalysisManager:
             axes[idx].set_ylabel(f'r ({shape_name})', fontsize=10)
             axes[idx].set_title(f'{shape_name} — Correlation with Binding by Position',
                                fontsize=11, fontweight='bold')
-            axes[idx].grid(axis='y', alpha=0.2)
+            axes[idx].grid(False)
 
             # Mark strongest position
             best_pos = np.argmax(np.abs(corr_values))
@@ -9609,7 +9609,7 @@ class SequenceAnalysisManager:
                 ax.set_ylabel('Mean Binding Score', fontsize=10)
                 ax.set_title(f'{shape_name} vs Binding (pos 15-16)\nr={r:.3f}, p={p:.3f}',
                             fontsize=11, fontweight='bold')
-                ax.grid(True, alpha=0.2)
+                ax.grid(False)
 
         plt.suptitle('Center Shape Fingerprint: How Each Structural Parameter Relates to Binding',
                     fontsize=13, fontweight='bold', y=1.02)
@@ -11231,7 +11231,7 @@ class SequenceAnalysisManager:
             ax.set_ylabel('Variance', fontsize=11, fontweight='bold')
             ax.set_title(f'{k}-mer Importance by Position', fontsize=13, fontweight='bold')
             ax.legend()
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False)
             ax.set_xlim(-0.5, seq_length - k + 0.5)
         
         plt.tight_layout()
@@ -11868,7 +11868,7 @@ class SequenceAnalysisManager:
         ax1.axvline(0, color='red', linestyle='--', linewidth=2)
         ax1.set_xlabel('Mean Residual (±95% CI)', fontsize=12, fontweight='bold')
         ax1.set_title('Top 20 Centers by Pure Effect', fontsize=14, fontweight='bold')
-        ax1.grid(True, alpha=0.3, axis='x')
+        ax1.grid(False)
         ax1.invert_yaxis()
 
         # Plot 2: Residual distribution
@@ -11878,7 +11878,7 @@ class SequenceAnalysisManager:
         ax2.set_xlabel('Residual', fontsize=12, fontweight='bold')
         ax2.set_ylabel('Count', fontsize=12, fontweight='bold')
         ax2.set_title(f'Residual Distribution (mean={df["residual"].mean():.4f})', fontsize=14, fontweight='bold')
-        ax2.grid(True, alpha=0.3)
+        ax2.grid(False)
 
         # Plot 3: Actual vs Predicted - COLORED BY BACKGROUND
         ax3 = axes[1, 0]
@@ -11905,7 +11905,7 @@ class SequenceAnalysisManager:
         ax3.set_title(f'Background Model (R²={test_r2:.3f})\nColored by Background Composition', 
                     fontsize=14, fontweight='bold')
         ax3.legend(fontsize=9, loc='upper left')
-        ax3.grid(True, alpha=0.3)
+        ax3.grid(False)
 
         r2_text = "R² by Background:\n"
         for cat in ['GT-rich', 'AG-rich', 'Equal']:
@@ -11932,7 +11932,7 @@ class SequenceAnalysisManager:
         ax4.set_xlabel('GT% in Center', fontsize=12, fontweight='bold')
         ax4.set_ylabel('Mean Residual', fontsize=12, fontweight='bold')
         ax4.set_title('Center GT% vs Pure Effect', fontsize=14, fontweight='bold')
-        ax4.grid(True, alpha=0.3)
+        ax4.grid(False)
 
         corr = np.corrcoef(center_residuals['GT_pct'], center_residuals['mean_residual'])[0,1]
         ax4.text(0.05, 0.95, f'Correlation: {corr:.3f}', 
@@ -12366,7 +12366,7 @@ class SequenceAnalysisManager:
         ax.set_ylabel('LOW-scoring Center', fontsize=12, fontweight='bold')
         ax.set_title('Improvement per LOW Center', fontsize=14, fontweight='bold')
         ax.legend()
-        ax.grid(True, alpha=0.3, axis='x')
+        ax.grid(False)
         
         # Add value labels
         for i, (bar, imp) in enumerate(zip(bars, summary_df['improvement'])):
@@ -12389,7 +12389,7 @@ class SequenceAnalysisManager:
         ax.set_ylabel('Improvement (%)', fontsize=12, fontweight='bold')
         ax.set_title('Best Rescue per LOW Center (% improvement)', fontsize=14, fontweight='bold')
         ax.axhline(0, color='black', linestyle='-', linewidth=1)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False)
         
         # Plot 4: Summary text
         ax = axes[1, 1]
@@ -13122,7 +13122,7 @@ class SequenceAnalysisManager:
                                rotation=45, ha='right', fontsize=11)
             ax1.set_ylabel('Predicted Score', fontweight='bold', fontsize=12)
             ax1.set_title(f'Top {len(top_display)} Candidates', fontweight='bold', fontsize=14)
-            ax1.grid(True, alpha=0.3, axis='y')
+            ax1.grid(False)
             
             # Add rank labels on bars
             for i, (idx, row) in enumerate(top_display.iterrows()):
@@ -13141,7 +13141,7 @@ class SequenceAnalysisManager:
             ax2.set_xlabel('Median Predicted Score', fontweight='bold', fontsize=12)
             ax2.set_title('Top 15 Centers (Red = Selected for Validation)', 
                          fontweight='bold', fontsize=14)
-            ax2.grid(True, alpha=0.3, axis='x')
+            ax2.grid(False)
             ax2.invert_yaxis()
             
             # ===== Plot 3: Center Statistics - Violin Plot =====
@@ -13161,7 +13161,7 @@ class SequenceAnalysisManager:
             ax3.set_xticklabels(top_10_for_violin, rotation=45, ha='right', fontsize=11)
             ax3.set_ylabel('Predicted Score', fontweight='bold', fontsize=12)
             ax3.set_title('Score Distribution - Top 10 Centers', fontweight='bold', fontsize=14)
-            ax3.grid(True, alpha=0.3, axis='y')
+            ax3.grid(False)
             
             plt.suptitle('Sequence Generation Analysis', 
                         fontsize=16, fontweight='bold', y=1.02)
@@ -14894,7 +14894,7 @@ class SequenceAnalysisManager:
         3. Genetic Algorithm — population-based crossover + mutation
         4. Knowledge-Based — construct from EDA two-signal model rules
 
-        Each method produces top 8 (maximize) + bottom 4 (minimize) candidates.
+        Each method produces top 20 (maximize) + bottom 4 (minimize) candidates.
         Uses the shape-augmented model (372 features) for scoring.
 
         Parameters:
@@ -15064,13 +15064,13 @@ class SequenceAnalysisManager:
                         'n': stats['total']
                     })
             enrichment_df = pd.DataFrame(enrichment).sort_values('enrichment', ascending=False)
-            top_centers = enrichment_df.head(8)['center'].tolist()
-            print(f"  Top 8 centers (by enrichment): {top_centers}")
+            top_centers = enrichment_df.head(20)['center'].tolist()
+            print(f"  Top 20 centers (by enrichment): {top_centers}")
 
         if worst_centers is None:
-            worst_df = enrichment_df.tail(4)
+            worst_df = enrichment_df.tail(10)
             worst_centers = worst_df['center'].tolist()
-            print(f"  Bottom 4 centers: {worst_centers}")
+            print(f"  Bottom 10 centers: {worst_centers}")
 
         # =====================================================================
         # Helper: predict score for a sequence
@@ -15455,7 +15455,7 @@ class SequenceAnalysisManager:
         print(f"  Generation improvement: {improvement:+.4f}")
 
         # =====================================================================
-        # VALIDATION FILE: Top 8 + Bottom 4 per method
+        # VALIDATION FILE: Top 20 + Bottom 4 per method
         # =====================================================================
         print("\n" + "=" * 80)
         print("VALIDATION CANDIDATES")
@@ -15464,12 +15464,12 @@ class SequenceAnalysisManager:
         validation_rows = []
 
         for method in ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']:
-            # Top 8: best sequence per center
+            # Top 20: best sequence per center
             m_max = max_results[max_results['method'] == method]
             best_per_center = m_max.loc[m_max.groupby('center')['final_score'].idxmax()]
             best_per_center = best_per_center.sort_values('final_score', ascending=False)
 
-            for rank, (_, row) in enumerate(best_per_center.head(8).iterrows(), 1):
+            for rank, (_, row) in enumerate(best_per_center.head(20).iterrows(), 1):
                 validation_rows.append({
                     'method': method,
                     'type': 'TOP',
@@ -15500,7 +15500,7 @@ class SequenceAnalysisManager:
         print(f"Saved: {val_file}")
 
         # Print comparison table
-        print("\n--- TOP 8 per method (best sequence per center) ---")
+        print("\n--- TOP 20 per method (best sequence per center) ---")
         for method in ['greedy_rl', 'boltzmann_rl', 'genetic_algorithm', 'knowledge_based']:
             m_rows = validation_df[(validation_df['method'] == method) & (validation_df['type'] == 'TOP')]
             if len(m_rows) > 0:
@@ -15571,7 +15571,7 @@ class SequenceAnalysisManager:
         axes[0].set_xticks(x)
         axes[0].set_xticklabels(top_centers, rotation=45)
         axes[0].legend(fontsize=9)
-        axes[0].grid(axis='y', alpha=0.3)
+        axes[0].grid(False)
 
         # Right: box plot of all final scores per method
         box_data = [max_results[max_results['method'] == m]['final_score'].values for m in methods]
@@ -15581,7 +15581,7 @@ class SequenceAnalysisManager:
             patch.set_alpha(0.6)
         axes[1].set_ylabel('Predicted Score')
         axes[1].set_title('Score Distribution — All Episodes')
-        axes[1].grid(axis='y', alpha=0.3)
+        axes[1].grid(False)
 
         plt.tight_layout()
         plt.savefig(os.path.join(plot_dir, "method_comparison.png"), dpi=150, bbox_inches='tight')
@@ -15684,6 +15684,981 @@ class SequenceAnalysisManager:
             'summary': summary_df,
             'model': model,
             'columns': columns,
+        }
+
+    # ================================================================
+    # NEW GENERAL-PURPOSE FLOWS (2026-03-25)
+    # ================================================================
+
+    def run_center_validation(self, compare_config=None, verbose=True):
+        """
+        Cross-primase center validation: rank all trinucleotide centers by mean binding,
+        compute enrichment folds, robustness, and generate 5 publication-quality plots.
+
+        Works for ANY primase — T7 shows GTC dominance, MT shows GC-step, etc.
+
+        Reads from existing pipeline outputs:
+        - eda/mid_kmers/middle_kmers_statistics.csv  (center rankings)
+        - deep_eda/center_enrichment.csv             (enrichment folds)
+        - robust_centers/robust_centers_stats.csv     (robustness data)
+        - sequence_generation/validation_candidates.csv (RL sequences)
+
+        Optional: compare_config path to a second primase config for cross-comparison.
+
+        Outputs to: results/<run_tag>/center_validation/
+        """
+        print("=" * 80)
+        print("=== CENTER VALIDATION: Cross-Primase Recognition Analysis ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("center_validation")
+        os.makedirs(output_path, exist_ok=True)
+
+        # ===== LOAD CENTER STATISTICS =====
+        center_stats_path = self._path("eda", "mid_kmers", "middle_kmers_statistics.csv")
+        if not os.path.exists(center_stats_path):
+            print(f"ERROR: Center statistics not found at {center_stats_path}")
+            print("Run --flow eda first to generate center statistics.")
+            return None
+        center_stats = pd.read_csv(center_stats_path)
+        print(f"Loaded {len(center_stats)} center trinucleotides from EDA")
+
+        # ===== LOAD ENRICHMENT DATA =====
+        enrichment_path = self._path("deep_eda", "center_enrichment.csv")
+        enrichment_df = None
+        if os.path.exists(enrichment_path):
+            enrichment_df = pd.read_csv(enrichment_path)
+            print(f"Loaded enrichment data: {len(enrichment_df)} centers")
+        else:
+            print("WARNING: No enrichment data found (run --flow deep_eda). Skipping enrichment plots.")
+
+        # ===== LOAD ROBUSTNESS DATA =====
+        robustness_path = self._path("robust_centers", "robust_centers_stats.csv")
+        robustness_df = None
+        if os.path.exists(robustness_path):
+            robustness_df = pd.read_csv(robustness_path)
+            print(f"Loaded robustness data: {len(robustness_df)} centers")
+        else:
+            print("WARNING: No robustness data found (run --flow robust_centers). Skipping robustness plots.")
+
+        # ===== LOAD RL CANDIDATES =====
+        rl_path = self._path("sequence_generation", "validation_candidates.csv")
+        rl_df = None
+        if os.path.exists(rl_path):
+            rl_df = pd.read_csv(rl_path)
+            # Normalize column name: 'type' or 'group'
+            if 'type' in rl_df.columns and 'group' not in rl_df.columns:
+                rl_df = rl_df.rename(columns={'type': 'group'})
+            print(f"Loaded RL candidates: {len(rl_df)} sequences")
+        else:
+            print("WARNING: No RL candidates found (run --flow generate_seq). Skipping composition plot.")
+
+        # Identify primase name for labels
+        primase_name = self._run_tag().replace("primase_", "").replace("_train_data", "")
+        primase_label = primase_name.upper().replace("_", " ")
+
+        # ===== PLOT 1: ALL CENTERS RANKED =====
+        print("\n--- Plot 1: All Centers Ranked by Mean Binding ---")
+        center_stats_sorted = center_stats.sort_values('mean', ascending=False).reset_index(drop=True)
+
+        fig, ax = plt.subplots(figsize=(16, 6))
+        colors = ['#2196F3' if i == 0 else '#64B5F6' if i < 5 else '#BBDEFB' if i < 10 else '#E0E0E0'
+                  for i in range(len(center_stats_sorted))]
+        bars = ax.bar(range(len(center_stats_sorted)), center_stats_sorted['mean'], color=colors, edgecolor='white')
+
+        # Highlight #1 with annotation
+        top_center = center_stats_sorted.iloc[0]
+        second_center = center_stats_sorted.iloc[1]
+        gap_pct = ((top_center['mean'] - second_center['mean']) / second_center['mean']) * 100
+
+        ax.annotate(f"{top_center['mid_kmer']}\n{top_center['mean']:.3f}\n({gap_pct:.0f}% gap)",
+                    xy=(0, top_center['mean']), xytext=(3, top_center['mean'] * 1.15),
+                    arrowprops=dict(arrowstyle='->', color='red', lw=2),
+                    fontsize=12, fontweight='bold', color='red', ha='center')
+
+        ax.set_xticks(range(len(center_stats_sorted)))
+        ax.set_xticklabels(center_stats_sorted['mid_kmer'], rotation=90, fontsize=7)
+        ax.set_ylabel('Mean Binding Score', fontsize=12)
+        ax.set_title(f'{primase_label} — All {len(center_stats_sorted)} Center Trinucleotides Ranked by Mean Binding', fontsize=14)
+        ax.set_xlabel('Center Trinucleotide', fontsize=12)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'all_centers_ranked.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"  Saved: all_centers_ranked.png — Top: {top_center['mid_kmer']} ({top_center['mean']:.3f}), gap={gap_pct:.1f}%")
+
+        # ===== PLOT 2: TOP-10 CENTERS WITH ENRICHMENT =====
+        print("\n--- Plot 2: Top-10 Centers with Enrichment ---")
+        top10 = center_stats_sorted.head(10).copy()
+
+        fig, ax1 = plt.subplots(figsize=(12, 6))
+        x = range(len(top10))
+        bars = ax1.bar(x, top10['mean'], color='#1976D2', alpha=0.85, label='Mean Binding')
+        ax1.set_ylabel('Mean Binding Score', fontsize=12, color='#1976D2')
+        ax1.set_xlabel('Center Trinucleotide', fontsize=12)
+        ax1.set_xticks(x)
+        ax1.set_xticklabels(top10['mid_kmer'], fontsize=11, fontweight='bold')
+
+        # Add enrichment as text if available
+        if enrichment_df is not None:
+            enrich_map = dict(zip(enrichment_df['center'], enrichment_df['fold_high_vs_low']))
+            for i, row in enumerate(top10.itertuples()):
+                fold = enrich_map.get(row.mid_kmer, None)
+                if fold is not None:
+                    ax1.text(i, row.mean + 0.003, f'{fold:.1f}×', ha='center', fontsize=9,
+                             fontweight='bold', color='#D32F2F')
+            ax1.text(0.95, 0.95, 'Red numbers = enrichment fold\n(top 10% vs bottom 10% binders)',
+                     transform=ax1.transAxes, fontsize=9, va='top', ha='right',
+                     bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
+
+        ax1.set_title(f'{primase_label} — Top 10 Center Trinucleotides', fontsize=14)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'top10_centers.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: top10_centers.png")
+
+        # ===== PLOT 3: ENRICHMENT VS ROBUSTNESS =====
+        if enrichment_df is not None and robustness_df is not None:
+            print("\n--- Plot 3: Enrichment vs Robustness ---")
+            merged = enrichment_df.merge(robustness_df, on='center', how='inner')
+            if len(merged) > 0:
+                fig, ax = plt.subplots(figsize=(10, 8))
+                scatter = ax.scatter(merged['fold_high_vs_low'], merged['robustness'],
+                                     s=80, alpha=0.6, c='#1976D2', edgecolors='white')
+
+                # Label top-right quadrant (enriched + robust)
+                enrich_thresh = merged['fold_high_vs_low'].median()
+                robust_thresh = merged['robustness'].median()
+                ax.axvline(enrich_thresh, color='gray', linestyle='--', alpha=0.5)
+                ax.axhline(robust_thresh, color='gray', linestyle='--', alpha=0.5)
+
+                # Label top centers
+                top_mask = (merged['fold_high_vs_low'] >= enrich_thresh) & (merged['robustness'] >= robust_thresh)
+                for _, row in merged[top_mask].nlargest(8, 'fold_high_vs_low').iterrows():
+                    ax.annotate(row['center'], (row['fold_high_vs_low'], row['robustness']),
+                                fontsize=10, fontweight='bold', color='red',
+                                xytext=(5, 5), textcoords='offset points')
+
+                # Always label #1 center
+                top1 = merged.loc[merged['fold_high_vs_low'].idxmax()]
+                ax.annotate(top1['center'], (top1['fold_high_vs_low'], top1['robustness']),
+                            fontsize=12, fontweight='bold', color='darkred',
+                            xytext=(8, 8), textcoords='offset points',
+                            arrowprops=dict(arrowstyle='->', color='red'))
+
+                ax.set_xlabel('Enrichment Fold (Top 10% vs Bottom 10%)', fontsize=12)
+                ax.set_ylabel('Robustness (binding in low-GT context)', fontsize=12)
+                ax.set_title(f'{primase_label} — Center Enrichment vs Robustness', fontsize=14)
+
+                # Quadrant labels
+                ax.text(0.02, 0.98, 'Robust but\nnot enriched', transform=ax.transAxes,
+                        fontsize=9, va='top', ha='left', color='gray')
+                ax.text(0.98, 0.98, 'ENRICHED +\nROBUST', transform=ax.transAxes,
+                        fontsize=10, va='top', ha='right', color='green', fontweight='bold')
+                ax.text(0.98, 0.02, 'Enriched but\ncontext-dependent', transform=ax.transAxes,
+                        fontsize=9, va='bottom', ha='right', color='gray')
+
+                plt.tight_layout()
+                plt.savefig(os.path.join(output_path, 'enrichment_vs_robustness.png'), dpi=150, bbox_inches='tight')
+                plt.close()
+                print("  Saved: enrichment_vs_robustness.png")
+        else:
+            print("  Skipping enrichment vs robustness (missing data)")
+
+        # ===== PLOT 4: CROSS-PRIMASE COMPARISON =====
+        if compare_config is not None:
+            print("\n--- Plot 4: Cross-Primase Comparison ---")
+            # Load second primase's center stats
+            try:
+                with open(compare_config, 'r', encoding='utf-8') as f:
+                    compare_cfg = yaml.safe_load(f)
+                compare_tag = compare_cfg.get("primase_name") or compare_cfg.get("run_tag")
+                if not compare_tag:
+                    dp = compare_cfg.get("data_path", "")
+                    compare_tag = os.path.splitext(os.path.basename(dp))[0] if dp else "compare"
+                compare_base = os.path.join(self.config.get("results_path", "results"), compare_tag)
+                compare_center_path = os.path.join(compare_base, "eda", "mid_kmers", "middle_kmers_statistics.csv")
+
+                if os.path.exists(compare_center_path):
+                    compare_centers = pd.read_csv(compare_center_path)
+                    compare_label = compare_tag.replace("primase_", "").replace("_train_data", "").upper().replace("_", " ")
+
+                    fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+
+                    # Current primase
+                    top15_a = center_stats_sorted.head(15)
+                    axes[0].barh(range(len(top15_a)), top15_a['mean'].values[::-1], color='#1976D2')
+                    axes[0].set_yticks(range(len(top15_a)))
+                    axes[0].set_yticklabels(top15_a['mid_kmer'].values[::-1], fontsize=10)
+                    axes[0].set_xlabel('Mean Binding Score')
+                    axes[0].set_title(f'{primase_label}', fontsize=13, fontweight='bold')
+
+                    # Comparison primase
+                    top15_b = compare_centers.sort_values('mean', ascending=False).head(15)
+                    axes[1].barh(range(len(top15_b)), top15_b['mean'].values[::-1], color='#F57C00')
+                    axes[1].set_yticks(range(len(top15_b)))
+                    axes[1].set_yticklabels(top15_b['mid_kmer'].values[::-1], fontsize=10)
+                    axes[1].set_xlabel('Mean Binding Score')
+                    axes[1].set_title(f'{compare_label}', fontsize=13, fontweight='bold')
+
+                    fig.suptitle('Cross-Primase Center Recognition Comparison', fontsize=15, fontweight='bold')
+                    plt.tight_layout()
+                    plt.savefig(os.path.join(output_path, 'cross_primase_comparison.png'), dpi=150, bbox_inches='tight')
+                    plt.close()
+                    print("  Saved: cross_primase_comparison.png")
+                else:
+                    print(f"  WARNING: Comparison center stats not found at {compare_center_path}")
+            except Exception as e:
+                print(f"  ERROR loading comparison primase: {e}")
+        else:
+            print("\n--- Plot 4: Cross-Primase Comparison (skipped — no compare_config) ---")
+
+        # ===== PLOT 5: RL SEQUENCE COMPOSITION =====
+        if rl_df is not None:
+            print("\n--- Plot 5: RL Sequence Composition ---")
+            top_rl = rl_df[rl_df['group'].str.upper() == 'TOP'].copy()
+            if len(top_rl) == 0:
+                top_rl = rl_df.head(20)  # fallback
+
+            # Compute nucleotide composition for each sequence
+            compositions = []
+            for _, row in top_rl.iterrows():
+                seq = row['sequence']
+                total = len(seq)
+                comp = {nuc: seq.count(nuc) / total * 100 for nuc in 'ACGT'}
+                comp['center'] = row.get('center', '?')
+                comp['method'] = row.get('method', 'unknown')
+                compositions.append(comp)
+            comp_df = pd.DataFrame(compositions)
+
+            fig, ax = plt.subplots(figsize=(12, 6))
+            x = range(len(comp_df))
+            bottom = np.zeros(len(comp_df))
+            colors_nuc = {'A': '#E53935', 'C': '#1E88E5', 'G': '#43A047', 'T': '#FDD835'}
+            for nuc in 'ACGT':
+                vals = comp_df[nuc].values
+                ax.bar(x, vals, bottom=bottom, color=colors_nuc[nuc], label=nuc, width=0.8)
+                bottom += vals
+
+            ax.set_xticks(x)
+            labels = [f"{r['center']}\n({r['method'].split('_')[0]})" for _, r in comp_df.iterrows()]
+            ax.set_xticklabels(labels, fontsize=8, rotation=45, ha='right')
+            ax.set_ylabel('Nucleotide %', fontsize=12)
+            ax.set_title(f'{primase_label} — RL-Generated TOP Sequence Composition', fontsize=14)
+            ax.legend(title='Nucleotide', loc='upper right')
+            ax.set_ylim(0, 105)
+
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_path, 'rl_composition.png'), dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: rl_composition.png")
+        else:
+            print("  Skipping RL composition (no candidates found)")
+
+        # ===== SAVE SUMMARY CSV =====
+        summary = center_stats_sorted[['mid_kmer', 'count', 'mean', 'std']].copy()
+        summary.columns = ['center', 'count', 'mean_binding', 'std_binding']
+        summary['rank'] = range(1, len(summary) + 1)
+        if enrichment_df is not None:
+            enrich_map = dict(zip(enrichment_df['center'], enrichment_df['fold_high_vs_low']))
+            summary['enrichment_fold'] = summary['center'].map(enrich_map)
+        if robustness_df is not None:
+            robust_map = dict(zip(robustness_df['center'], robustness_df['robustness']))
+            summary['robustness'] = summary['center'].map(robust_map)
+        summary.to_csv(os.path.join(output_path, 'center_validation_summary.csv'), index=False)
+
+        elapsed = time.time() - start_time
+        print(f"\n{'=' * 80}")
+        print(f"CENTER VALIDATION completed in {elapsed:.1f}s")
+        print(f"Output: {output_path}")
+        print(f"Top center: {center_stats_sorted.iloc[0]['mid_kmer']} (mean={center_stats_sorted.iloc[0]['mean']:.4f})")
+        print(f"{'=' * 80}")
+        return summary
+
+    def run_feature_ranking(self, top_n=20, verbose=True):
+        """
+        Generate a top-N feature ranking bar chart from MI scores.
+
+        Works for any primase — reads MI scores from the baseline comparison
+        or enhanced best model results. Produces a clean bar chart.
+
+        Outputs to: results/<run_tag>/feature_ranking/
+        """
+        print("=" * 80)
+        print(f"=== FEATURE RANKING: Top-{top_n} Features by MI Score ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("feature_ranking")
+        os.makedirs(output_path, exist_ok=True)
+
+        # Try loading feature data from multiple possible sources
+        feature_data = None
+        source_label = None
+
+        # Source 1: baseline_comparison_cv (has X_train_combined with all features)
+        cv_path = self._path("baseline_comparison_cv", "X_train_combined.csv")
+        if os.path.exists(cv_path):
+            X_train = pd.read_csv(cv_path)
+            source_label = "baseline_comparison_cv"
+        else:
+            # Source 2: enhanced_best_model
+            enh_path = self._path("enhanced_best_model", "X_train_combined.csv")
+            if os.path.exists(enh_path):
+                X_train = pd.read_csv(enh_path)
+                source_label = "enhanced_best_model"
+            else:
+                print("ERROR: No feature data found. Run --flow baseline_comp_withCV or enhanced_best first.")
+                return None
+
+        print(f"Loaded features from {source_label}: {X_train.shape[1]} features")
+
+        # Load training scores
+        scores = self.data['score'].values if self.data is not None else None
+        if scores is None or len(scores) != len(X_train):
+            # Try loading from the data file directly
+            data_path = self.config.get("data_path")
+            if data_path and os.path.exists(data_path):
+                raw_data = pd.read_csv(data_path)
+                scores = raw_data['score'].values
+            else:
+                print("ERROR: Cannot load training scores for MI computation.")
+                return None
+
+        # Ensure matching lengths
+        min_len = min(len(scores), len(X_train))
+        scores = scores[:min_len]
+        X_train = X_train.iloc[:min_len]
+
+        # Compute MI scores
+        print(f"Computing MI scores for {X_train.shape[1]} features...")
+        from sklearn.feature_selection import mutual_info_regression
+        mi_scores = mutual_info_regression(X_train, scores, random_state=42, n_neighbors=5)
+        mi_df = pd.DataFrame({'feature': X_train.columns, 'mi_score': mi_scores})
+        mi_df = mi_df.sort_values('mi_score', ascending=False).reset_index(drop=True)
+        mi_df['rank'] = range(1, len(mi_df) + 1)
+
+        # Save full ranking
+        mi_df.to_csv(os.path.join(output_path, 'mi_feature_ranking.csv'), index=False)
+
+        # ===== PLOT: TOP-N BAR CHART =====
+        top = mi_df.head(top_n)
+
+        fig, ax = plt.subplots(figsize=(12, max(6, top_n * 0.35)))
+        colors = ['#1976D2' if 'kmer' in f.lower() or '_' not in f else '#F57C00'
+                  for f in top['feature']]
+        bars = ax.barh(range(len(top)), top['mi_score'].values[::-1], color=colors[::-1], edgecolor='white')
+        ax.set_yticks(range(len(top)))
+        ax.set_yticklabels(top['feature'].values[::-1], fontsize=10)
+        ax.set_xlabel('Mutual Information Score', fontsize=12)
+
+        primase_label = self._run_tag().replace("primase_", "").replace("_train_data", "").upper().replace("_", " ")
+        ax.set_title(f'{primase_label} — Top {top_n} Features by MI Score', fontsize=14)
+
+        # Add value labels
+        for i, (bar, val) in enumerate(zip(bars, top['mi_score'].values[::-1])):
+            ax.text(bar.get_width() + 0.001, bar.get_y() + bar.get_height() / 2,
+                    f'{val:.4f}', va='center', fontsize=8)
+
+        # Legend for feature types
+        from matplotlib.patches import Patch
+        legend_elements = [Patch(facecolor='#1976D2', label='k-mer features'),
+                           Patch(facecolor='#F57C00', label='Engineered features')]
+        ax.legend(handles=legend_elements, loc='lower right', fontsize=10)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, f'mi_top{top_n}_features.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+
+        print(f"\nTop-{top_n} features:")
+        for i, row in top.iterrows():
+            print(f"  #{row['rank']:2d}  {row['feature']:30s}  MI={row['mi_score']:.4f}")
+
+        elapsed = time.time() - start_time
+        print(f"\nFEATURE RANKING completed in {elapsed:.1f}s — saved to {output_path}")
+        return mi_df
+
+    def run_experimental_validation(self, experimental_csv=None, candidates_csv=None, verbose=True):
+        """
+        Validate candidate sequences against independent experimental oligo data.
+
+        Takes candidate center trinucleotides and checks how well their density
+        in experimental sequences predicts binding. Generates 5 plots:
+        1. Center density across binding quartiles
+        2. Per-center binding enrichment
+        3. Density vs binding scatter
+        4. Star oligo examples
+        5. Summary statistics table
+
+        Args:
+            experimental_csv: Path to experimental oligo CSV with columns:
+                              oligo, sequence, binding, activity (optional)
+            candidates_csv:   Path to candidate CSV with columns:
+                              Type, Center, Sequence, Predicted_Score
+                              If None, uses validation_candidates.csv from sequence_generation.
+
+        Outputs to: results/<run_tag>/experimental_validation/
+        """
+        from scipy.stats import spearmanr, mannwhitneyu
+        from matplotlib.patches import FancyBboxPatch
+
+        print("=" * 80)
+        print("=== EXPERIMENTAL VALIDATION: Candidates vs Independent Data ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("experimental_validation")
+        os.makedirs(output_path, exist_ok=True)
+
+        # ===== LOAD EXPERIMENTAL DATA =====
+        if experimental_csv is None:
+            # Try default location
+            experimental_csv = self.config.get("experimental_data_path")
+        if experimental_csv is None or not os.path.exists(str(experimental_csv)):
+            print(f"ERROR: Experimental data not found at {experimental_csv}")
+            print("Provide --experimental-csv or set experimental_data_path in config.")
+            return None
+        exp_df = pd.read_csv(experimental_csv)
+        print(f"Loaded experimental data: {len(exp_df)} oligos")
+
+        # Normalize column names (avoid duplicating 'sequence' if both 'sequence' and 'template' exist)
+        has_sequence = any(c.lower().strip() == 'sequence' for c in exp_df.columns)
+        col_map = {}
+        for col in exp_df.columns:
+            cl = col.lower().strip()
+            if cl in ('binding', 'binding_score', 'pbm_binding'):
+                col_map[col] = 'binding'
+            elif cl in ('activity', 'primase_activity'):
+                col_map[col] = 'activity'
+            elif cl == 'sequence':
+                pass  # already named correctly
+            elif cl in ('seq', 'template') and not has_sequence:
+                col_map[col] = 'sequence'
+            elif cl in ('oligo', 'oligo_id', 'id', 'name'):
+                col_map[col] = 'oligo'
+        exp_df = exp_df.rename(columns=col_map)
+
+        if 'sequence' not in exp_df.columns or 'binding' not in exp_df.columns:
+            print(f"ERROR: Experimental CSV must have 'sequence' and 'binding' columns. Found: {list(exp_df.columns)}")
+            return None
+
+        # ===== LOAD CANDIDATES =====
+        if candidates_csv is None:
+            candidates_csv = self._path("sequence_generation", "validation_candidates.csv")
+        if not os.path.exists(str(candidates_csv)):
+            print(f"ERROR: Candidates not found at {candidates_csv}")
+            return None
+        cand_df = pd.read_csv(candidates_csv)
+        # Normalize columns
+        if 'type' in cand_df.columns and 'Type' not in cand_df.columns:
+            cand_df = cand_df.rename(columns={'type': 'Type'})
+        if 'center' in cand_df.columns and 'Center' not in cand_df.columns:
+            cand_df = cand_df.rename(columns={'center': 'Center'})
+        print(f"Loaded candidates: {len(cand_df)} sequences")
+
+        # Get TOP candidate centers
+        top_mask = cand_df['Type'].str.upper().isin(['TOP', 'MAXIMIZE'])
+        if top_mask.sum() == 0:
+            top_mask = pd.Series([True] * len(cand_df))  # use all if no type column
+        top_centers = sorted(cand_df.loc[top_mask, 'Center'].unique())
+        print(f"TOP candidate centers: {top_centers}")
+
+        primase_label = self._run_tag().replace("primase_", "").replace("_train_data", "").upper().replace("_", " ")
+
+        # ===== COMPUTE CENTER DENSITY FOR EACH EXPERIMENTAL OLIGO =====
+        def count_centers_in_seq(seq, centers):
+            """Count how many of the candidate center trinucleotides appear in a sequence."""
+            seq = seq.upper()
+            count = 0
+            for i in range(len(seq) - 2):
+                if seq[i:i+3] in centers:
+                    count += 1
+            return count
+
+        def unique_centers_in_seq(seq, centers):
+            """Count unique candidate centers found in a sequence."""
+            seq = seq.upper()
+            found = set()
+            for i in range(len(seq) - 2):
+                tri = seq[i:i+3]
+                if tri in centers:
+                    found.add(tri)
+            return len(found)
+
+        top_centers_set = set(top_centers)
+        exp_df['top_density'] = exp_df['sequence'].apply(lambda s: count_centers_in_seq(s, top_centers_set))
+        exp_df['top_unique'] = exp_df['sequence'].apply(lambda s: unique_centers_in_seq(s, top_centers_set))
+
+        # ===== PLOT 1: DENSITY ACROSS BINDING QUARTILES =====
+        print("\n--- Plot 1: Center Density vs Binding Quartiles ---")
+        exp_df['binding_quartile'] = pd.qcut(exp_df['binding'], 4, labels=['Q1\n(Low)', 'Q2', 'Q3', 'Q4\n(High)'])
+        quartile_means = exp_df.groupby('binding_quartile', observed=True)['top_density'].mean()
+
+        # Mann-Whitney: Q4 vs Q1
+        q4 = exp_df[exp_df['binding_quartile'] == 'Q4\n(High)']['top_density']
+        q1 = exp_df[exp_df['binding_quartile'] == 'Q1\n(Low)']['top_density']
+        if len(q4) > 0 and len(q1) > 0:
+            stat, p_val = mannwhitneyu(q4, q1, alternative='greater')
+        else:
+            p_val = 1.0
+
+        fig, ax = plt.subplots(figsize=(8, 6))
+        colors_q = ['#BBDEFB', '#64B5F6', '#2196F3', '#1565C0']
+        bars = ax.bar(range(4), quartile_means.values, color=colors_q, edgecolor='white', width=0.7)
+        ax.set_xticks(range(4))
+        ax.set_xticklabels(quartile_means.index, fontsize=11)
+        ax.set_ylabel('Mean Candidate Center Density', fontsize=12)
+        ax.set_title(f'{primase_label} — TOP Center Density Across Binding Quartiles\n'
+                     f'Mann-Whitney Q4 vs Q1: p = {p_val:.4f}', fontsize=13)
+
+        for i, (bar, val) in enumerate(zip(bars, quartile_means.values)):
+            ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.05,
+                    f'{val:.2f}', ha='center', fontsize=11, fontweight='bold')
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'candidate_density_binding_quartiles.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"  Saved: candidate_density_binding_quartiles.png (p={p_val:.4f})")
+
+        # ===== PLOT 2: PER-CENTER BINDING ENRICHMENT =====
+        print("\n--- Plot 2: Per-Center Binding Enrichment ---")
+        overall_mean = exp_df['binding'].mean()
+        center_enrichment = []
+        for center in top_centers:
+            has_center = exp_df['sequence'].apply(lambda s: center in s.upper())
+            if has_center.sum() >= 3:
+                mean_with = exp_df.loc[has_center, 'binding'].mean()
+                mean_without = exp_df.loc[~has_center, 'binding'].mean()
+                fold = mean_with / mean_without if mean_without > 0 else np.nan
+                # Mann-Whitney test
+                if has_center.sum() >= 3 and (~has_center).sum() >= 3:
+                    _, p = mannwhitneyu(exp_df.loc[has_center, 'binding'],
+                                        exp_df.loc[~has_center, 'binding'],
+                                        alternative='greater')
+                else:
+                    p = 1.0
+                center_enrichment.append({
+                    'center': center, 'mean_with': mean_with, 'mean_without': mean_without,
+                    'fold': fold, 'p_value': p, 'n_with': has_center.sum()
+                })
+        enrich_df = pd.DataFrame(center_enrichment).sort_values('fold', ascending=False)
+
+        if len(enrich_df) > 0:
+            fig, ax = plt.subplots(figsize=(10, 6))
+            colors_enr = ['#D32F2F' if p < 0.05 else '#1976D2' for p in enrich_df['p_value']]
+            bars = ax.bar(range(len(enrich_df)), enrich_df['fold'], color=colors_enr, edgecolor='white', width=0.7)
+            ax.axhline(1.0, color='gray', linestyle='--', alpha=0.5, label='No enrichment')
+            ax.set_xticks(range(len(enrich_df)))
+            ax.set_xticklabels(enrich_df['center'], fontsize=11, fontweight='bold')
+            ax.set_ylabel('Binding Enrichment Fold', fontsize=12)
+            ax.set_title(f'{primase_label} — Per-Center Binding Enrichment in Experimental Data\n'
+                         f'(Red = p < 0.05)', fontsize=13)
+
+            for i, (_, row) in enumerate(enrich_df.iterrows()):
+                ax.text(i, row['fold'] + 0.02, f'{row["fold"]:.2f}×\np={row["p_value"]:.3f}',
+                        ha='center', fontsize=9, fontweight='bold')
+
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_path, 'per_center_binding_enrichment.png'), dpi=150, bbox_inches='tight')
+            plt.close()
+            print("  Saved: per_center_binding_enrichment.png")
+
+        # ===== PLOT 3: DENSITY VS BINDING SCATTER =====
+        print("\n--- Plot 3: Density vs Binding Scatter ---")
+        rho, p_rho = spearmanr(exp_df['top_density'], exp_df['binding'])
+
+        fig, ax = plt.subplots(figsize=(10, 7))
+        scatter = ax.scatter(exp_df['top_density'], exp_df['binding'],
+                             s=80, alpha=0.7, c='#1976D2', edgecolors='white')
+
+        # Label notable oligos
+        if 'oligo' in exp_df.columns:
+            for _, row in exp_df.nlargest(3, 'binding').iterrows():
+                ax.annotate(f"Oligo {row['oligo']}", (row['top_density'], row['binding']),
+                            fontsize=9, fontweight='bold', xytext=(5, 5), textcoords='offset points')
+
+        # Trend line
+        z = np.polyfit(exp_df['top_density'], exp_df['binding'], 1)
+        x_line = np.linspace(exp_df['top_density'].min(), exp_df['top_density'].max(), 100)
+        ax.plot(x_line, np.polyval(z, x_line), 'r--', alpha=0.7, linewidth=2)
+
+        ax.set_xlabel('Number of TOP Candidate Centers in Sequence', fontsize=12)
+        ax.set_ylabel('Experimental Binding', fontsize=12)
+        ax.set_title(f'{primase_label} — Candidate Center Density vs Experimental Binding\n'
+                     f'Spearman ρ = {rho:+.3f}, p = {p_rho:.4f}', fontsize=13)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'density_vs_binding_scatter.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"  Saved: density_vs_binding_scatter.png (ρ={rho:+.3f}, p={p_rho:.4f})")
+
+        # ===== PLOT 4: STAR OLIGO EXAMPLES =====
+        print("\n--- Plot 4: Star Oligo Validation ---")
+        # Find oligos with most candidate centers
+        star_oligos = exp_df.nlargest(5, 'top_unique')
+
+        fig, ax = plt.subplots(figsize=(12, 6))
+        ax.axis('off')
+
+        y_pos = 0.92
+        ax.text(0.5, 0.98, f'{primase_label} — Star Oligos (Most Candidate Centers)',
+                fontsize=14, fontweight='bold', ha='center', va='top', transform=ax.transAxes)
+
+        for _, row in star_oligos.iterrows():
+            oligo_id = row.get('oligo', '?')
+            seq = row['sequence']
+            binding = row['binding']
+            activity = row.get('activity', None)
+            n_unique = row['top_unique']
+
+            # Find which centers are present
+            found_centers = []
+            for center in top_centers:
+                if center in seq.upper():
+                    found_centers.append(center)
+
+            label = f"Oligo {oligo_id}: {n_unique}/{len(top_centers)} centers | Binding: {binding:,.0f}"
+            if activity is not None and not pd.isna(activity):
+                label += f" | Activity: {activity:.0f} AU"
+            label += f"\n  Centers: {', '.join(found_centers)}"
+
+            ax.text(0.05, y_pos, label, fontsize=10, fontfamily='monospace',
+                    va='top', transform=ax.transAxes,
+                    bbox=dict(boxstyle='round,pad=0.3', facecolor='lightyellow', alpha=0.8))
+            y_pos -= 0.18
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'star_oligo_validation.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: star_oligo_validation.png")
+
+        # ===== PLOT 5: SUMMARY TABLE =====
+        print("\n--- Plot 5: Validation Summary Table ---")
+        summary_stats = {
+            'Metric': [
+                'Density vs Binding (Spearman)',
+                f'Q4 vs Q1 density (Mann-Whitney)',
+                'Significant centers (p < 0.05)',
+                f'Oligos with 3+ centers',
+            ],
+            'Value': [
+                f'ρ = {rho:+.3f}',
+                f'p = {p_val:.4f}',
+                f'{sum(1 for _, r in enrich_df.iterrows() if r["p_value"] < 0.05)}/{len(enrich_df)}',
+                f'{(exp_df["top_unique"] >= 3).sum()}/{len(exp_df)}',
+            ],
+            'Interpretation': [
+                'Positive' if rho > 0 else 'Negative',
+                'Significant' if p_val < 0.05 else 'Not significant',
+                'Individual centers predict binding' if sum(1 for _, r in enrich_df.iterrows() if r["p_value"] < 0.05) > 0 else 'Trend-level',
+                'Enrichment in multi-motif carriers',
+            ]
+        }
+        summary_table = pd.DataFrame(summary_stats)
+
+        fig, ax = plt.subplots(figsize=(12, 3))
+        ax.axis('off')
+        table = ax.table(cellText=summary_table.values, colLabels=summary_table.columns,
+                         loc='center', cellLoc='center')
+        table.auto_set_font_size(False)
+        table.set_fontsize(11)
+        table.scale(1.0, 1.8)
+        for (row, col), cell in table.get_celld().items():
+            if row == 0:
+                cell.set_facecolor('#1976D2')
+                cell.set_text_props(color='white', fontweight='bold')
+            else:
+                cell.set_facecolor('#F5F5F5' if row % 2 == 0 else 'white')
+        ax.set_title(f'{primase_label} — Experimental Validation Summary', fontsize=14,
+                     fontweight='bold', pad=20)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'validation_summary_table.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: validation_summary_table.png")
+
+        # Save detailed results
+        exp_df.to_csv(os.path.join(output_path, 'experimental_oligos_with_density.csv'), index=False)
+        enrich_df.to_csv(os.path.join(output_path, 'per_center_enrichment.csv'), index=False)
+
+        elapsed = time.time() - start_time
+        print(f"\n{'=' * 80}")
+        print(f"EXPERIMENTAL VALIDATION completed in {elapsed:.1f}s")
+        print(f"Output: {output_path}")
+        print(f"Key result: density-binding ρ={rho:+.3f} (p={p_rho:.4f}), Q4 vs Q1 p={p_val:.4f}")
+        print(f"{'=' * 80}")
+        return {'rho': rho, 'p_rho': p_rho, 'p_quartile': p_val, 'enrichment': enrich_df}
+
+    def run_candidate_comparison(self, experimental_csv=None, candidates_csv=None, verbose=True):
+        """
+        Compare TOP vs WORST (or any two groups of) candidate sequences against
+        experimental oligo data. Shared k-mer analysis, Mann-Whitney tests,
+        density comparisons.
+
+        Args:
+            experimental_csv: Path to experimental oligo CSV (same format as experimental_validation).
+            candidates_csv:   Path to candidate CSV with Type column (TOP/WORST or MAXIMIZE/MINIMIZE).
+
+        Outputs to: results/<run_tag>/candidate_comparison/
+        """
+        from scipy.stats import spearmanr, mannwhitneyu
+
+        print("=" * 80)
+        print("=== CANDIDATE COMPARISON: TOP vs WORST in Experimental Data ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        output_path = self._path("candidate_comparison")
+        os.makedirs(output_path, exist_ok=True)
+
+        # ===== LOAD DATA =====
+        if experimental_csv is None:
+            experimental_csv = self.config.get("experimental_data_path")
+        if experimental_csv is None or not os.path.exists(str(experimental_csv)):
+            print(f"ERROR: Experimental data not found at {experimental_csv}")
+            return None
+        exp_df = pd.read_csv(experimental_csv)
+
+        # Normalize columns (avoid duplicating 'sequence' if both 'sequence' and 'template' exist)
+        has_sequence = any(c.lower().strip() == 'sequence' for c in exp_df.columns)
+        col_map = {}
+        for col in exp_df.columns:
+            cl = col.lower().strip()
+            if cl in ('binding', 'binding_score', 'pbm_binding'):
+                col_map[col] = 'binding'
+            elif cl in ('activity', 'primase_activity'):
+                col_map[col] = 'activity'
+            elif cl == 'sequence':
+                pass
+            elif cl in ('seq', 'template') and not has_sequence:
+                col_map[col] = 'sequence'
+            elif cl in ('oligo', 'oligo_id', 'id', 'name'):
+                col_map[col] = 'oligo'
+        exp_df = exp_df.rename(columns=col_map)
+
+        if candidates_csv is None:
+            candidates_csv = self._path("sequence_generation", "validation_candidates.csv")
+        if not os.path.exists(str(candidates_csv)):
+            print(f"ERROR: Candidates not found at {candidates_csv}")
+            return None
+        cand_df = pd.read_csv(candidates_csv)
+        # Normalize
+        for old, new in [('type', 'Type'), ('center', 'Center'), ('sequence', 'Sequence')]:
+            if old in cand_df.columns and new not in cand_df.columns:
+                cand_df = cand_df.rename(columns={old: new})
+
+        # Split into TOP and WORST groups
+        top_mask = cand_df['Type'].str.upper().isin(['TOP', 'MAXIMIZE'])
+        worst_mask = cand_df['Type'].str.upper().isin(['WORST', 'BOTTOM', 'MINIMIZE'])
+
+        if top_mask.sum() == 0 or worst_mask.sum() == 0:
+            print("WARNING: Need both TOP and WORST/MINIMIZE candidates for comparison.")
+            print(f"  Found types: {cand_df['Type'].unique()}")
+            # Fall back: split by predicted score median
+            if 'predicted_score' in cand_df.columns or 'Predicted_Score' in cand_df.columns:
+                score_col = 'predicted_score' if 'predicted_score' in cand_df.columns else 'Predicted_Score'
+                median_score = cand_df[score_col].median()
+                top_mask = cand_df[score_col] >= median_score
+                worst_mask = cand_df[score_col] < median_score
+                print(f"  Falling back to score split: {top_mask.sum()} TOP, {worst_mask.sum()} WORST")
+            else:
+                return None
+
+        top_centers = sorted(cand_df.loc[top_mask, 'Center'].unique())
+        worst_centers = sorted(cand_df.loc[worst_mask, 'Center'].unique())
+        print(f"TOP centers ({len(top_centers)}): {top_centers}")
+        print(f"WORST centers ({len(worst_centers)}): {worst_centers}")
+
+        primase_label = self._run_tag().replace("primase_", "").replace("_train_data", "").upper().replace("_", " ")
+
+        # Count density for both groups
+        def count_centers(seq, centers_set):
+            seq = seq.upper()
+            return sum(1 for i in range(len(seq) - 2) if seq[i:i+3] in centers_set)
+
+        top_set = set(top_centers)
+        worst_set = set(worst_centers)
+        exp_df['top_density'] = exp_df['sequence'].apply(lambda s: count_centers(s, top_set))
+        exp_df['worst_density'] = exp_df['sequence'].apply(lambda s: count_centers(s, worst_set))
+
+        # ===== PLOT 1: SIDE-BY-SIDE DENSITY VS BINDING =====
+        print("\n--- Plot 1: TOP vs WORST Density Comparison ---")
+        rho_top, p_top = spearmanr(exp_df['top_density'], exp_df['binding'])
+        rho_worst, p_worst = spearmanr(exp_df['worst_density'], exp_df['binding'])
+
+        fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+
+        axes[0].scatter(exp_df['top_density'], exp_df['binding'], s=60, alpha=0.6, c='#1976D2', edgecolors='white')
+        z = np.polyfit(exp_df['top_density'], exp_df['binding'], 1)
+        x_line = np.linspace(exp_df['top_density'].min(), exp_df['top_density'].max(), 50)
+        axes[0].plot(x_line, np.polyval(z, x_line), 'r--', linewidth=2, alpha=0.7)
+        axes[0].set_title(f'TOP Centers → Binding\nρ = {rho_top:+.3f}, p = {p_top:.4f}', fontsize=12)
+        axes[0].set_xlabel('TOP Center Density')
+        axes[0].set_ylabel('Experimental Binding')
+
+        axes[1].scatter(exp_df['worst_density'], exp_df['binding'], s=60, alpha=0.6, c='#D32F2F', edgecolors='white')
+        z2 = np.polyfit(exp_df['worst_density'], exp_df['binding'], 1)
+        x_line2 = np.linspace(exp_df['worst_density'].min(), exp_df['worst_density'].max(), 50)
+        axes[1].plot(x_line2, np.polyval(z2, x_line2), 'r--', linewidth=2, alpha=0.7)
+        axes[1].set_title(f'WORST Centers → Binding\nρ = {rho_worst:+.3f}, p = {p_worst:.4f}', fontsize=12)
+        axes[1].set_xlabel('WORST Center Density')
+        axes[1].set_ylabel('Experimental Binding')
+
+        fig.suptitle(f'{primase_label} — TOP vs WORST Center Prediction Comparison', fontsize=14, fontweight='bold')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'top_vs_worst_density.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print(f"  Saved: top_vs_worst_density.png (TOP ρ={rho_top:+.3f}, WORST ρ={rho_worst:+.3f})")
+
+        # ===== PLOT 2: QUARTILE COMPARISON =====
+        print("\n--- Plot 2: Binding Quartile Comparison ---")
+        exp_df['binding_quartile'] = pd.qcut(exp_df['binding'], 4, labels=['Q1', 'Q2', 'Q3', 'Q4'])
+
+        fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+        for ax, col, label, color in [(axes[0], 'top_density', 'TOP', '#1976D2'),
+                                       (axes[1], 'worst_density', 'WORST', '#D32F2F')]:
+            means = exp_df.groupby('binding_quartile', observed=True)[col].mean()
+            bars = ax.bar(range(4), means.values, color=color, alpha=0.8, edgecolor='white')
+            ax.set_xticks(range(4))
+            ax.set_xticklabels(['Q1\n(Low)', 'Q2', 'Q3', 'Q4\n(High)'])
+            ax.set_ylabel('Mean Center Density')
+            ax.set_title(f'{label} Centers', fontsize=12)
+            for i, val in enumerate(means.values):
+                ax.text(i, val + 0.03, f'{val:.2f}', ha='center', fontsize=10, fontweight='bold')
+
+        fig.suptitle(f'{primase_label} — Binding Quartile Density: TOP vs WORST', fontsize=14, fontweight='bold')
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'quartile_comparison.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        print("  Saved: quartile_comparison.png")
+
+        # ===== PLOT 3: SHARED K-MER ANALYSIS =====
+        print("\n--- Plot 3: Shared K-mer Hits ---")
+        def find_shared_kmers(candidate_seq, exp_seq, min_k=6, max_k=10):
+            """Find shared k-mers between candidate and experimental sequence."""
+            hits = []
+            candidate_seq = candidate_seq.upper()
+            exp_seq = exp_seq.upper()
+            for k in range(max_k, min_k - 1, -1):
+                cand_kmers = set(candidate_seq[i:i+k] for i in range(len(candidate_seq) - k + 1))
+                for i in range(len(exp_seq) - k + 1):
+                    kmer = exp_seq[i:i+k]
+                    if kmer in cand_kmers:
+                        hits.append({'k': k, 'kmer': kmer, 'position': i})
+            return hits
+
+        # Find k-mer matches for TOP candidates
+        top_cands = cand_df[top_mask]
+        all_hits = []
+        for _, cand_row in top_cands.iterrows():
+            for _, exp_row in exp_df.iterrows():
+                hits = find_shared_kmers(cand_row['Sequence'], exp_row['sequence'], min_k=7)
+                for hit in hits:
+                    all_hits.append({
+                        'candidate_center': cand_row['Center'],
+                        'oligo': exp_row.get('oligo', '?'),
+                        'k': hit['k'],
+                        'kmer': hit['kmer'],
+                        'binding': exp_row['binding'],
+                        'activity': exp_row.get('activity', None)
+                    })
+
+        if len(all_hits) > 0:
+            hits_df = pd.DataFrame(all_hits)
+            # Deduplicate: keep longest k-mer per candidate-oligo pair
+            hits_df = hits_df.sort_values('k', ascending=False).drop_duplicates(
+                subset=['candidate_center', 'oligo'], keep='first')
+
+            fig, ax = plt.subplots(figsize=(12, max(4, len(hits_df) * 0.4)))
+            ax.axis('off')
+
+            # Build table
+            display_hits = hits_df.nlargest(15, 'k')
+            table_data = []
+            for _, row in display_hits.iterrows():
+                act_str = f"{row['activity']:.0f}" if row['activity'] is not None and not pd.isna(row.get('activity')) else "N/A"
+                table_data.append([
+                    row['candidate_center'], f"Oligo {row['oligo']}",
+                    f"{row['k']}-mer", row['kmer'],
+                    f"{row['binding']:,.0f}", act_str
+                ])
+
+            table = ax.table(cellText=table_data,
+                             colLabels=['Candidate', 'Oligo', 'Match', 'Shared K-mer', 'Binding', 'Activity'],
+                             loc='center', cellLoc='center')
+            table.auto_set_font_size(False)
+            table.set_fontsize(10)
+            table.scale(1.0, 1.6)
+            for (row, col), cell in table.get_celld().items():
+                if row == 0:
+                    cell.set_facecolor('#1976D2')
+                    cell.set_text_props(color='white', fontweight='bold')
+            ax.set_title(f'{primase_label} — Shared K-mer Hits (TOP Candidates vs Experimental)',
+                         fontsize=13, fontweight='bold', pad=20)
+
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_path, 'shared_kmer_hits.png'), dpi=150, bbox_inches='tight')
+            plt.close()
+            hits_df.to_csv(os.path.join(output_path, 'shared_kmer_hits.csv'), index=False)
+            print(f"  Saved: shared_kmer_hits.png ({len(hits_df)} unique matches)")
+        else:
+            print("  No shared 7+ mer hits found.")
+
+        # ===== PLOT 4: SUMMARY COMPARISON TABLE =====
+        print("\n--- Plot 4: Summary Comparison ---")
+        # Q4 vs Q1 for each group
+        q4_top = exp_df[exp_df['binding_quartile'] == 'Q4']['top_density'].mean()
+        q1_top = exp_df[exp_df['binding_quartile'] == 'Q1']['top_density'].mean()
+        q4_worst = exp_df[exp_df['binding_quartile'] == 'Q4']['worst_density'].mean()
+        q1_worst = exp_df[exp_df['binding_quartile'] == 'Q1']['worst_density'].mean()
+
+        summary_data = {
+            'Metric': ['Spearman ρ (density vs binding)', 'p-value',
+                        'Q4 mean density', 'Q1 mean density', 'Q4/Q1 ratio'],
+            'TOP Centers': [f'{rho_top:+.3f}', f'{p_top:.4f}',
+                            f'{q4_top:.2f}', f'{q1_top:.2f}',
+                            f'{q4_top/q1_top:.2f}×' if q1_top > 0 else 'N/A'],
+            'WORST Centers': [f'{rho_worst:+.3f}', f'{p_worst:.4f}',
+                              f'{q4_worst:.2f}', f'{q1_worst:.2f}',
+                              f'{q4_worst/q1_worst:.2f}×' if q1_worst > 0 else 'N/A'],
+        }
+        summary_df = pd.DataFrame(summary_data)
+
+        fig, ax = plt.subplots(figsize=(10, 3.5))
+        ax.axis('off')
+        table = ax.table(cellText=summary_df.values, colLabels=summary_df.columns,
+                         loc='center', cellLoc='center')
+        table.auto_set_font_size(False)
+        table.set_fontsize(11)
+        table.scale(1.0, 1.8)
+        for (row, col), cell in table.get_celld().items():
+            if row == 0:
+                cell.set_facecolor('#1976D2')
+                cell.set_text_props(color='white', fontweight='bold')
+            elif col == 1:
+                cell.set_facecolor('#E3F2FD')
+            elif col == 2:
+                cell.set_facecolor('#FFEBEE')
+        ax.set_title(f'{primase_label} — TOP vs WORST Candidate Validation Summary',
+                     fontsize=14, fontweight='bold', pad=20)
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_path, 'comparison_summary.png'), dpi=150, bbox_inches='tight')
+        plt.close()
+        summary_df.to_csv(os.path.join(output_path, 'comparison_summary.csv'), index=False)
+        print("  Saved: comparison_summary.png")
+
+        elapsed = time.time() - start_time
+        print(f"\n{'=' * 80}")
+        print(f"CANDIDATE COMPARISON completed in {elapsed:.1f}s")
+        print(f"  TOP centers ρ={rho_top:+.3f} (p={p_top:.4f})")
+        print(f"  WORST centers ρ={rho_worst:+.3f} (p={p_worst:.4f})")
+        print(f"Output: {output_path}")
+        print(f"{'=' * 80}")
+        return {
+            'top_rho': rho_top, 'top_p': p_top,
+            'worst_rho': rho_worst, 'worst_p': p_worst,
         }
 
     # Update the run_all_flows method to include the missing flows

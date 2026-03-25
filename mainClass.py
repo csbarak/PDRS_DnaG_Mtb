@@ -14,7 +14,9 @@ def main():
                                "assign_val_clusters", "cluster_training", "optuna_tuning", "advanced_eda",
                                "deep_eda", "robust_centers", "cluster_viz", "synthesis", "shape_eda", "shape_model", "select_tune", "feature_reduction", "model_comparison", "improved_cluster",
                                "features", "extract", "analyze", "compare", "select", "train",
-                               "swaps", "test",'k-mer_window', "residuals", "generate_seq", "all"], 
+                               "swaps", "test",'k-mer_window', "residuals", "generate_seq",
+                               "center_validation", "feature_ranking", "experimental_validation",
+                               "candidate_comparison", "all"], 
                       default= ["eda"],  
                       help="Flow(s) to run (can specify multiple)")
     parser.add_argument("--config", default="config/DNASequenceAnalysisConfiguration.yaml", help="Path to config file")
@@ -24,6 +26,10 @@ def main():
     parser.add_argument("--model-type", choices=["auto", "regression", "classification"], 
                        help="Type of model to use (overrides config)")
     parser.add_argument("--debug", action="store_true", help="Enable debug output")
+    parser.add_argument("--experimental-csv", help="Path to experimental oligo CSV (for experimental_validation / candidate_comparison)")
+    parser.add_argument("--candidates-csv", help="Path to candidate sequences CSV (for experimental_validation / candidate_comparison)")
+    parser.add_argument("--compare-config", help="Path to second primase config YAML (for center_validation cross-comparison)")
+    parser.add_argument("--top-n", type=int, default=20, help="Number of top features to show (for feature_ranking, default=20)")
     args = parser.parse_args()
     
     # Print working directory for debugging
@@ -239,6 +245,28 @@ def main():
                     use_gpu=True
                 )
 
+            elif flow == "center_validation":
+                result = manager.run_center_validation(
+                    compare_config=args.compare_config,
+                    verbose=True
+                )
+            elif flow == "feature_ranking":
+                result = manager.run_feature_ranking(
+                    top_n=args.top_n,
+                    verbose=True
+                )
+            elif flow == "experimental_validation":
+                result = manager.run_experimental_validation(
+                    experimental_csv=args.experimental_csv,
+                    candidates_csv=args.candidates_csv,
+                    verbose=True
+                )
+            elif flow == "candidate_comparison":
+                result = manager.run_candidate_comparison(
+                    experimental_csv=args.experimental_csv,
+                    candidates_csv=args.candidates_csv,
+                    verbose=True
+                )
             elif flow == "all":
                 print("DEBUG: Running all flows in sequence")
                 result = manager.run_all_flows()
