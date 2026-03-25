@@ -226,7 +226,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-data/
+# data/ is managed by data/.gitignore (tracks splits + experimental, ignores raw)
+# data/
 data-pipelines/datasets/
 playgrounds/
 

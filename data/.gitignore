@@ -1,0 +1,33 @@
+# Ignore all by default (large raw data files)
+*
+
+# But track these:
+!.gitignore
+
+# Train/val/test splits (small, needed for reproducibility)
+!primase_*_train_data.csv
+!primase_*_val_data.csv
+!primase_*_test_data.csv
+
+# Experimental validation data
+!experimental_59_oligos.csv
+!lab_validation_candidates.csv
+
+# Small reference files
+!Filtered_Oligo_Data.csv
+!update_oligo_filtered.csv
+!update_oligo_filtered_with_AU.csv
+
+# QC outputs (processed summaries, not raw)
+!Primase_QC/
+!Primase_QC/**
+
+# Ignore large raw files even in subdirectories
+*_gpr_files/
+*_combined.csv
+*_aggregated*.csv
+*_onT7.csv
+*_NEW_DATA_*_new.csv
+*_NEW_DATA_combined.csv
+seq_data/
+*.json
