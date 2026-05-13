@@ -1,0 +1,45 @@
+METADATA,,
+Analysis Date,2025-11-26 15:37:51,
+Output Prefix,data/Primase_QC\MT\MT_500_processed_,
+,,
+DATA COUNTS,Count,Description
+Raw Sequences,180880,Initial raw measurements
+Aggregated Sequences,29184,After aggregating replicates
+Filtered Sequences,25169,After outlier filtering
+Removed by Filtering,4015,13.8% removed
+,,
+CONTROL STATISTICS,Value,Unit
+Positive Control Mean,14424,Signal
+Negative Control Mean,4194,Signal
+Pos/Neg Ratio,3.44,fold
+,,
+CV ANALYSIS,Value,Unit
+Total Controls Analyzed,54,count
+Median CV,7.6,%
+Mean CV,8.4,%
+Max CV,22.9,%
+CV < 10%,38,70%
+CV 10-20%,14,26%
+CV 20-30%,2,4%
+CV > 30%,0,0%
+,,
+SATURATION STATISTICS,Value,Unit
+Total Measurements,175104,
+Saturated Count,0,
+Saturation Rate (%),0.00,
+Min Signal,183,
+25th Percentile,9435.00,
+Median Signal,13145.00,
+75th Percentile,17350.00,
+95th Percentile,22578.85,
+Max Signal,47647,
+,,
+SIGNAL DISTRIBUTION (Filtered),Value,Unit
+Minimum,1618,Signal
+25th Percentile,9026,Signal
+Median,12458,Signal
+75th Percentile,16243,Signal
+Maximum,22166,Signal
+Mean,12614,Signal
+STD,4692,Signal
+CV,37.2,%

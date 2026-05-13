@@ -1,0 +1,45 @@
+METADATA,,
+Analysis Date,2026-01-19 15:02:54,
+Output Prefix,data/Primase_QC\Yp_without_defects\Yp_without_defects_700_processed_,
+,,
+DATA COUNTS,Count,Description
+Raw Sequences,180062,Initial raw measurements
+Aggregated Sequences,29183,After aggregating replicates
+Filtered Sequences,25403,After outlier filtering
+Removed by Filtering,3780,13.0% removed
+,,
+CONTROL STATISTICS,Value,Unit
+Positive Control Mean,12573,Signal
+Negative Control Mean,3125,Signal
+Pos/Neg Ratio,4.02,fold
+,,
+CV ANALYSIS,Value,Unit
+Total Controls Analyzed,54,count
+Median CV,11.5,%
+Mean CV,12.7,%
+Max CV,52.7,%
+CV < 10%,16,30%
+CV 10-20%,36,67%
+CV 20-30%,0,0%
+CV > 30%,2,4%
+,,
+SATURATION STATISTICS,Value,Unit
+Total Measurements,174302,
+Saturated Count,0,
+Saturation Rate (%),0.00,
+Min Signal,945,
+25th Percentile,6692.00,
+Median Signal,9836.00,
+75th Percentile,15093.00,
+95th Percentile,30776.80,
+Max Signal,64312,
+,,
+SIGNAL DISTRIBUTION (Filtered),Value,Unit
+Minimum,1112,Signal
+25th Percentile,6370,Signal
+Median,9069,Signal
+75th Percentile,12861,Signal
+Maximum,30430,Signal
+Mean,10360,Signal
+STD,5596,Signal
+CV,54.0,%
