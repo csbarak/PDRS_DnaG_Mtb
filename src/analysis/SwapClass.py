@@ -367,7 +367,7 @@ class NucleotideSwapAnalyzer:
         plt.xlabel('Score')
         plt.ylabel('Density')
         plt.legend()
-        plt.grid(True, alpha=0.3)
+        plt.grid(False, alpha=0.3)
         
         # Save the plot
         if save_path is None:
@@ -422,7 +422,7 @@ class NucleotideSwapAnalyzer:
         plt.xlabel('Score Difference (Modified - Original)')
         plt.ylabel('Density')
         plt.legend()
-        plt.grid(True, alpha=0.3)
+        plt.grid(False, alpha=0.3)
         
         # Save the plot
         if save_path is None:

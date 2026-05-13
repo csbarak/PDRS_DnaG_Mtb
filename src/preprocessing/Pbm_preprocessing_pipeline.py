@@ -163,11 +163,11 @@ def check_corners(df, create_plot=True, output_prefix=''):
         # Add saturation line
         ax.axvline(65535, color='red', linestyle=':', linewidth=2, alpha=0.5, label='Saturation')
         
-        ax.set_xlabel('F488 Median Signal', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Density', fontsize=12, fontweight='bold')
-        ax.set_title('Corners Distribution - Quality Check', fontsize=14, fontweight='bold')
+        ax.set_xlabel('F488 Median Signal', fontsize=12)
+        ax.set_ylabel('Density', fontsize=12)
+        ax.set_title('Corners Distribution - Quality Check', fontsize=14)
         ax.legend(loc='best', fontsize=10)
-        ax.grid(True, alpha=0.3)
+        ax.grid(False, alpha=0.3)
         
         # Stats text
         ratio = bright_median / dark_median if dark_median > 0 else 0
@@ -180,7 +180,7 @@ def check_corners(df, create_plot=True, output_prefix=''):
         
         plt.tight_layout()
         output_file = f'{output_prefix}corners_check.png' if output_prefix else 'corners_check.png'
-        plt.savefig(output_file, dpi=150, bbox_inches='tight')
+        plt.savefig(output_file, dpi=300, bbox_inches='tight')
         plt.close()
         print(f"\n📊 Corners visualization saved: {output_file}")
     
@@ -343,11 +343,11 @@ def check_controls(df, create_plot=True, output_prefix=''):
                        label=f'Median: {cv_df["cv"].median():.1f}%')
             ax1.axvline(10, color='green', linestyle=':', linewidth=1.5, alpha=0.5, label='CV=10%')
             ax1.axvline(20, color='orange', linestyle=':', linewidth=1.5, alpha=0.5, label='CV=20%')
-            ax1.set_xlabel('CV (%)', fontsize=12, fontweight='bold')
-            ax1.set_ylabel('Number of Controls', fontsize=12, fontweight='bold')
-            ax1.set_title('CV Distribution Across All Controls', fontsize=14, fontweight='bold')
+            ax1.set_xlabel('CV (%)', fontsize=12)
+            ax1.set_ylabel('Number of Controls', fontsize=12)
+            ax1.set_title('CV Distribution Across All Controls', fontsize=14)
             ax1.legend(loc='best', fontsize=10)
-            ax1.grid(True, alpha=0.3, axis='y')
+            ax1.grid(False, alpha=0.3, axis='y')
             
             # CV quality bands
             cv_quality = f"CV Quality:\n"
@@ -374,11 +374,11 @@ def check_controls(df, create_plot=True, output_prefix=''):
             
             ax2.axhline(10, color='green', linestyle=':', linewidth=1, alpha=0.5)
             ax2.axhline(20, color='orange', linestyle=':', linewidth=1, alpha=0.5)
-            ax2.set_xlabel('Mean Signal', fontsize=12, fontweight='bold')
-            ax2.set_ylabel('CV (%)', fontsize=12, fontweight='bold')
-            ax2.set_title('CV vs Mean Signal by Control Type', fontsize=14, fontweight='bold')
+            ax2.set_xlabel('Mean Signal', fontsize=12)
+            ax2.set_ylabel('CV (%)', fontsize=12)
+            ax2.set_title('CV vs Mean Signal by Control Type', fontsize=14)
             ax2.legend(loc='best', fontsize=8)
-            ax2.grid(True, alpha=0.3)
+            ax2.grid(False, alpha=0.3)
             
             # Row 2: Control type summary
             ax3 = fig.add_subplot(gs[1, :])
@@ -399,12 +399,12 @@ def check_controls(df, create_plot=True, output_prefix=''):
             
             ax3.set_yticks(y_pos)
             ax3.set_yticklabels(type_summary['Type'])
-            ax3.set_xlabel('Median CV (%)', fontsize=12, fontweight='bold')
-            ax3.set_title('Reproducibility by Control Type (Lower is Better)', fontsize=14, fontweight='bold')
+            ax3.set_xlabel('Median CV (%)', fontsize=12)
+            ax3.set_title('Reproducibility by Control Type (Lower is Better)', fontsize=14)
             ax3.axvline(10, color='green', linestyle=':', linewidth=1.5, alpha=0.5, label='Excellent (<10%)')
             ax3.axvline(20, color='orange', linestyle=':', linewidth=1.5, alpha=0.5, label='Good (10-20%)')
             ax3.legend(loc='best')
-            ax3.grid(True, alpha=0.3, axis='x')
+            ax3.grid(False, alpha=0.3, axis='x')
             
             # Row 3: Negative vs Positive Distribution Comparison
             ax4 = fig.add_subplot(gs[2, :])
@@ -441,11 +441,11 @@ def check_controls(df, create_plot=True, output_prefix=''):
                     ax4.axvline(np.mean(pos_signals), color='#4ECDC4', linestyle='--',
                                linewidth=2, alpha=0.7, label=f'Positive Mean: {np.mean(pos_signals):,.0f}')
                 
-                ax4.set_xlabel('F488 Median Signal', fontsize=12, fontweight='bold')
-                ax4.set_ylabel('Density', fontsize=12, fontweight='bold')
-                ax4.set_title('Signal Distribution: Negative vs Positive Controls', fontsize=14, fontweight='bold')
+                ax4.set_xlabel('F488 Median Signal', fontsize=12)
+                ax4.set_ylabel('Density', fontsize=12)
+                ax4.set_title('Signal Distribution: Negative vs Positive Controls', fontsize=14)
                 ax4.legend(loc='best', fontsize=10)
-                ax4.grid(True, alpha=0.3)
+                ax4.grid(False, alpha=0.3)
                 
                 # Add statistics box
                 if len(neg_signals) > 0 and len(pos_signals) > 0:
@@ -467,7 +467,7 @@ def check_controls(df, create_plot=True, output_prefix=''):
                         fontsize=12, style='italic')
         
         output_file = f'{output_prefix}controls_check.png' if output_prefix else 'controls_check.png'
-        plt.savefig(output_file, dpi=150, bbox_inches='tight')
+        plt.savefig(output_file, dpi=300, bbox_inches='tight')
         plt.close()
         print(f"\n📊 Controls visualization saved: {output_file}")
     
@@ -697,13 +697,13 @@ def check_saturation(df, max_saturation_percent=30, create_plot=True, output_pre
             ax1.text(0.98, 0.98, sat_text, transform=ax1.transAxes,
                     verticalalignment='top', horizontalalignment='right',
                     bbox=dict(boxstyle='round', facecolor='#FF6B6B', alpha=0.7),
-                    fontsize=11, fontweight='bold', color='white')
+                    fontsize=11, color='white')
         
-        ax1.set_xlabel('F488 Median Signal', fontsize=12, fontweight='bold')
-        ax1.set_ylabel('Density', fontsize=12, fontweight='bold')
-        ax1.set_title('Signal Distribution - All Target Sequences', fontsize=14, fontweight='bold')
+        ax1.set_xlabel('F488 Median Signal', fontsize=12)
+        ax1.set_ylabel('Density', fontsize=12)
+        ax1.set_title('Signal Distribution - All Target Sequences', fontsize=14)
         ax1.legend(loc='upper left', fontsize=9)
-        ax1.grid(True, alpha=0.3)
+        ax1.grid(False, alpha=0.3)
         
         # Right plot: Histogram with saturation threshold
         bins = 50
@@ -712,11 +712,11 @@ def check_saturation(df, max_saturation_percent=30, create_plot=True, output_pre
         ax2.axvline(p75, color='orange', linestyle='--', linewidth=2, alpha=0.7,
                    label=f'75th percentile: {p75:,.0f}')
         
-        ax2.set_xlabel('F488 Median Signal', fontsize=12, fontweight='bold')
-        ax2.set_ylabel('Count', fontsize=12, fontweight='bold')
-        ax2.set_title('Signal Distribution - Histogram', fontsize=14, fontweight='bold')
+        ax2.set_xlabel('F488 Median Signal', fontsize=12)
+        ax2.set_ylabel('Count', fontsize=12)
+        ax2.set_title('Signal Distribution - Histogram', fontsize=14)
         ax2.legend(loc='best', fontsize=10)
-        ax2.grid(True, alpha=0.3, axis='y')
+        ax2.grid(False, alpha=0.3, axis='y')
         
         # Add test results text
         test_results = "SATURATION CHECKS:\n"
@@ -732,7 +732,7 @@ def check_saturation(df, max_saturation_percent=30, create_plot=True, output_pre
         
         plt.tight_layout()
         output_file = f'{output_prefix}saturation_check.png' if output_prefix else 'saturation_check.png'
-        plt.savefig(output_file, dpi=150, bbox_inches='tight')
+        plt.savefig(output_file, dpi=300, bbox_inches='tight')
         plt.close()
         print(f"\n📊 Saturation visualization saved: {output_file}")
     
@@ -1004,11 +1004,11 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
             ax.axvline(neg_mean, color='darkred', linestyle='--', linewidth=1.5, 
                       alpha=0.7, label=f'Neg Ctrl: {neg_mean:,.0f}')
         
-        ax.set_xlabel('Median of Medians', fontsize=11, fontweight='bold')
-        ax.set_ylabel('Count', fontsize=11, fontweight='bold')
-        ax.set_title(f'{name}\n(n={len(df_strat):,})', fontsize=12, fontweight='bold')
+        ax.set_xlabel('Median of Medians', fontsize=11)
+        ax.set_ylabel('Count', fontsize=11)
+        ax.set_title(f'{name}\n(n={len(df_strat):,})', fontsize=12)
         ax.legend(loc='best', fontsize=9)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Add statistics text including CV
         cv_val = (data.std() / data.mean() * 100) if data.mean() > 0 else 0
@@ -1030,8 +1030,8 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
             data_sample = data
 
         stats.probplot(data_sample, dist="norm", plot=ax)
-        ax.set_title(f'Q-Q Plot: {name}', fontsize=12, fontweight='bold')
-        ax.grid(True, alpha=0.3)
+        ax.set_title(f'Q-Q Plot: {name}', fontsize=12)
+        ax.grid(False, alpha=0.3)
         
         # Shapiro-Wilk test
         stat_val, p_value = stats.shapiro(data_sample)
@@ -1042,7 +1042,7 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
         ax.text(0.02, 0.98, test_text, transform=ax.transAxes,
                verticalalignment='top',
                bbox=dict(boxstyle='round', facecolor=color_text, alpha=0.7),
-               fontsize=9, fontweight='bold')
+               fontsize=9)
     
     # Row 3: KDE comparison (all three overlaid) + CV bar chart
     ax_kde = fig.add_subplot(gs[2, :2])
@@ -1060,11 +1060,11 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
         ax_kde.axvline(neg_mean, color='red', linestyle='--', linewidth=2, 
                       alpha=0.7, label=f'Negative Control: {neg_mean:,.0f}')
     
-    ax_kde.set_xlabel('Median of Medians', fontsize=12, fontweight='bold')
-    ax_kde.set_ylabel('Density', fontsize=12, fontweight='bold')
-    ax_kde.set_title('Distribution Comparison - All Strategies', fontsize=14, fontweight='bold')
+    ax_kde.set_xlabel('Median of Medians', fontsize=12)
+    ax_kde.set_ylabel('Density', fontsize=12)
+    ax_kde.set_title('Distribution Comparison - All Strategies', fontsize=14)
     ax_kde.legend(loc='best', fontsize=11)
-    ax_kde.grid(True, alpha=0.3)
+    ax_kde.grid(False, alpha=0.3)
     
     # Row 3: CV comparison bar chart
     ax_cv = fig.add_subplot(gs[2, 2])
@@ -1086,14 +1086,14 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
         height = bar.get_height()
         ax_cv.text(bar.get_x() + bar.get_width()/2., height,
                   f'{cv:.1f}%',
-                  ha='center', va='bottom', fontsize=11, fontweight='bold')
+                  ha='center', va='bottom', fontsize=11)
     
     ax_cv.set_xticks(range(len(strategy_names)))
     ax_cv.set_xticklabels(strategy_names, rotation=15, ha='right', fontsize=10)
-    ax_cv.set_ylabel('CV (%)', fontsize=12, fontweight='bold')
+    ax_cv.set_ylabel('CV (%)', fontsize=12)
     ax_cv.set_title('Coefficient of Variation\n(Lower = More Stable)', 
-                    fontsize=13, fontweight='bold')
-    ax_cv.grid(True, alpha=0.3, axis='y')
+                    fontsize=13)
+    ax_cv.grid(False, alpha=0.3, axis='y')
     
     # Add horizontal line for baseline
     ax_cv.axhline(cv_values[0], color='red', linestyle='--', linewidth=1.5, 
@@ -1167,11 +1167,11 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
         table[(0, j)].set_facecolor('#4ECDC4')
         table[(0, j)].set_text_props(weight='bold', color='white')
     
-    ax_table.set_title('Summary Comparison', fontsize=14, fontweight='bold', pad=20)
+    ax_table.set_title('Summary Comparison', fontsize=14, pad=20)
     
     # Save figure
     output_file = f'{output_prefix}filtering_comparison.png' if output_prefix else 'filtering_comparison.png'
-    plt.savefig(output_file, dpi=150, bbox_inches='tight')
+    plt.savefig(output_file, dpi=300, bbox_inches='tight')
     plt.close()
     
     print(f"\n📊 Filtering comparison visualization saved: {output_file}")
@@ -1227,11 +1227,11 @@ def visualize_filtering(df_before, df_after, output_file=None):
     print("="*70)
     
     # Set style
-    sns.set_style("whitegrid")
+    sns.set_style("white")
     
     # Create figure with 2 rows, 3 columns
     fig, axes = plt.subplots(2, 3, figsize=(18, 12))
-    fig.suptitle('Distribution Before and After Outlier Filtering', fontsize=16, fontweight='bold')
+    fig.suptitle('Distribution Before and After Outlier Filtering', fontsize=16)
     
     # Colors
     color_before = '#3498db'  # Blue
@@ -1253,9 +1253,9 @@ def visualize_filtering(df_before, df_after, output_file=None):
                linestyle='--', linewidth=2, label=f'Median after: {df_after["median_of_medians"].median():.0f}')
     ax.set_xlabel('Median of Medians (F488 Median)', fontsize=12)
     ax.set_ylabel('Frequency', fontsize=12)
-    ax.set_title('Histogram: Median of Medians', fontsize=13, fontweight='bold')
+    ax.set_title('Histogram: Median of Medians', fontsize=13)
     ax.legend(fontsize=9)
-    ax.grid(True, alpha=0.3)
+    ax.grid(False, alpha=0.3)
     
     # 1.2: Box plot - Median
     ax = axes[0, 1]
@@ -1268,8 +1268,8 @@ def visualize_filtering(df_before, df_after, output_file=None):
     for element in ['whiskers', 'fliers', 'means', 'medians', 'caps']:
         plt.setp(bp[element], color='black', linewidth=1.5)
     ax.set_ylabel('Median of Medians', fontsize=12)
-    ax.set_title('Box Plot: Median of Medians', fontsize=13, fontweight='bold')
-    ax.grid(True, alpha=0.3, axis='y')
+    ax.set_title('Box Plot: Median of Medians', fontsize=13)
+    ax.grid(False, alpha=0.3, axis='y')
     
     # 1.3: CDF - Median
     ax = axes[0, 2]
@@ -1281,9 +1281,9 @@ def visualize_filtering(df_before, df_after, output_file=None):
     ax.plot(sorted_after, cdf_after, color=color_after, linewidth=2, label='After')
     ax.set_xlabel('Median of Medians', fontsize=12)
     ax.set_ylabel('Cumulative Probability', fontsize=12)
-    ax.set_title('CDF: Median of Medians', fontsize=13, fontweight='bold')
+    ax.set_title('CDF: Median of Medians', fontsize=13)
     ax.legend(fontsize=10)
-    ax.grid(True, alpha=0.3)
+    ax.grid(False, alpha=0.3)
     
     # Row 2: STD distributions
     # ------------------------
@@ -1300,9 +1300,9 @@ def visualize_filtering(df_before, df_after, output_file=None):
                linestyle='--', linewidth=2, label=f'Median after: {df_after["std_of_medians"].median():.0f}')
     ax.set_xlabel('STD of Medians (F488 Median)', fontsize=12)
     ax.set_ylabel('Frequency', fontsize=12)
-    ax.set_title('Histogram: STD of Medians', fontsize=13, fontweight='bold')
+    ax.set_title('Histogram: STD of Medians', fontsize=13)
     ax.legend(fontsize=9)
-    ax.grid(True, alpha=0.3)
+    ax.grid(False, alpha=0.3)
     
     # 2.2: Box plot - STD
     ax = axes[1, 1]
@@ -1315,8 +1315,8 @@ def visualize_filtering(df_before, df_after, output_file=None):
     for element in ['whiskers', 'fliers', 'means', 'medians', 'caps']:
         plt.setp(bp[element], color='black', linewidth=1.5)
     ax.set_ylabel('STD of Medians', fontsize=12)
-    ax.set_title('Box Plot: STD of Medians', fontsize=13, fontweight='bold')
-    ax.grid(True, alpha=0.3, axis='y')
+    ax.set_title('Box Plot: STD of Medians', fontsize=13)
+    ax.grid(False, alpha=0.3, axis='y')
     
     # 2.3: Scatter plot - Median vs STD
     ax = axes[1, 2]
@@ -1334,9 +1334,9 @@ def visualize_filtering(df_before, df_after, output_file=None):
     
     ax.set_xlabel('Median of Medians', fontsize=12)
     ax.set_ylabel('STD of Medians', fontsize=12)
-    ax.set_title('Scatter: Median vs STD', fontsize=13, fontweight='bold')
+    ax.set_title('Scatter: Median vs STD', fontsize=13)
     ax.legend(fontsize=10)
-    ax.grid(True, alpha=0.3)
+    ax.grid(False, alpha=0.3)
     
     plt.tight_layout()
     
@@ -1344,10 +1344,10 @@ def visualize_filtering(df_before, df_after, output_file=None):
     if output_file:
         import os
         os.makedirs(os.path.dirname(output_file), exist_ok=True)
-        plt.savefig(output_file, dpi=150, bbox_inches='tight')
+        plt.savefig(output_file, dpi=300, bbox_inches='tight')
         print(f"✓ Figure saved to: {output_file}")
     else:
-        plt.savefig('filtering_visualization.png', dpi=150, bbox_inches='tight')
+        plt.savefig('filtering_visualization.png', dpi=300, bbox_inches='tight')
         print(f"✓ Figure saved to: filtering_visualization.png")
     
     plt.close()

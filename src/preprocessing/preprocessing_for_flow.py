@@ -226,7 +226,7 @@ class FlowPreprocessor:
             ax.set_title(title)
         fig.suptitle("Score distributions by split")
         fig.tight_layout(rect=[0, 0, 1, 0.96])
-        fig.savefig(out_path, dpi=150)
+        fig.savefig(out_path, dpi=300)
         plt.close(fig)
         print(f"Saved score histograms to: {out_path}")
 

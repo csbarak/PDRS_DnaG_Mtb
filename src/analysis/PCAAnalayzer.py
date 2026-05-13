@@ -374,13 +374,13 @@ class PCAAnalyzer:
                        xytext=(self.optimal_n_components + 2, cumulative_var[self.optimal_n_components-1] - 0.1),
                        bbox=dict(boxstyle='round,pad=0.5', facecolor='yellow', alpha=0.7),
                        arrowprops=dict(arrowstyle='->', connectionstyle='arc3,rad=0', lw=2),
-                       fontsize=10, fontweight='bold')
+                       fontsize=10)
         
-        ax.set_xlabel('Principal Component', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Explained Variance Ratio', fontsize=12, fontweight='bold')
-        ax.set_title('PCA Scree Plot (K-mer Counts)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Principal Component', fontsize=12)
+        ax.set_ylabel('Explained Variance Ratio', fontsize=12)
+        ax.set_title('PCA Scree Plot (K-mer Counts)', fontsize=14)
         ax.legend(fontsize=11, loc='best')
-        ax.grid(True, alpha=0.3, zorder=1)
+        ax.grid(False, alpha=0.3, zorder=1)
         
         # Only show up to 20 components on x-axis for readability
         if len(x) <= 20:
@@ -393,7 +393,7 @@ class PCAAnalyzer:
         
         if save and output_path:
             path = os.path.join(output_path, 'pca_scree_plot.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -419,20 +419,20 @@ class PCAAnalyzer:
                            edgecolors='black', linewidth=0.5, vmin=0, vmax=1)
         
         ax.set_xlabel(f'PC{pc_x+1} ({explained_var[pc_x]:.1%} variance)', 
-                     fontsize=12, fontweight='bold')
+                     fontsize=12)
         ax.set_ylabel(f'PC{pc_y+1} ({explained_var[pc_y]:.1%} variance)',
-                     fontsize=12, fontweight='bold')
-        ax.set_title('PCA: K-mer Count Features', fontsize=14, fontweight='bold')
-        ax.grid(True, alpha=0.3)
+                     fontsize=12)
+        ax.set_title('PCA: K-mer Count Features', fontsize=14)
+        ax.grid(False, alpha=0.3)
         
         cbar = plt.colorbar(scatter, ax=ax)
-        cbar.set_label('Primase Binding Score', fontsize=12, fontweight='bold')
+        cbar.set_label('Primase Binding Score', fontsize=12)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, f'pca_2d_PC{pc_x+1}_PC{pc_y+1}.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -453,19 +453,19 @@ class PCAAnalyzer:
                            c=self.scores, cmap='RdYlGn', s=20, alpha=0.6,
                            edgecolors='black', linewidth=0.5, vmin=0, vmax=1)
         
-        ax.set_xlabel(f'PC1 ({explained_var[0]:.1%})', fontsize=11, fontweight='bold')
-        ax.set_ylabel(f'PC2 ({explained_var[1]:.1%})', fontsize=11, fontweight='bold')
-        ax.set_zlabel(f'PC3 ({explained_var[2]:.1%})', fontsize=11, fontweight='bold')
-        ax.set_title('PCA 3D: K-mer Count Features', fontsize=14, fontweight='bold')
+        ax.set_xlabel(f'PC1 ({explained_var[0]:.1%})', fontsize=11)
+        ax.set_ylabel(f'PC2 ({explained_var[1]:.1%})', fontsize=11)
+        ax.set_zlabel(f'PC3 ({explained_var[2]:.1%})', fontsize=11)
+        ax.set_title('PCA 3D: K-mer Count Features', fontsize=14)
         
         cbar = plt.colorbar(scatter, ax=ax, shrink=0.5, pad=0.1)
-        cbar.set_label('Primase Binding Score', fontsize=11, fontweight='bold')
+        cbar.set_label('Primase Binding Score', fontsize=11)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'pca_3d_plot.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -520,19 +520,19 @@ class PCAAnalyzer:
             ax.barh(range(len(top_features)), top_features['loading'],
                    color=colors, alpha=0.7, edgecolor='black')
             ax.set_yticks(range(len(top_features)))
-            ax.set_yticklabels(top_features['kmer'], fontsize=10, fontweight='bold')
-            ax.set_xlabel('Loading', fontsize=11, fontweight='bold')
+            ax.set_yticklabels(top_features['kmer'], fontsize=10)
+            ax.set_xlabel('Loading', fontsize=11)
             ax.set_title(f'PC{i+1} ({explained_var[i]:.1%} variance)',
-                        fontsize=12, fontweight='bold')
+                        fontsize=12)
             ax.axvline(0, color='black', linestyle='--', linewidth=1)
-            ax.grid(True, alpha=0.3, axis='x')
+            ax.grid(False, alpha=0.3, axis='x')
             ax.invert_yaxis()
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'pca_feature_importance.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig

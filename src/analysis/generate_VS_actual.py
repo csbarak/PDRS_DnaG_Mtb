@@ -1056,7 +1056,7 @@ Top enriched:
                 colors=['lightgreen'],
                 startangle=90
             )
-        ax1.set_title(f'Detection Rate: {found}/{total}', fontsize=12, fontweight='bold')
+        ax1.set_title(f'Detection Rate: {found}/{total}', fontsize=12)
         
         # 2. Quality distribution
         ax2 = fig.add_subplot(gs[0, 1])
@@ -1069,7 +1069,7 @@ Top enriched:
         
         bars = ax2.bar(range(len(categories)), counts, color=colors_qual, edgecolor='black')
         ax2.set_ylabel('Number of Centers', fontsize=10)
-        ax2.set_title('Quality Distribution', fontsize=12, fontweight='bold')
+        ax2.set_title('Quality Distribution', fontsize=12)
         ax2.set_xticks(range(len(categories)))
         ax2.set_xticklabels(categories, fontsize=8)
         ax2.set_ylim(0, max(counts) + 1)
@@ -1080,7 +1080,7 @@ Top enriched:
                 height = bar.get_height()
                 ax2.text(bar.get_x() + bar.get_width()/2., height,
                         f'{int(val)}',
-                        ha='center', va='bottom', fontsize=10, fontweight='bold')
+                        ha='center', va='bottom', fontsize=10)
         
         # 3. Success rate
         ax3 = fig.add_subplot(gs[0, 2])
@@ -1094,7 +1094,7 @@ Top enriched:
             colors=['lightgreen', 'lightcoral'],
             startangle=90
         )
-        ax3.set_title(f'Success Rate: {success}/{total}', fontsize=12, fontweight='bold')
+        ax3.set_title(f'Success Rate: {success}/{total}', fontsize=12)
         
         # 4. All centers ranked
         ax4 = fig.add_subplot(gs[1, :])
@@ -1118,7 +1118,7 @@ Top enriched:
         ax4.axhline(y=1.2, color='darkgreen', linestyle=':', linewidth=1.5, alpha=0.7, label='Strong (1.2x)')
         ax4.set_ylabel('Enrichment vs Background', fontsize=12)
         ax4.set_xlabel('Centers (sorted by enrichment)', fontsize=12)
-        ax4.set_title('RL Center Ranking by Enrichment', fontsize=14, fontweight='bold')
+        ax4.set_title('RL Center Ranking by Enrichment', fontsize=14)
         ax4.set_xticks(range(len(centers)))
         ax4.set_xticklabels(centers, rotation=45, fontsize=11)
         ax4.legend(fontsize=10)
@@ -1130,7 +1130,7 @@ Top enriched:
             ax4.text(bar.get_x() + bar.get_width()/2., height,
                     f'{val:.2f}x',
                     ha='center', va='bottom' if height > 0 else 'top',
-                    fontsize=9, fontweight='bold')
+                    fontsize=9)
         
         # 5. Top 3 performance
         ax5 = fig.add_subplot(gs[2, 0])
@@ -1142,7 +1142,7 @@ Top enriched:
         ax5.set_ylabel('Enrichment', fontsize=10)
         ax5.set_xlabel('Rank', fontsize=10)
         ax5.set_title(f'Top 3 Performance\nMean: {metrics["top3_mean"]:.2f}x', 
-                    fontsize=12, fontweight='bold')
+                    fontsize=12)
         ax5.set_xticks(x)
         ax5.set_xticklabels([f"{i+1}. {c}" for i, c in enumerate(top3['center'].tolist())], fontsize=9)
         ax5.legend(fontsize=8)
@@ -1153,7 +1153,7 @@ Top enriched:
             height = bar.get_height()
             ax5.text(bar.get_x() + bar.get_width()/2., height,
                     f'{val:.2f}x',
-                    ha='center', va='bottom', fontsize=9, fontweight='bold')
+                    ha='center', va='bottom', fontsize=9)
         
         # 6. Top vs Bottom comparison
         ax6 = fig.add_subplot(gs[2, 1])
@@ -1165,7 +1165,7 @@ Top enriched:
         ax6.axhline(y=1.0, color='black', linestyle='--', alpha=0.5, label='Background')
         ax6.set_ylabel('Mean Enrichment', fontsize=10)
         ax6.set_title(f'Gradient: {metrics["gradient_ratio"]:.2f}x', 
-                    fontsize=12, fontweight='bold')
+                    fontsize=12)
         ax6.legend(fontsize=8)
         ax6.grid(axis='y', alpha=0.3)
         
@@ -1174,7 +1174,7 @@ Top enriched:
             height = bar.get_height()
             ax6.text(bar.get_x() + bar.get_width()/2., height,
                     f'{height:.2f}x',
-                    ha='center', va='bottom', fontsize=10, fontweight='bold')
+                    ha='center', va='bottom', fontsize=10)
         
         # 7. Summary metrics table
         ax7 = fig.add_subplot(gs[2, 2])
@@ -1208,9 +1208,9 @@ Top enriched:
         table[(7, 0)].set_text_props(weight='bold')
         table[(7, 1)].set_text_props(weight='bold', color='darkgreen' if metrics['success_rate'] > 0.6 else 'darkred')
         
-        ax7.set_title('Performance Summary', fontsize=12, fontweight='bold', pad=20)
+        ax7.set_title('Performance Summary', fontsize=12, pad=20)
         
-        plt.suptitle('RL Pipeline Performance Assessment', fontsize=16, fontweight='bold', y=0.98)
+        plt.suptitle('RL Pipeline Performance Assessment', fontsize=16, y=0.98)
         
         return fig
 
@@ -1554,7 +1554,7 @@ Top enriched:
 #         ax1.axhline(y=1.0, color='black', linestyle='--', alpha=0.5, label='Expected (1.0x)')
 #         ax1.set_ylabel('Enrichment Fold', fontsize=10)
 #         ax1.set_xlabel('Trimer Index', fontsize=10)
-#         ax1.set_title('RL vs Random: Enrichment', fontsize=12, fontweight='bold')
+#         ax1.set_title('RL vs Random: Enrichment', fontsize=12)
 #         ax1.set_xticks(x)
 #         ax1.legend(fontsize=8)
 #         ax1.grid(axis='y', alpha=0.3)
@@ -1568,7 +1568,7 @@ Top enriched:
 #                     [rl_sig, rand_sig],
 #                     color=['darkgreen', 'gray'])
 #         ax2.set_ylabel('Significant Centers (p<0.05)', fontsize=10)
-#         ax2.set_title(f'Success Rate: {rl_sig}/8 vs {rand_sig}/8', fontsize=12, fontweight='bold')
+#         ax2.set_title(f'Success Rate: {rl_sig}/8 vs {rand_sig}/8', fontsize=12)
 #         ax2.set_ylim(0, 8)
         
 #         # Add value labels
@@ -1589,7 +1589,7 @@ Top enriched:
 #         ax3.axhline(y=1.0, color='black', linestyle='--', alpha=0.5)
 #         ax3.set_ylabel('Mean Enrichment', fontsize=10)
 #         ax3.set_title(f'Mean Enrichment: {rl_mean:.2f}x vs {rand_mean:.2f}x', 
-#                     fontsize=12, fontweight='bold')
+#                     fontsize=12)
         
 #         for bar in bars:
 #             height = bar.get_height()
@@ -1609,7 +1609,7 @@ Top enriched:
 #         ax4.axhline(y=1.0, color='black', linestyle='--', linewidth=2, label='Background')
 #         ax4.set_ylabel('Enrichment vs Background', fontsize=11)
 #         ax4.set_xlabel('Centers (sorted by enrichment)', fontsize=11)
-#         ax4.set_title('RL Center Ranking: Top 3 vs Bottom 3', fontsize=13, fontweight='bold')
+#         ax4.set_title('RL Center Ranking: Top 3 vs Bottom 3', fontsize=13)
 #         ax4.set_xticks(range(len(centers)))
 #         ax4.set_xticklabels(centers, rotation=45)
 #         ax4.legend()
@@ -1632,7 +1632,7 @@ Top enriched:
 #         bp['boxes'][1].set_facecolor('lightcoral')
 #         ax5.axhline(y=1.0, color='black', linestyle='--', alpha=0.5)
 #         ax5.set_ylabel('Enrichment', fontsize=10)
-#         ax5.set_title('Distribution Comparison', fontsize=12, fontweight='bold')
+#         ax5.set_title('Distribution Comparison', fontsize=12)
 #         ax5.grid(axis='y', alpha=0.3)
         
 #         # 6. Top 3 vs Bottom 3 - Sequences
@@ -1646,7 +1646,7 @@ Top enriched:
 #         ax6.bar(x + width/2, bottom_seqs, width, label='Bottom 3', color='lightcoral')
 #         ax6.set_ylabel('Number of Sequences', fontsize=10)
 #         ax6.set_xlabel('Rank', fontsize=10)
-#         ax6.set_title('Sequences per Center', fontsize=12, fontweight='bold')
+#         ax6.set_title('Sequences per Center', fontsize=12)
 #         ax6.set_xticks(x)
 #         ax6.set_xticklabels(['1st', '2nd', '3rd'])
 #         ax6.legend()
@@ -1683,9 +1683,9 @@ Top enriched:
 #             table[(0, i)].set_facecolor('#4CAF50')
 #             table[(0, i)].set_text_props(weight='bold', color='white')
         
-#         ax7.set_title('Summary Statistics', fontsize=12, fontweight='bold', pad=20)
+#         ax7.set_title('Summary Statistics', fontsize=12, pad=20)
         
-#         plt.suptitle('RL Prediction Quality Assessment', fontsize=16, fontweight='bold', y=0.98)
+#         plt.suptitle('RL Prediction Quality Assessment', fontsize=16, y=0.98)
         
 #         return fig
 

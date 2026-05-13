@@ -140,7 +140,7 @@ class ModelEvaluator:
                     xy=(0.05, 0.95), xycoords='axes fraction',
                     bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="gray", alpha=0.8))
         
-        plt.grid(True, alpha=0.3)
+        plt.grid(False, alpha=0.3)
         plt.show()
     
     def plot_residuals(self, y_true, y_pred, title="Residual Plot"):
@@ -168,7 +168,7 @@ class ModelEvaluator:
         ax1.set_xlabel("Predicted Values")
         ax1.set_ylabel("Residuals")
         ax1.set_title("Residuals vs Predicted Values")
-        ax1.grid(True, alpha=0.3)
+        ax1.grid(False, alpha=0.3)
         
         # Plot 2: Residuals Distribution
         sns.histplot(residuals, kde=True, ax=ax2, color='blue')
@@ -574,7 +574,7 @@ class ModelEvaluator:
             plt.tight_layout()
             if save_dir:
                 path = os.path.join(save_dir, "shap_summary_beeswarm.png")
-                plt.savefig(path, dpi=150, bbox_inches='tight')
+                plt.savefig(path, dpi=300, bbox_inches='tight')
                 print(f"  Saved: {path}")
                 plt.close()
             else:
@@ -589,7 +589,7 @@ class ModelEvaluator:
             plt.tight_layout()
             if save_dir:
                 path = os.path.join(save_dir, "shap_importance_bar.png")
-                plt.savefig(path, dpi=150, bbox_inches='tight')
+                plt.savefig(path, dpi=300, bbox_inches='tight')
                 print(f"  Saved: {path}")
                 plt.close()
             else:
@@ -671,7 +671,7 @@ class ModelEvaluator:
         if save_dir:
             os.makedirs(save_dir, exist_ok=True)
             path = os.path.join(save_dir, "permutation_importance.png")
-            plt.savefig(path, dpi=150, bbox_inches='tight')
+            plt.savefig(path, dpi=300, bbox_inches='tight')
             print(f"  Saved: {path}")
             plt.close()
             importance_df.to_csv(

@@ -3141,7 +3141,7 @@ class EdaWorkflowsMixin:
             ax.axhline(gc_val, color='green', linestyle=':', linewidth=1, alpha=0.5)
             ax.text(0.5, gc_val, f'  GC={gc_val}', fontsize=8, color='green', va='bottom')
 
-        plt.suptitle('DNA Shape Profiles: High vs Low Binders',
+        plt.suptitle('Stacking Geometry Profiles: High vs Low Binders',
                     fontsize=14, y=1.02)
         plt.tight_layout()
         for ext in ['png', 'svg']:
@@ -3181,7 +3181,7 @@ class EdaWorkflowsMixin:
                               arrowprops=dict(arrowstyle='->', color='black'))
 
         axes[-1].set_xlabel('Dinucleotide Step Position', fontsize=11)
-        plt.suptitle('DNA Shape Features — Correlation with Binding by Position',
+        plt.suptitle('Stacking Geometry — Correlation with Binding by Position',
                     fontsize=13, y=1.02)
         plt.tight_layout()
         for ext in ['png', 'svg']:
@@ -3222,7 +3222,7 @@ class EdaWorkflowsMixin:
                           transform=axes[idx].transAxes, va='top', ha='center', fontsize=9,
                           bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
 
-        plt.suptitle('DNA Shape at Center: GC Step vs Other Steps',
+        plt.suptitle('Stacking Geometry at Center: GC Step vs Other Steps',
                     fontsize=13, y=1.02)
         plt.tight_layout()
         for ext in ['png', 'svg']:
@@ -3273,7 +3273,7 @@ class EdaWorkflowsMixin:
         axes[0].set_yticklabels(top_shape.index, fontsize=9)
         axes[0].invert_yaxis()
         axes[0].set_xlabel('Mutual Information with Binding', fontsize=11)
-        axes[0].set_title('Top 20 Shape Features (MI Ranking)',
+        axes[0].set_title('Top 20 Stacking Features (MI Ranking)',
                          fontsize=12)
 
         # Legend
@@ -3299,14 +3299,14 @@ class EdaWorkflowsMixin:
                                     for n in combined.index], fontsize=9)
             axes[1].invert_yaxis()
             axes[1].set_xlabel('Mutual Information', fontsize=11)
-            axes[1].set_title('Shape (red) vs Existing (blue) Features',
+            axes[1].set_title('Stacking (red) vs Existing (blue) Features',
                              fontsize=12)
         else:
             axes[1].text(0.5, 0.5, 'No existing MI ranking found\nfor comparison',
                         transform=axes[1].transAxes, ha='center', va='center', fontsize=12)
             axes[1].set_title('Comparison Not Available', fontsize=12)
 
-        plt.suptitle('DNA Shape Features — Mutual Information with Binding',
+        plt.suptitle('Stacking Features — Mutual Information with Binding',
                     fontsize=14, y=1.02)
         plt.tight_layout()
         for ext in ['png', 'svg']:
@@ -3362,7 +3362,7 @@ class EdaWorkflowsMixin:
                 axes[idx].axvline(0.5, color='red', linestyle='--', alpha=0.5)
                 axes[idx].axvline(0.3, color='orange', linestyle='--', alpha=0.5)
 
-            plt.suptitle('Shape Feature Redundancy: Correlation with Top Existing Features\n'
+            plt.suptitle('Stacking Feature Redundancy: Correlation with Top Existing Features\n'
                         '(Red >0.5 = redundant, Green <0.3 = independent)',
                         fontsize=12, y=1.05)
             plt.tight_layout()
@@ -3417,7 +3417,7 @@ class EdaWorkflowsMixin:
                             fontsize=11)
                 ax.grid(False)
 
-        plt.suptitle('Center Shape Fingerprint: How Each Structural Parameter Relates to Binding',
+        plt.suptitle('Center Stacking Fingerprint: How Each Stacking Parameter Relates to Binding',
                     fontsize=13, y=1.02)
         plt.tight_layout()
         for ext in ['png', 'svg']:

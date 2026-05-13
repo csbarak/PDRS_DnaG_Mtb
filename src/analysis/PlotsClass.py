@@ -10,7 +10,7 @@ from itertools import product
 class DataVisualizer:
     """Class for visualizing DNA sequence data and model results."""
     
-    def __init__(self, figsize=(10, 6), style='whitegrid'):
+    def __init__(self, figsize=(10, 6), style='white'):
         """Initialize the visualizer with default settings."""
         self.figsize = figsize
         self.nucleotides = ['A', 'C', 'G', 'T']  # Added this line
@@ -96,7 +96,7 @@ class DataVisualizer:
         plt.ylabel(metric_name)
         plt.title(f'Train vs Validation {metric_name}')
         plt.legend()
-        plt.grid(True)
+        plt.grid(False)
         if display:
             plt.show()
         plt.close()

@@ -92,7 +92,7 @@ def plot_topk_overlap(df_ov: pd.DataFrame, title: str, out_path: Path) -> None:
     plt.xlabel("Top-k fraction")
     plt.ylabel("Overlap fraction")
     plt.title(title)
-    plt.grid(True, alpha=0.3)
+    plt.grid(False, alpha=0.3)
     plt.tight_layout()
     plt.savefig(out_path)
     plt.close()

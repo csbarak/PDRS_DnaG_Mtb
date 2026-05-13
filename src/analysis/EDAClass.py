@@ -117,7 +117,7 @@ class ExploratoryDataAnalysis:
         eda_dir = os.path.join(base, 'eda')
         os.makedirs(eda_dir, exist_ok=True)
         out_path = os.path.join(eda_dir, 'nucleotide_composition_distribution.png')
-        plt.savefig(out_path, dpi=160)
+        plt.savefig(out_path, dpi=300)
         plt.close()
         print(f"Saved composition distribution plot to {out_path}")
     
@@ -248,13 +248,13 @@ class ExploratoryDataAnalysis:
             
             ax.set_xlabel(f'{nuc.split("_")[0]} Fraction', fontsize=11)
             ax.set_ylabel('Score', fontsize=11)
-            ax.set_title(f'{nuc.split("_")[0]} Content vs Score', fontsize=12, fontweight='bold')
+            ax.set_title(f'{nuc.split("_")[0]} Content vs Score', fontsize=12)
             ax.legend()
-            ax.grid(True, alpha=0.3)
+            ax.grid(False, alpha=0.3)
         
         plt.tight_layout()
         out_path = os.path.join(eda_dir, 'nucleotide_score_scatter.png')
-        plt.savefig(out_path, dpi=160)
+        plt.savefig(out_path, dpi=300)
         plt.close()
         print(f"Saved scatter plots to {out_path}")
     
@@ -288,13 +288,13 @@ class ExploratoryDataAnalysis:
             ax.set_ylabel(f'{nuc.split("_")[0]} Fraction', fontsize=11)
             ax.set_xlabel('Score Group', fontsize=11)
             ax.set_title(f'{nuc.split("_")[0]} Content: High vs Low Score', 
-                        fontsize=12, fontweight='bold')
+                        fontsize=12)
             ax.legend()
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         out_path = os.path.join(eda_dir, 'nucleotide_score_boxplots.png')
-        plt.savefig(out_path, dpi=160)
+        plt.savefig(out_path, dpi=300)
         plt.close()
         print(f"Saved boxplots to {out_path}")
     
@@ -945,7 +945,7 @@ class ExploratoryDataAnalysis:
         plt.ylabel("Score")
         plt.title("Scores by background group")
         plt.tight_layout()
-        plt.savefig(boxplot_path, dpi=160)
+        plt.savefig(boxplot_path, dpi=300)
         plt.close()
 
         print(f"Saved summary to {summary_path}")
@@ -1685,7 +1685,7 @@ class ExploratoryDataAnalysis:
         )
         if save:
             path1 = os.path.join(output_path, "dinucleotide_comparison.png")
-            fig1.savefig(path1, dpi=150, bbox_inches='tight')
+            fig1.savefig(path1, dpi=300, bbox_inches='tight')
             plot_paths['dinucleotide'] = str(path1)
             if verbose:
                 print(f"✓ Saved dinucleotide plot: {path1}")
@@ -1699,7 +1699,7 @@ class ExploratoryDataAnalysis:
         )
         if save:
             path2 = os.path.join(output_path, "trinucleotide_comparison_top20.png")
-            fig2.savefig(path2, dpi=150, bbox_inches='tight')
+            fig2.savefig(path2, dpi=300, bbox_inches='tight')
             plot_paths['trinucleotide_top'] = str(path2)
             if verbose:
                 print(f"✓ Saved trinucleotide top plot: {path2}")
@@ -1713,7 +1713,7 @@ class ExploratoryDataAnalysis:
         )
         if save:
             path3 = os.path.join(output_path, "trinucleotide_comparison_bottom20.png")
-            fig3.savefig(path3, dpi=150, bbox_inches='tight')
+            fig3.savefig(path3, dpi=300, bbox_inches='tight')
             plot_paths['trinucleotide_bottom'] = str(path3)
             if verbose:
                 print(f"✓ Saved trinucleotide bottom plot: {path3}")
@@ -1726,7 +1726,7 @@ class ExploratoryDataAnalysis:
         )
         if save:
             path4 = os.path.join(output_path, "kmer_heatmap_comparison.png")
-            fig4.savefig(path4, dpi=150, bbox_inches='tight')
+            fig4.savefig(path4, dpi=300, bbox_inches='tight')
             plot_paths['heatmap'] = str(path4)
             if verbose:
                 print(f"✓ Saved heatmap: {path4}")
@@ -1875,18 +1875,18 @@ class ExploratoryDataAnalysis:
         Private helper method.
         """
         fig, axes = plt.subplots(2, 2, figsize=(18, 12))
-        fig.suptitle(title, fontsize=16, fontweight='bold', y=0.995)
+        fig.suptitle(title, fontsize=16, y=0.995)
         
         # Plot 1: Median scores bar chart
         ax1 = axes[0, 0]
         colors = ['#4ECDC4' if ms > 0.5 else '#FF6B6B' for ms in stats_df['median_score']]
         ax1.barh(range(len(stats_df)), stats_df['median_score'], color=colors, alpha=0.7, edgecolor='black')
         ax1.set_yticks(range(len(stats_df)))
-        ax1.set_yticklabels(stats_df['kmer'], fontsize=9, fontweight='bold')
-        ax1.set_xlabel('Median Score', fontsize=11, fontweight='bold')
-        ax1.set_title(f'{kmer_type} Median Scores', fontsize=12, fontweight='bold', pad=10)
+        ax1.set_yticklabels(stats_df['kmer'], fontsize=9)
+        ax1.set_xlabel('Median Score', fontsize=11)
+        ax1.set_title(f'{kmer_type} Median Scores', fontsize=12, pad=10)
         ax1.axvline(0.5, color='black', linestyle='--', linewidth=1, alpha=0.5)
-        ax1.grid(True, alpha=0.3, axis='x')
+        ax1.grid(False, alpha=0.3, axis='x')
         ax1.invert_yaxis()
         
         # Plot 2: Mean vs Median scatter
@@ -1900,31 +1900,31 @@ class ExploratoryDataAnalysis:
         max_val = max(stats_df['median_score'].max(), stats_df['mean_score'].max())
         ax2.plot([0, max_val], [0, max_val], 'k--', linewidth=1, alpha=0.5)
         
-        ax2.set_xlabel('Median Score', fontsize=11, fontweight='bold')
-        ax2.set_ylabel('Mean Score', fontsize=11, fontweight='bold')
-        ax2.set_title('Mean vs Median (size = n_sequences)', fontsize=12, fontweight='bold', pad=10)
-        ax2.grid(True, alpha=0.3)
+        ax2.set_xlabel('Median Score', fontsize=11)
+        ax2.set_ylabel('Mean Score', fontsize=11)
+        ax2.set_title('Mean vs Median (size = n_sequences)', fontsize=12, pad=10)
+        ax2.grid(False, alpha=0.3)
         plt.colorbar(scatter, ax=ax2, label='Median Score')
         
         # Annotate extremes
         for idx, row in stats_df.head(3).iterrows():
             ax2.annotate(row['kmer'], (row['median_score'], row['mean_score']),
                         xytext=(5, 5), textcoords='offset points',
-                        fontsize=9, fontweight='bold', color='#4ECDC4')
+                        fontsize=9, color='#4ECDC4')
         for idx, row in stats_df.tail(3).iterrows():
             ax2.annotate(row['kmer'], (row['median_score'], row['mean_score']),
                         xytext=(5, 5), textcoords='offset points',
-                        fontsize=9, fontweight='bold', color='#FF6B6B')
+                        fontsize=9, color='#FF6B6B')
         
         # Plot 3: Number of sequences per k-mer
         ax3 = axes[1, 0]
         ax3.barh(range(len(stats_df)), stats_df['n_sequences'], 
                 color='#95E1D3', alpha=0.7, edgecolor='black')
         ax3.set_yticks(range(len(stats_df)))
-        ax3.set_yticklabels(stats_df['kmer'], fontsize=9, fontweight='bold')
-        ax3.set_xlabel('Number of Sequences', fontsize=11, fontweight='bold')
-        ax3.set_title(f'{kmer_type} Occurrence Count', fontsize=12, fontweight='bold', pad=10)
-        ax3.grid(True, alpha=0.3, axis='x')
+        ax3.set_yticklabels(stats_df['kmer'], fontsize=9)
+        ax3.set_xlabel('Number of Sequences', fontsize=11)
+        ax3.set_title(f'{kmer_type} Occurrence Count', fontsize=12, pad=10)
+        ax3.grid(False, alpha=0.3, axis='x')
         ax3.invert_yaxis()
         
         # Plot 4: IQR visualization
@@ -1940,10 +1940,10 @@ class ExploratoryDataAnalysis:
                     color='gray', linewidth=1, alpha=0.5, zorder=1)
         
         ax4.set_yticks(range(len(stats_df.head(10))))
-        ax4.set_yticklabels(stats_df.head(10)['kmer'], fontsize=9, fontweight='bold')
-        ax4.set_xlabel('Score Distribution', fontsize=11, fontweight='bold')
-        ax4.set_title(f'Top 10 {kmer_type}s - Score Distribution', fontsize=12, fontweight='bold', pad=10)
-        ax4.grid(True, alpha=0.3, axis='x')
+        ax4.set_yticklabels(stats_df.head(10)['kmer'], fontsize=9)
+        ax4.set_xlabel('Score Distribution', fontsize=11)
+        ax4.set_title(f'Top 10 {kmer_type}s - Score Distribution', fontsize=12, pad=10)
+        ax4.grid(False, alpha=0.3, axis='x')
         ax4.invert_yaxis()
         
         # Legend
@@ -1965,7 +1965,7 @@ class ExploratoryDataAnalysis:
         Private helper method.
         """
         fig, axes = plt.subplots(2, 2, figsize=(16, 14))
-        fig.suptitle('K-mer Median Scores Heatmaps', fontsize=16, fontweight='bold', y=0.995)
+        fig.suptitle('K-mer Median Scores Heatmaps', fontsize=16, y=0.995)
         
         nucleotides = ['A', 'C', 'G', 'T']
         
@@ -1982,17 +1982,17 @@ class ExploratoryDataAnalysis:
         im1 = ax1.imshow(dinuc_matrix, cmap='RdYlGn', aspect='auto', vmin=0, vmax=1)
         ax1.set_xticks(range(4))
         ax1.set_yticks(range(4))
-        ax1.set_xticklabels(nucleotides, fontsize=11, fontweight='bold')
-        ax1.set_yticklabels(nucleotides, fontsize=11, fontweight='bold')
-        ax1.set_xlabel('Second Nucleotide', fontsize=11, fontweight='bold')
-        ax1.set_ylabel('First Nucleotide', fontsize=11, fontweight='bold')
-        ax1.set_title('Dinucleotides - Median Score Heatmap', fontsize=12, fontweight='bold', pad=10)
+        ax1.set_xticklabels(nucleotides, fontsize=11)
+        ax1.set_yticklabels(nucleotides, fontsize=11)
+        ax1.set_xlabel('Second Nucleotide', fontsize=11)
+        ax1.set_ylabel('First Nucleotide', fontsize=11)
+        ax1.set_title('Dinucleotides - Median Score Heatmap', fontsize=12, pad=10)
         plt.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04, label='Median Score')
         
         for i in range(4):
             for j in range(4):
                 ax1.text(j, i, f'{dinuc_matrix[i, j]:.3f}',
-                        ha="center", va="center", color="black", fontsize=9, fontweight='bold')
+                        ha="center", va="center", color="black", fontsize=9)
         
         # Dinucleotides - Number of sequences
         ax2 = axes[0, 1]
@@ -2006,17 +2006,17 @@ class ExploratoryDataAnalysis:
         im2 = ax2.imshow(dinuc_count_matrix, cmap='Blues', aspect='auto')
         ax2.set_xticks(range(4))
         ax2.set_yticks(range(4))
-        ax2.set_xticklabels(nucleotides, fontsize=11, fontweight='bold')
-        ax2.set_yticklabels(nucleotides, fontsize=11, fontweight='bold')
-        ax2.set_xlabel('Second Nucleotide', fontsize=11, fontweight='bold')
-        ax2.set_ylabel('First Nucleotide', fontsize=11, fontweight='bold')
-        ax2.set_title('Dinucleotides - Sequence Count Heatmap', fontsize=12, fontweight='bold', pad=10)
+        ax2.set_xticklabels(nucleotides, fontsize=11)
+        ax2.set_yticklabels(nucleotides, fontsize=11)
+        ax2.set_xlabel('Second Nucleotide', fontsize=11)
+        ax2.set_ylabel('First Nucleotide', fontsize=11)
+        ax2.set_title('Dinucleotides - Sequence Count Heatmap', fontsize=12, pad=10)
         plt.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04, label='N Sequences')
         
         for i in range(4):
             for j in range(4):
                 ax2.text(j, i, f'{int(dinuc_count_matrix[i, j])}',
-                        ha="center", va="center", color="black", fontsize=9, fontweight='bold')
+                        ha="center", va="center", color="black", fontsize=9)
         
         # Trinucleotides - Top 20 by median score
         ax3 = axes[1, 0]
@@ -2024,10 +2024,10 @@ class ExploratoryDataAnalysis:
         ax3.barh(range(len(top_trinucs)), top_trinucs['median_score'], 
                 color='#4ECDC4', alpha=0.7, edgecolor='black')
         ax3.set_yticks(range(len(top_trinucs)))
-        ax3.set_yticklabels(top_trinucs['kmer'], fontsize=9, fontweight='bold')
-        ax3.set_xlabel('Median Score', fontsize=11, fontweight='bold')
-        ax3.set_title('Top 20 Trinucleotides by Median Score', fontsize=12, fontweight='bold', pad=10)
-        ax3.grid(True, alpha=0.3, axis='x')
+        ax3.set_yticklabels(top_trinucs['kmer'], fontsize=9)
+        ax3.set_xlabel('Median Score', fontsize=11)
+        ax3.set_title('Top 20 Trinucleotides by Median Score', fontsize=12, pad=10)
+        ax3.grid(False, alpha=0.3, axis='x')
         ax3.invert_yaxis()
         
         # Trinucleotides - Bottom 20 by median score
@@ -2036,10 +2036,10 @@ class ExploratoryDataAnalysis:
         ax4.barh(range(len(bottom_trinucs)), bottom_trinucs['median_score'],
                 color='#FF6B6B', alpha=0.7, edgecolor='black')
         ax4.set_yticks(range(len(bottom_trinucs)))
-        ax4.set_yticklabels(bottom_trinucs['kmer'], fontsize=9, fontweight='bold')
-        ax4.set_xlabel('Median Score', fontsize=11, fontweight='bold')
-        ax4.set_title('Bottom 20 Trinucleotides by Median Score', fontsize=12, fontweight='bold', pad=10)
-        ax4.grid(True, alpha=0.3, axis='x')
+        ax4.set_yticklabels(bottom_trinucs['kmer'], fontsize=9)
+        ax4.set_xlabel('Median Score', fontsize=11)
+        ax4.set_title('Bottom 20 Trinucleotides by Median Score', fontsize=12, pad=10)
+        ax4.grid(False, alpha=0.3, axis='x')
         ax4.invert_yaxis()
         
         plt.tight_layout()
@@ -2265,7 +2265,7 @@ class ExploratoryDataAnalysis:
             )
             if save:
                 path_top = os.path.join(output_path, f"{name}_top_scatter.png")
-                fig_top.savefig(path_top, dpi=150, transparent=transparent_bg, bbox_inches='tight')
+                fig_top.savefig(path_top, dpi=300, transparent=transparent_bg, bbox_inches='tight')
                 plot_paths[f'{name}_top'] = path_top
                 if verbose:
                     print(f"    ✓ {name}_top_scatter.png")
@@ -2276,7 +2276,7 @@ class ExploratoryDataAnalysis:
             )
             if save:
                 path_bottom = os.path.join(output_path, f"{name}_bottom_scatter.png")
-                fig_bottom.savefig(path_bottom, dpi=150, transparent=transparent_bg, bbox_inches='tight')
+                fig_bottom.savefig(path_bottom, dpi=300, transparent=transparent_bg, bbox_inches='tight')
                 plot_paths[f'{name}_bottom'] = path_bottom
                 if verbose:
                     print(f"    ✓ {name}_bottom_scatter.png")
@@ -2286,7 +2286,7 @@ class ExploratoryDataAnalysis:
             fig4 = self._plot_fraction_correlation_heatmap(all_correlations[2])
             if save:
                 path4 = os.path.join(output_path, "correlation_heatmap.png")
-                fig4.savefig(path4, dpi=150, transparent=transparent_bg, bbox_inches='tight')
+                fig4.savefig(path4, dpi=300, transparent=transparent_bg, bbox_inches='tight')
                 plot_paths['heatmap'] = path4
                 if verbose:
                     print(f"✓ Saved: {path4}")
@@ -2320,18 +2320,18 @@ class ExploratoryDataAnalysis:
     def _plot_kmer_fraction_correlations(self, dinuc_df, trinuc_df):
         """Plot correlation bar charts"""
         fig, axes = plt.subplots(2, 2, figsize=(18, 12))
-        fig.suptitle('K-mer Fraction-Score Correlations', fontsize=16, fontweight='bold')
+        fig.suptitle('K-mer Fraction-Score Correlations', fontsize=16)
         
         # Dinuc - all
         ax1 = axes[0, 0]
         colors = ['#4ECDC4' if r > 0 else '#FF6B6B' for r in dinuc_df['pearson_r']]
         ax1.barh(range(len(dinuc_df)), dinuc_df['pearson_r'], color=colors, alpha=0.7, edgecolor='black')
         ax1.set_yticks(range(len(dinuc_df)))
-        ax1.set_yticklabels(dinuc_df['kmer'], fontsize=14, fontweight='bold')  # Increased from 9 to 14
-        ax1.set_xlabel('Pearson Correlation', fontsize=12, fontweight='bold')
-        ax1.set_title('Dinucleotides - All', fontsize=13, fontweight='bold')
+        ax1.set_yticklabels(dinuc_df['kmer'], fontsize=14)  # Increased from 9 to 14
+        ax1.set_xlabel('Pearson Correlation', fontsize=12)
+        ax1.set_title('Dinucleotides - All', fontsize=13)
         ax1.axvline(0, color='black', linestyle='--', linewidth=1)
-        ax1.grid(True, alpha=0.3, axis='x')
+        ax1.grid(False, alpha=0.3, axis='x')
         ax1.invert_yaxis()
         
         # Dinuc - significant only (p<0.05)
@@ -2341,11 +2341,11 @@ class ExploratoryDataAnalysis:
             colors2 = ['#4ECDC4' if r > 0 else '#FF6B6B' for r in dinuc_sig['pearson_r']]
             ax2.barh(range(len(dinuc_sig)), dinuc_sig['pearson_r'], color=colors2, alpha=0.7, edgecolor='black')
             ax2.set_yticks(range(len(dinuc_sig)))
-            ax2.set_yticklabels(dinuc_sig['kmer'], fontsize=14, fontweight='bold')  # Increased from 9 to 14
-            ax2.set_xlabel('Pearson Correlation', fontsize=12, fontweight='bold')
-            ax2.set_title(f'Dinucleotides - Significant (p<0.05, n={len(dinuc_sig)})', fontsize=13, fontweight='bold')
+            ax2.set_yticklabels(dinuc_sig['kmer'], fontsize=14)  # Increased from 9 to 14
+            ax2.set_xlabel('Pearson Correlation', fontsize=12)
+            ax2.set_title(f'Dinucleotides - Significant (p<0.05, n={len(dinuc_sig)})', fontsize=13)
             ax2.axvline(0, color='black', linestyle='--', linewidth=1)
-            ax2.grid(True, alpha=0.3, axis='x')
+            ax2.grid(False, alpha=0.3, axis='x')
             ax2.invert_yaxis()
         
         # Trinuc - top 20
@@ -2354,10 +2354,10 @@ class ExploratoryDataAnalysis:
         ax3.barh(range(len(trinuc_top)), trinuc_top['pearson_r'], 
                 color='#4ECDC4', alpha=0.7, edgecolor='black')
         ax3.set_yticks(range(len(trinuc_top)))
-        ax3.set_yticklabels(trinuc_top['kmer'], fontsize=14, fontweight='bold')  # Increased from 9 to 14
-        ax3.set_xlabel('Pearson Correlation', fontsize=12, fontweight='bold')
-        ax3.set_title('Top 20 Trinucleotides (Positive)', fontsize=13, fontweight='bold')
-        ax3.grid(True, alpha=0.3, axis='x')
+        ax3.set_yticklabels(trinuc_top['kmer'], fontsize=14)  # Increased from 9 to 14
+        ax3.set_xlabel('Pearson Correlation', fontsize=12)
+        ax3.set_title('Top 20 Trinucleotides (Positive)', fontsize=13)
+        ax3.grid(False, alpha=0.3, axis='x')
         ax3.invert_yaxis()
         
         # Trinuc - bottom 20
@@ -2366,10 +2366,10 @@ class ExploratoryDataAnalysis:
         ax4.barh(range(len(trinuc_bottom)), trinuc_bottom['pearson_r'],
                 color='#FF6B6B', alpha=0.7, edgecolor='black')
         ax4.set_yticks(range(len(trinuc_bottom)))
-        ax4.set_yticklabels(trinuc_bottom['kmer'], fontsize=14, fontweight='bold')  # Increased from 9 to 14
-        ax4.set_xlabel('Pearson Correlation', fontsize=12, fontweight='bold')
-        ax4.set_title('Bottom 20 Trinucleotides (Negative)', fontsize=13, fontweight='bold')
-        ax4.grid(True, alpha=0.3, axis='x')
+        ax4.set_yticklabels(trinuc_bottom['kmer'], fontsize=14)  # Increased from 9 to 14
+        ax4.set_xlabel('Pearson Correlation', fontsize=12)
+        ax4.set_title('Bottom 20 Trinucleotides (Negative)', fontsize=13)
+        ax4.grid(False, alpha=0.3, axis='x')
         ax4.invert_yaxis()
         
         plt.tight_layout()
@@ -2379,7 +2379,7 @@ class ExploratoryDataAnalysis:
     def _plot_kmer_fraction_scatter_top(self, fractions_df, corr_df, scores):
         """Scatter plots for top k-mers (X=fraction, Y=score)"""
         fig, axes = plt.subplots(3, 3, figsize=(18, 16))
-        fig.suptitle('Top 9 Trinucleotides: Fraction vs Score', fontsize=16, fontweight='bold')
+        fig.suptitle('Top 9 Trinucleotides: Fraction vs Score', fontsize=16)
         
         top_kmers = corr_df.head(9)['kmer'].tolist()
         
@@ -2396,10 +2396,10 @@ class ExploratoryDataAnalysis:
             p = np.poly1d(z)
             ax.plot(sorted(fracs), p(sorted(fracs)), "r--", linewidth=2, alpha=0.8)
             
-            ax.set_xlabel(f'{kmer} Fraction', fontsize=10, fontweight='bold')
-            ax.set_ylabel('Score', fontsize=10, fontweight='bold')
-            ax.set_title(f'{kmer}: r={corr:.3f}, p={pval:.2e}', fontsize=11, fontweight='bold')
-            ax.grid(True, alpha=0.3)
+            ax.set_xlabel(f'{kmer} Fraction', fontsize=10)
+            ax.set_ylabel('Score', fontsize=10)
+            ax.set_title(f'{kmer}: r={corr:.3f}, p={pval:.2e}', fontsize=11)
+            ax.grid(False, alpha=0.3)
         
         plt.tight_layout()
         return fig
@@ -2408,7 +2408,7 @@ class ExploratoryDataAnalysis:
     def _plot_kmer_fraction_scatter_bottom(self, fractions_df, corr_df, scores):
         """Scatter plots for bottom k-mers (X=fraction, Y=score)"""
         fig, axes = plt.subplots(3, 3, figsize=(18, 16))
-        fig.suptitle('Bottom 9 Trinucleotides: Fraction vs Score', fontsize=16, fontweight='bold')
+        fig.suptitle('Bottom 9 Trinucleotides: Fraction vs Score', fontsize=16)
         
         bottom_kmers = corr_df.tail(9)['kmer'].tolist()
         
@@ -2425,10 +2425,10 @@ class ExploratoryDataAnalysis:
             p = np.poly1d(z)
             ax.plot(sorted(fracs), p(sorted(fracs)), "r--", linewidth=2, alpha=0.8)
             
-            ax.set_xlabel(f'{kmer} Fraction', fontsize=10, fontweight='bold')
-            ax.set_ylabel('Score', fontsize=10, fontweight='bold')
-            ax.set_title(f'{kmer}: r={corr:.3f}, p={pval:.2e}', fontsize=11, fontweight='bold')
-            ax.grid(True, alpha=0.3)
+            ax.set_xlabel(f'{kmer} Fraction', fontsize=10)
+            ax.set_ylabel('Score', fontsize=10)
+            ax.set_title(f'{kmer}: r={corr:.3f}, p={pval:.2e}', fontsize=11)
+            ax.grid(False, alpha=0.3)
         
         plt.tight_layout()
         return fig
@@ -2451,22 +2451,22 @@ class ExploratoryDataAnalysis:
         im = ax.imshow(corr_matrix, cmap='RdBu_r', aspect='auto', vmin=-1, vmax=1)
         ax.set_xticks(range(4))
         ax.set_yticks(range(4))
-        ax.set_xticklabels(nucleotides, fontsize=12, fontweight='bold')
-        ax.set_yticklabels(nucleotides, fontsize=12, fontweight='bold')
-        ax.set_xlabel('Second Nucleotide', fontsize=13, fontweight='bold')
-        ax.set_ylabel('First Nucleotide', fontsize=13, fontweight='bold')
-        ax.set_title('Dinucleotide Fraction-Score Correlation Heatmap', fontsize=14, fontweight='bold', pad=15)
+        ax.set_xticklabels(nucleotides, fontsize=12)
+        ax.set_yticklabels(nucleotides, fontsize=12)
+        ax.set_xlabel('Second Nucleotide', fontsize=13)
+        ax.set_ylabel('First Nucleotide', fontsize=13)
+        ax.set_title('Dinucleotide Fraction-Score Correlation Heatmap', fontsize=14, pad=15)
         
         # Colorbar
         cbar = plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-        cbar.set_label('Pearson Correlation', fontsize=12, fontweight='bold')
+        cbar.set_label('Pearson Correlation', fontsize=12)
         
         # Add values
         for i in range(4):
             for j in range(4):
                 text_color = 'white' if abs(corr_matrix[i, j]) > 0.5 else 'black'
                 ax.text(j, i, f'{corr_matrix[i, j]:.3f}',
-                        ha="center", va="center", color=text_color, fontsize=10, fontweight='bold')
+                        ha="center", va="center", color=text_color, fontsize=10)
         
         plt.tight_layout()
         return fig
@@ -2937,7 +2937,7 @@ class ExploratoryDataAnalysis:
         fig1 = self._plot_best_combos_by_upgrade(best_combos_df)
         if save:
             path1 = os.path.join(output_path, "best_combo_by_upgrade.png")
-            fig1.savefig(path1, dpi=150, bbox_inches='tight')
+            fig1.savefig(path1, dpi=300, bbox_inches='tight')
             plot_paths['best_combos'] = path1
             if verbose:
                 print(f"✓ Saved: {path1}")
@@ -2947,7 +2947,7 @@ class ExploratoryDataAnalysis:
         fig2 = self._plot_center_summary_upgrade(center_summary_df)
         if save:
             path2 = os.path.join(output_path, "center_summary_upgrade.png")
-            fig2.savefig(path2, dpi=150, bbox_inches='tight')
+            fig2.savefig(path2, dpi=300, bbox_inches='tight')
             plot_paths['center_summary'] = path2
             if verbose:
                 print(f"✓ Saved: {path2}")
@@ -2957,7 +2957,7 @@ class ExploratoryDataAnalysis:
         fig3 = self._plot_kmer_enrichment(kmer_enrichment_df)
         if save:
             path3 = os.path.join(output_path, "kmer_enrichment.png")
-            fig3.savefig(path3, dpi=150, bbox_inches='tight')
+            fig3.savefig(path3, dpi=300, bbox_inches='tight')
             plot_paths['kmer_enrichment'] = path3
             if verbose:
                 print(f"✓ Saved: {path3}")
@@ -3005,7 +3005,7 @@ class ExploratoryDataAnalysis:
         """
         fig, axes = plt.subplots(2, 2, figsize=(20, 16))
         fig.suptitle('Best Combo Per Center - Sorted by UPGRADE (75th percentile)', 
-                    fontsize=16, fontweight='bold')
+                    fontsize=16)
         
         top20 = df.head(20)
         
@@ -3021,11 +3021,11 @@ class ExploratoryDataAnalysis:
                 color='#4ECDC4', alpha=0.9, edgecolor='black', label='UPGRADE')
         
         ax1.set_yticks(range(len(top20)))
-        ax1.set_yticklabels(labels, fontsize=9, fontweight='bold')
-        ax1.set_xlabel('Score', fontsize=11, fontweight='bold')
-        ax1.set_title('🚀 Top 20 by UPGRADE (Baseline → Best)', fontsize=12, fontweight='bold')
+        ax1.set_yticklabels(labels, fontsize=9)
+        ax1.set_xlabel('Score', fontsize=11)
+        ax1.set_title('🚀 Top 20 by UPGRADE (Baseline → Best)', fontsize=12)
         ax1.legend(fontsize=10, loc='lower right')
-        ax1.grid(True, alpha=0.3, axis='x')
+        ax1.grid(False, alpha=0.3, axis='x')
         ax1.invert_yaxis()
         
         # Add upgrade values
@@ -3033,7 +3033,7 @@ class ExploratoryDataAnalysis:
             upgrade = row['upgrade']
             final_score = row['median_score']
             ax1.text(final_score, i, f' +{upgrade:.3f}', va='center', fontsize=8, 
-                    fontweight='bold', color='darkgreen')
+                    color='darkgreen')
         
         # Plot 2: UPGRADE magnitude only
         ax2 = axes[0, 1]
@@ -3042,14 +3042,14 @@ class ExploratoryDataAnalysis:
                 color=colors_upgrade, alpha=0.7, edgecolor='black')
         ax2.set_yticks(range(len(top20)))
         ax2.set_yticklabels([f"{row['center']}+{row['kmer']}" for _, row in top20.iterrows()], 
-                            fontsize=9, fontweight='bold')
-        ax2.set_xlabel('UPGRADE (Best - Baseline)', fontsize=11, fontweight='bold')
-        ax2.set_title('🔥 UPGRADE Magnitude', fontsize=12, fontweight='bold')
-        ax2.grid(True, alpha=0.3, axis='x')
+                            fontsize=9)
+        ax2.set_xlabel('UPGRADE (Best - Baseline)', fontsize=11)
+        ax2.set_title('🔥 UPGRADE Magnitude', fontsize=12)
+        ax2.grid(False, alpha=0.3, axis='x')
         ax2.invert_yaxis()
         
         for i, val in enumerate(top20['upgrade']):
-            ax2.text(val, i, f' +{val:.3f}', va='center', fontsize=8, fontweight='bold')
+            ax2.text(val, i, f' +{val:.3f}', va='center', fontsize=8)
         
         # Plot 3: Table with details
         ax3 = axes[1, 0]
@@ -3088,17 +3088,17 @@ class ExploratoryDataAnalysis:
             else:
                 table[(i, 4)].set_facecolor('#95E1D3')
         
-        ax3.set_title('Top 15 Centers - Details', fontsize=12, fontweight='bold', pad=20)
+        ax3.set_title('Top 15 Centers - Details', fontsize=12, pad=20)
         
         # Plot 4: Baseline vs Upgrade scatter
         ax4 = axes[1, 1]
         scatter = ax4.scatter(df['baseline_median'], df['upgrade'],
                             s=100, alpha=0.6, c=df['upgrade'], cmap='YlGn',
                             edgecolors='black', linewidth=1, vmin=0, vmax=df['upgrade'].max())
-        ax4.set_xlabel('Baseline Score', fontsize=11, fontweight='bold')
-        ax4.set_ylabel('UPGRADE (Best - Baseline)', fontsize=11, fontweight='bold')
-        ax4.set_title('Baseline vs UPGRADE ("Norah shenidleket")', fontsize=12, fontweight='bold')
-        ax4.grid(True, alpha=0.3)
+        ax4.set_xlabel('Baseline Score', fontsize=11)
+        ax4.set_ylabel('UPGRADE (Best - Baseline)', fontsize=11)
+        ax4.set_title('Baseline vs UPGRADE ("Norah shenidleket")', fontsize=12)
+        ax4.grid(False, alpha=0.3)
         cbar = plt.colorbar(scatter, ax=ax4, label='UPGRADE')
         
         # Annotate top 5 by upgrade
@@ -3106,7 +3106,7 @@ class ExploratoryDataAnalysis:
             ax4.annotate(f"{row['center']}+{row['kmer']}\n+{row['upgrade']:.3f}", 
                         (row['baseline_median'], row['upgrade']),
                         xytext=(5, 5), textcoords='offset points',
-                        fontsize=7, fontweight='bold', color='darkgreen',
+                        fontsize=7, color='darkgreen',
                         bbox=dict(boxstyle='round,pad=0.3', facecolor='yellow', alpha=0.3))
         
         plt.tight_layout()
@@ -3121,7 +3121,7 @@ class ExploratoryDataAnalysis:
         """
         fig, axes = plt.subplots(2, 2, figsize=(20, 16))
         fig.suptitle('Centers Ranked by UPGRADE (Best - Baseline)', 
-                    fontsize=16, fontweight='bold')
+                    fontsize=16)
         
         df_sorted = df.sort_values('upgrade', ascending=False)
         top20 = df_sorted.head(20)
@@ -3139,11 +3139,11 @@ class ExploratoryDataAnalysis:
                 height=width, color='#FF6B6B', alpha=0.7, edgecolor='black', label='Worst k-mer')
         
         ax1.set_yticks(x)
-        ax1.set_yticklabels(top20['center'], fontsize=9, fontweight='bold')
-        ax1.set_xlabel('Median Score', fontsize=11, fontweight='bold')
-        ax1.set_title('Top 20 Centers by UPGRADE', fontsize=12, fontweight='bold')
+        ax1.set_yticklabels(top20['center'], fontsize=9)
+        ax1.set_xlabel('Median Score', fontsize=11)
+        ax1.set_title('Top 20 Centers by UPGRADE', fontsize=12)
         ax1.legend(fontsize=9, loc='lower right')
-        ax1.grid(True, alpha=0.3, axis='x')
+        ax1.grid(False, alpha=0.3, axis='x')
         ax1.invert_yaxis()
         
         # Plot 2: UPGRADE magnitude (primary metric!)
@@ -3151,15 +3151,15 @@ class ExploratoryDataAnalysis:
         colors = ['#00D9A3' if u > 0.2 else '#4ECDC4' for u in top20['upgrade']]
         ax2.barh(x, top20['upgrade'], color=colors, alpha=0.8, edgecolor='black')
         ax2.set_yticks(x)
-        ax2.set_yticklabels(top20['center'], fontsize=9, fontweight='bold')
-        ax2.set_xlabel('UPGRADE (Best - Baseline)', fontsize=11, fontweight='bold')
-        ax2.set_title('🚀 UPGRADE Magnitude', fontsize=12, fontweight='bold')
-        ax2.grid(True, alpha=0.3, axis='x')
+        ax2.set_yticklabels(top20['center'], fontsize=9)
+        ax2.set_xlabel('UPGRADE (Best - Baseline)', fontsize=11)
+        ax2.set_title('🚀 UPGRADE Magnitude', fontsize=12)
+        ax2.grid(False, alpha=0.3, axis='x')
         ax2.invert_yaxis()
         
         for i, (_, row) in enumerate(top20.iterrows()):
             val = row['upgrade']
-            ax2.text(val, i, f' +{val:.3f}', va='center', fontsize=8, fontweight='bold')
+            ax2.text(val, i, f' +{val:.3f}', va='center', fontsize=8)
         
         # Plot 3: Detailed table
         ax3 = axes[1, 0]
@@ -3199,18 +3199,18 @@ class ExploratoryDataAnalysis:
             else:
                 table[(i, 4)].set_facecolor('#95E1D3')
         
-        ax3.set_title('Top 15 Centers - Full Details', fontsize=12, fontweight='bold', pad=20)
+        ax3.set_title('Top 15 Centers - Full Details', fontsize=12, pad=20)
         
         # Plot 4: Upgrade vs Difference scatter
         ax4 = axes[1, 1]
         scatter = ax4.scatter(df['upgrade'], df['difference'],
                             s=100, alpha=0.6, c=df['upgrade'], cmap='YlGn',
                             edgecolors='black', linewidth=1)
-        ax4.set_xlabel('UPGRADE (Best - Baseline)', fontsize=11, fontweight='bold')
-        ax4.set_ylabel('Range (Best - Worst)', fontsize=11, fontweight='bold')
+        ax4.set_xlabel('UPGRADE (Best - Baseline)', fontsize=11)
+        ax4.set_ylabel('Range (Best - Worst)', fontsize=11)
         ax4.set_title('UPGRADE vs Range\n(High UPGRADE + High Range = Very selective)', 
-                    fontsize=12, fontweight='bold')
-        ax4.grid(True, alpha=0.3)
+                    fontsize=12)
+        ax4.grid(False, alpha=0.3)
         cbar = plt.colorbar(scatter, ax=ax4, label='UPGRADE')
         
         # Add diagonal reference line (upgrade = difference means worst = baseline)
@@ -3225,7 +3225,7 @@ class ExploratoryDataAnalysis:
             ax4.annotate(row['center'], 
                         (row['upgrade'], row['difference']),
                         xytext=(5, 5), textcoords='offset points',
-                        fontsize=8, fontweight='bold', color='darkgreen')
+                        fontsize=8, color='darkgreen')
         
         plt.tight_layout()
         return fig
@@ -3238,7 +3238,7 @@ class ExploratoryDataAnalysis:
         """Plot k-mer enrichment"""
         fig, axes = plt.subplots(1, 2, figsize=(18, 8))
         fig.suptitle('K-mer Enrichment (75th percentile, Best combo per center)', 
-                    fontsize=16, fontweight='bold')
+                    fontsize=16)
         
         top_enriched = df.sort_values('net_enrichment', ascending=False).head(15)
         bottom_enriched = df.sort_values('net_enrichment', ascending=True).head(15)
@@ -3249,16 +3249,16 @@ class ExploratoryDataAnalysis:
         ax1.barh(range(len(top_enriched)), top_enriched['net_enrichment'],
                 color=colors, alpha=0.7, edgecolor='black')
         ax1.set_yticks(range(len(top_enriched)))
-        ax1.set_yticklabels(top_enriched['kmer'], fontsize=10, fontweight='bold')
-        ax1.set_xlabel('Net Enrichment (Top - Bottom)', fontsize=11, fontweight='bold')
-        ax1.set_title('Top 15 K-mers (Prefer HIGH amounts)', fontsize=12, fontweight='bold')
+        ax1.set_yticklabels(top_enriched['kmer'], fontsize=10)
+        ax1.set_xlabel('Net Enrichment (Top - Bottom)', fontsize=11)
+        ax1.set_title('Top 15 K-mers (Prefer HIGH amounts)', fontsize=12)
         ax1.axvline(0, color='black', linestyle='--', linewidth=1)
-        ax1.grid(True, alpha=0.3, axis='x')
+        ax1.grid(False, alpha=0.3, axis='x')
         ax1.invert_yaxis()
         
         for i, (_, row) in enumerate(top_enriched.iterrows()):
             val = row['net_enrichment']
-            ax1.text(val, i, f'  {int(val):+d}', va='center', fontsize=9, fontweight='bold')
+            ax1.text(val, i, f'  {int(val):+d}', va='center', fontsize=9)
         
         # Plot 2: Bottom enriched
         ax2 = axes[1]
@@ -3266,16 +3266,16 @@ class ExploratoryDataAnalysis:
         ax2.barh(range(len(bottom_enriched)), bottom_enriched['net_enrichment'],
                 color=colors, alpha=0.7, edgecolor='black')
         ax2.set_yticks(range(len(bottom_enriched)))
-        ax2.set_yticklabels(bottom_enriched['kmer'], fontsize=10, fontweight='bold')
-        ax2.set_xlabel('Net Enrichment (Top - Bottom)', fontsize=11, fontweight='bold')
-        ax2.set_title('Bottom 15 K-mers (Avoid HIGH amounts)', fontsize=12, fontweight='bold')
+        ax2.set_yticklabels(bottom_enriched['kmer'], fontsize=10)
+        ax2.set_xlabel('Net Enrichment (Top - Bottom)', fontsize=11)
+        ax2.set_title('Bottom 15 K-mers (Avoid HIGH amounts)', fontsize=12)
         ax2.axvline(0, color='black', linestyle='--', linewidth=1)
-        ax2.grid(True, alpha=0.3, axis='x')
+        ax2.grid(False, alpha=0.3, axis='x')
         ax2.invert_yaxis()
         
         for i, (_, row) in enumerate(bottom_enriched.iterrows()):
             val = row['net_enrichment']
-            ax2.text(val, i, f'  {int(val):+d}', va='center', fontsize=9, fontweight='bold')
+            ax2.text(val, i, f'  {int(val):+d}', va='center', fontsize=9)
         
         plt.tight_layout()
         return fig
@@ -3332,19 +3332,19 @@ class ExploratoryDataAnalysis:
         # Set ticks with larger font
         ax.set_xticks(range(len(selected_kmers)))
         ax.set_yticks(range(len(top_centers)))
-        ax.set_xticklabels(selected_kmers, fontsize=14, fontweight='bold', rotation=45, ha='right')
-        ax.set_yticklabels(top_centers, fontsize=14, fontweight='bold')
+        ax.set_xticklabels(selected_kmers, fontsize=14, rotation=45, ha='right')
+        ax.set_yticklabels(top_centers, fontsize=14)
         ax.grid(False)  # No grid
         
         # Labels
-        ax.set_xlabel('K-mer', fontsize=15, fontweight='bold')
-        ax.set_ylabel('Center (Trinucleotide)', fontsize=15, fontweight='bold')
+        ax.set_xlabel('K-mer', fontsize=15)
+        ax.set_ylabel('Center (Trinucleotide)', fontsize=15)
         ax.set_title('Center + K-mer Correlations\n(Top 10 Centers by Median Score | Top 5 + Bottom 5 K-mers by Correlation)', 
-                    fontsize=16, fontweight='bold', pad=20)
+                    fontsize=16, pad=20)
         
         # Colorbar
         cbar = plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-        cbar.set_label('Pearson Correlation', fontsize=13, fontweight='bold')
+        cbar.set_label('Pearson Correlation', fontsize=13)
         cbar.set_ticks([-1, -0.5, 0, 0.5, 1])
         
         # Add text annotations for all values
@@ -3357,7 +3357,7 @@ class ExploratoryDataAnalysis:
                 else:
                     text_color = 'black'
                 ax.text(j, i, f'{val:.2f}', ha='center', va='center',
-                       fontsize=9, fontweight='bold', color=text_color)
+                       fontsize=9, color=text_color)
         
         plt.tight_layout()
         return fig
@@ -3625,7 +3625,7 @@ class ExploratoryDataAnalysis:
 
             if save_plot:
                 plot_path = os.path.join(output_dir, f"{file_prefix}_plot.png")
-                fig.savefig(plot_path, dpi=200)
+                fig.savefig(plot_path, dpi=300)
                 outputs["plot_png"] = plot_path
 
             if show_plot:
@@ -3865,9 +3865,9 @@ class ExploratoryDataAnalysis:
             
             ax.set_yticks(range(len(group_corr)))
             ax.set_yticklabels(group_corr['feature'], fontsize=9)
-            ax.set_xlabel('Pearson Correlation with Score', fontsize=10, fontweight='bold')
+            ax.set_xlabel('Pearson Correlation with Score', fontsize=10)
             ax.set_title(f'{group_name} Features\nCorrelation with Target', 
-                        fontsize=11, fontweight='bold')
+                        fontsize=11)
             ax.axvline(0, color='black', linestyle='-', linewidth=1)
             ax.grid(axis='x', alpha=0.3)
             ax.invert_yaxis()
@@ -3875,7 +3875,7 @@ class ExploratoryDataAnalysis:
             # Add values
             for i, (_, row) in enumerate(group_corr.iterrows()):
                 val = row['pearson_r']
-                ax.text(val, i, f' {val:.3f}', va='center', fontsize=8, fontweight='bold')
+                ax.text(val, i, f' {val:.3f}', va='center', fontsize=8)
             
             plot_idx += 1
         
@@ -3918,10 +3918,10 @@ class ExploratoryDataAnalysis:
             r = corr_row['pearson_r']
             p_val = corr_row['pearson_p']
             
-            ax.set_xlabel(feature, fontsize=9, fontweight='bold')
-            ax.set_ylabel('Score', fontsize=9, fontweight='bold')
+            ax.set_xlabel(feature, fontsize=9)
+            ax.set_ylabel('Score', fontsize=9)
             ax.set_title(f'{feature}\nr={r:.3f}, p={p_val:.2e}', 
-                        fontsize=10, fontweight='bold')
+                        fontsize=10)
             ax.grid(alpha=0.3)
             
             plt.colorbar(scatter, ax=ax, label='Score')
@@ -3949,8 +3949,8 @@ class ExploratoryDataAnalysis:
         ax.barh(range(len(top_15)), top_15['abs_pearson'], alpha=0.7, color='skyblue', edgecolor='black')
         ax.set_yticks(range(len(top_15)))
         ax.set_yticklabels(top_15['feature'], fontsize=9)
-        ax.set_xlabel('|Pearson r|', fontsize=10, fontweight='bold')
-        ax.set_title('Top 15 Features by Absolute Correlation', fontsize=11, fontweight='bold')
+        ax.set_xlabel('|Pearson r|', fontsize=10)
+        ax.set_title('Top 15 Features by Absolute Correlation', fontsize=11)
         ax.invert_yaxis()
         ax.grid(axis='x', alpha=0.3)
         
@@ -3960,8 +3960,8 @@ class ExploratoryDataAnalysis:
         ax.barh(range(len(top_15)), top_15['pearson_r'], color=colors, alpha=0.7, edgecolor='black')
         ax.set_yticks(range(len(top_15)))
         ax.set_yticklabels(top_15['feature'], fontsize=9)
-        ax.set_xlabel('Pearson r', fontsize=10, fontweight='bold')
-        ax.set_title('Top 15 Features (Signed Correlation)', fontsize=11, fontweight='bold')
+        ax.set_xlabel('Pearson r', fontsize=10)
+        ax.set_title('Top 15 Features (Signed Correlation)', fontsize=11)
         ax.axvline(0, color='black', linestyle='-', linewidth=1)
         ax.invert_yaxis()
         ax.grid(axis='x', alpha=0.3)
@@ -3971,8 +3971,8 @@ class ExploratoryDataAnalysis:
         ax.barh(range(len(top_15)), -np.log10(top_15['pearson_p']), alpha=0.7, color='orange', edgecolor='black')
         ax.set_yticks(range(len(top_15)))
         ax.set_yticklabels(top_15['feature'], fontsize=9)
-        ax.set_xlabel('-log10(p-value)', fontsize=10, fontweight='bold')
-        ax.set_title('Statistical Significance', fontsize=11, fontweight='bold')
+        ax.set_xlabel('-log10(p-value)', fontsize=10)
+        ax.set_title('Statistical Significance', fontsize=11)
         ax.axvline(-np.log10(0.05), color='red', linestyle='--', label='p=0.05')
         ax.invert_yaxis()
         ax.grid(axis='x', alpha=0.3)
@@ -3982,9 +3982,9 @@ class ExploratoryDataAnalysis:
         ax = axes[1, 1]
         ax.scatter(corr_df['pearson_r'], corr_df['spearman_r'], alpha=0.6, s=50)
         ax.plot([-1, 1], [-1, 1], 'r--', linewidth=2, label='Perfect agreement')
-        ax.set_xlabel('Pearson r', fontsize=10, fontweight='bold')
-        ax.set_ylabel('Spearman r', fontsize=10, fontweight='bold')
-        ax.set_title('Pearson vs Spearman Correlation', fontsize=11, fontweight='bold')
+        ax.set_xlabel('Pearson r', fontsize=10)
+        ax.set_ylabel('Spearman r', fontsize=10)
+        ax.set_title('Pearson vs Spearman Correlation', fontsize=11)
         ax.grid(alpha=0.3)
         ax.legend()
         

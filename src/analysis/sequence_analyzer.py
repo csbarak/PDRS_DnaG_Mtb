@@ -500,7 +500,7 @@ class SequenceAnalyzer:
             ax.axvline(self.center_start, color='blue', linestyle='--', alpha=0.7, linewidth=2)
             ax.axvline(self.center_end-3, color='blue', linestyle='--', alpha=0.7, linewidth=2)
             ax.text(self.center_start + (self.center_end - self.center_start - 3) / 2, 
-                   -1, 'CENTER', ha='center', fontweight='bold', color='blue')
+                   -1, 'CENTER', ha='center', color='blue')
         
         # Plot 4: Summary text
         ax = axes[1, 1]

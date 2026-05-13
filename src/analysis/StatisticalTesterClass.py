@@ -257,7 +257,7 @@ class StatisticalTester:
         plt.xlabel('Score Threshold')
         plt.ylabel('Mean Count')
         plt.legend()
-        plt.grid(True, alpha=0.3)
+        plt.grid(False, alpha=0.3)
         plt.show()
         
         # Plot top decreasing motifs
@@ -269,7 +269,7 @@ class StatisticalTester:
         plt.xlabel('Score Threshold')
         plt.ylabel('Mean Count')
         plt.legend()
-        plt.grid(True, alpha=0.3)
+        plt.grid(False, alpha=0.3)
         plt.show()
     
     def compare_groups(self, df, group_column, feature_column, group_values=None):
@@ -550,13 +550,13 @@ class StatisticalTester:
             
             ax.set_ylabel('Score', fontsize=11)
             ax.set_xlabel(f'{nuc} Content', fontsize=11)
-            ax.set_title(f'{nuc} Enrichment Test', fontsize=12, fontweight='bold')
+            ax.set_title(f'{nuc} Enrichment Test', fontsize=12)
             ax.legend()
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         plot_path = os.path.join(save_path, 'nucleotide_enrichment_boxplots.png')
-        plt.savefig(plot_path, dpi=160)
+        plt.savefig(plot_path, dpi=300)
         plt.close()
         
         if self.verbose:
@@ -766,13 +766,13 @@ class StatisticalTester:
             
             ax.set_ylabel('Score', fontsize=11)
             ax.set_xlabel(f'{dinuc} Content', fontsize=11)
-            ax.set_title(f'{dinuc} Enrichment Test', fontsize=12, fontweight='bold')
+            ax.set_title(f'{dinuc} Enrichment Test', fontsize=12)
             ax.legend()
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         plot_path = os.path.join(save_path, 'dinucleotide_enrichment_boxplots.png')
-        plt.savefig(plot_path, dpi=160)
+        plt.savefig(plot_path, dpi=300)
         plt.close()
         
         if self.verbose:
@@ -989,9 +989,9 @@ class StatisticalTester:
             
             ax.set_ylabel('Score', fontsize=11)
             ax.set_xlabel(f'{motif} Presence', fontsize=11)
-            ax.set_title(f'Motif: {motif}', fontsize=12, fontweight='bold')
+            ax.set_title(f'Motif: {motif}', fontsize=12)
             ax.legend()
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
         
         # Hide extra subplots if any
         for idx in range(n_motifs, len(axes)):
@@ -999,7 +999,7 @@ class StatisticalTester:
         
         plt.tight_layout()
         plot_path = os.path.join(save_path, 'motif_presence_enrichment_boxplots.png')
-        plt.savefig(plot_path, dpi=160)
+        plt.savefig(plot_path, dpi=300)
         plt.close()
         
         if self.verbose:

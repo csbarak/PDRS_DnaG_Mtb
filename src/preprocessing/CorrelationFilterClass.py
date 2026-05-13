@@ -215,7 +215,7 @@ class CorrelationFilter:
                 ax=ax
             )
             ax.set_title(f'Correlation Matrix - BEFORE Filtering\n({X_original.shape[1]} features)', 
-                        fontsize=14, fontweight='bold', pad=20)
+                        fontsize=14, pad=20)
             plt.tight_layout()
             
             before_path = output_path / "correlation_matrix_before.png"
@@ -242,7 +242,7 @@ class CorrelationFilter:
                 ax=ax
             )
             ax.set_title(f'Correlation Matrix - AFTER Filtering\n({X_filtered.shape[1]} features)', 
-                        fontsize=14, fontweight='bold', pad=20)
+                        fontsize=14, pad=20)
             plt.tight_layout()
             
             after_path = output_path / "correlation_matrix_after.png"
@@ -267,7 +267,7 @@ class CorrelationFilter:
         ax1.set_xlabel('Correlation Coefficient', fontsize=12)
         ax1.set_ylabel('Frequency', fontsize=12)
         ax1.set_title(f'Distribution of Correlations - BEFORE\n({X_original.shape[1]} features)', 
-                     fontsize=12, fontweight='bold')
+                     fontsize=12)
         ax1.legend()
         ax1.grid(alpha=0.3)
         
@@ -285,7 +285,7 @@ class CorrelationFilter:
             ax2.set_xlabel('Correlation Coefficient', fontsize=12)
             ax2.set_ylabel('Frequency', fontsize=12)
             ax2.set_title(f'Distribution of Correlations - AFTER\n({X_filtered.shape[1]} features)', 
-                         fontsize=12, fontweight='bold')
+                         fontsize=12)
             ax2.legend()
             ax2.grid(alpha=0.3)
         
@@ -314,14 +314,14 @@ class CorrelationFilter:
             ax.set_yticks(range(len(sorted_pairs)))
             ax.set_yticklabels(pairs_labels, fontsize=9)
             ax.set_xlabel('Absolute Correlation', fontsize=12)
-            ax.set_title('Top 20 Correlated Feature Pairs', fontsize=14, fontweight='bold')
+            ax.set_title('Top 20 Correlated Feature Pairs', fontsize=14)
             ax.axvline(threshold, color='red', linestyle='--', linewidth=2, label=f'Threshold = {threshold}')
             ax.legend()
             ax.grid(axis='x', alpha=0.3)
             
             # Add correlation values on bars
             for i, (bar, corr) in enumerate(zip(bars, corr_values)):
-                ax.text(abs(corr), i, f' {corr:+.3f}', va='center', fontsize=9, fontweight='bold')
+                ax.text(abs(corr), i, f' {corr:+.3f}', va='center', fontsize=9)
             
             plt.tight_layout()
             pairs_path = output_path / "top_correlated_pairs.png"

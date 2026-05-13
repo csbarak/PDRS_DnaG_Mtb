@@ -214,27 +214,27 @@ class ClusterAnalyzer:
         im = ax.imshow(matrix, cmap='RdBu_r', aspect='auto', vmin=-1, vmax=1)
         
         ax.set_xticks(range(self.n_clusters))
-        ax.set_xticklabels(cluster_labels, fontsize=10, fontweight='bold')
+        ax.set_xticklabels(cluster_labels, fontsize=10)
         ax.set_yticks(range(len(all_kmers)))
-        ax.set_yticklabels(all_kmers, fontsize=9, fontweight='bold')
+        ax.set_yticklabels(all_kmers, fontsize=9)
         
         # ✅ Remove all grid lines
         ax.grid(False)
         ax.set_frame_on(True)
         
-        ax.set_xlabel('Cluster (Mean Score)', fontsize=12, fontweight='bold')
-        ax.set_ylabel(f'{kmer_length}-mer', fontsize=12, fontweight='bold')
+        ax.set_xlabel('Cluster (Mean Score)', fontsize=12)
+        ax.set_ylabel(f'{kmer_length}-mer', fontsize=12)
         ax.set_title(f'{kmer_length}-mer Enrichment Across Clusters (log2 fold change)', 
-                    fontsize=14, fontweight='bold')
+                    fontsize=14)
         
         cbar = plt.colorbar(im, ax=ax)
-        cbar.set_label('log2(Fold Change)', fontsize=11, fontweight='bold')
+        cbar.set_label('log2(Fold Change)', fontsize=11)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, f'cluster_kmer{kmer_length}_enrichment_heatmap.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -324,21 +324,21 @@ class ClusterAnalyzer:
             mean_score = self.scores[mask].mean()
             n_seqs = mask.sum()
             
-            ax.set_ylabel('Frequency', fontsize=11, fontweight='bold')
+            ax.set_ylabel('Frequency', fontsize=11)
             ax.set_title(f'Cluster {cluster_id} (n={n_seqs}, mean_score={mean_score:.3f})', 
-                        fontsize=12, fontweight='bold')
+                        fontsize=12)
             ax.set_ylim(0, 1)
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
             ax.legend(loc='upper right', fontsize=10)
             
             if idx == n_clusters - 1:
-                ax.set_xlabel('Position', fontsize=11, fontweight='bold')
+                ax.set_xlabel('Position', fontsize=11)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'cluster_pwm_comparison.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -433,17 +433,17 @@ class ClusterAnalyzer:
             ax.plot(positions, motif_freq, 'o-', linewidth=2, markersize=4,
                    color=colors[idx], label=f'C{cluster_id} (score={mean_score:.2f})', alpha=0.8)
         
-        ax.set_xlabel('Position in Sequence', fontsize=12, fontweight='bold')
-        ax.set_ylabel(f'{motif} Frequency', fontsize=12, fontweight='bold')
-        ax.set_title(f'{motif} Motif Position Effects Across Clusters', fontsize=14, fontweight='bold')
-        ax.grid(True, alpha=0.3)
+        ax.set_xlabel('Position in Sequence', fontsize=12)
+        ax.set_ylabel(f'{motif} Frequency', fontsize=12)
+        ax.set_title(f'{motif} Motif Position Effects Across Clusters', fontsize=14)
+        ax.grid(False, alpha=0.3)
         ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left', fontsize=9)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, f'cluster_{motif}_position_effects.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -487,17 +487,17 @@ class ClusterAnalyzer:
             pc.set_alpha(0.7)
         
         ax.set_xticks(range(len(cluster_order)))
-        ax.set_xticklabels(cluster_order, fontsize=11, fontweight='bold')
-        ax.set_xlabel('Cluster', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Binding Score', fontsize=12, fontweight='bold')
-        ax.set_title('Score Distributions Across Clusters', fontsize=14, fontweight='bold')
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.set_xticklabels(cluster_order, fontsize=11)
+        ax.set_xlabel('Cluster', fontsize=12)
+        ax.set_ylabel('Binding Score', fontsize=12)
+        ax.set_title('Score Distributions Across Clusters', fontsize=14)
+        ax.grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'cluster_score_distributions.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -853,14 +853,14 @@ class ClusterAnalyzer:
         im = ax.imshow(matrix, cmap='YlOrRd', aspect='auto', vmin=0, vmax=matrix.max())
         
         ax.set_xticks(range(self.n_clusters))
-        ax.set_xticklabels(cluster_labels, fontsize=10, fontweight='bold')
+        ax.set_xticklabels(cluster_labels, fontsize=10)
         ax.set_yticks(range(len(top_trinuc_names)))
-        ax.set_yticklabels(top_trinuc_names, fontsize=9, fontweight='bold', family='monospace')
+        ax.set_yticklabels(top_trinuc_names, fontsize=9, family='monospace')
         
-        ax.set_xlabel('Cluster (Mean Score)', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Trinucleotide', fontsize=12, fontweight='bold')
+        ax.set_xlabel('Cluster (Mean Score)', fontsize=12)
+        ax.set_ylabel('Trinucleotide', fontsize=12)
         ax.set_title(f'Center Trinucleotide Preferences (positions {center_positions})', 
-                    fontsize=14, fontweight='bold')
+                    fontsize=14)
         
         # Add values to cells
         for i in range(len(top_trinuc_names)):
@@ -869,13 +869,13 @@ class ClusterAnalyzer:
                              ha="center", va="center", color="black", fontsize=7)
         
         cbar = plt.colorbar(im, ax=ax)
-        cbar.set_label('Frequency', fontsize=11, fontweight='bold')
+        cbar.set_label('Frequency', fontsize=11)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'cluster_center_trinucleotide_heatmap.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -978,27 +978,27 @@ class ClusterAnalyzer:
         im = ax.imshow(matrix, cmap='RdBu_r', aspect='auto', vmin=-1, vmax=1)
         
         ax.set_xticks(range(self.n_clusters))
-        ax.set_xticklabels(cluster_labels, fontsize=10, fontweight='bold')
+        ax.set_xticklabels(cluster_labels, fontsize=10)
         ax.set_yticks(range(len(top_trinuc_names)))
-        ax.set_yticklabels(top_trinuc_names, fontsize=9, fontweight='bold', family='monospace')
+        ax.set_yticklabels(top_trinuc_names, fontsize=9, family='monospace')
         
         # ✅ Remove all grid lines
         ax.grid(False)
         ax.set_frame_on(True)  # Keep the frame but no internal lines
         
-        ax.set_xlabel('Cluster (Mean Score)', fontsize=12, fontweight='bold')
-        ax.set_ylabel('3-mer', fontsize=12, fontweight='bold')
+        ax.set_xlabel('Cluster (Mean Score)', fontsize=12)
+        ax.set_ylabel('3-mer', fontsize=12)
         ax.set_title(f'3-mer Enrichment at Center (positions {center_positions}) - log2 fold change', 
-                    fontsize=14, fontweight='bold')
+                    fontsize=14)
         
         cbar = plt.colorbar(im, ax=ax)
-        cbar.set_label('log2(Fold Change)', fontsize=11, fontweight='bold')
+        cbar.set_label('log2(Fold Change)', fontsize=11)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'cluster_center_3mer_enrichment.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -1045,14 +1045,14 @@ class ClusterAnalyzer:
         im = ax.imshow(matrix, cmap='RdYlGn', aspect='auto', vmin=0, vmax=50)
         
         ax.set_xticks(range(self.n_clusters))
-        ax.set_xticklabels(cluster_labels, fontsize=11, fontweight='bold')
+        ax.set_xticklabels(cluster_labels, fontsize=11)
         ax.set_yticks(range(len(motifs)))
-        ax.set_yticklabels(motifs, fontsize=11, fontweight='bold', family='monospace')
+        ax.set_yticklabels(motifs, fontsize=11, family='monospace')
         
-        ax.set_xlabel('Cluster (Mean Score)', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Motif', fontsize=12, fontweight='bold')
+        ax.set_xlabel('Cluster (Mean Score)', fontsize=12)
+        ax.set_ylabel('Motif', fontsize=12)
         ax.set_title(f'Center Motif Comparison (position {center_start})', 
-                    fontsize=14, fontweight='bold')
+                    fontsize=14)
         
         # Add percentage values
         for i in range(len(motifs)):
@@ -1060,16 +1060,16 @@ class ClusterAnalyzer:
                 text = ax.text(j, i, f'{matrix[i, j]:.1f}%',
                              ha="center", va="center", 
                              color="white" if matrix[i, j] > 25 else "black", 
-                             fontsize=9, fontweight='bold')
+                             fontsize=9)
         
         cbar = plt.colorbar(im, ax=ax)
-        cbar.set_label('Percentage of Sequences', fontsize=11, fontweight='bold')
+        cbar.set_label('Percentage of Sequences', fontsize=11)
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'cluster_center_motif_comparison.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -1307,7 +1307,7 @@ class ClusterAnalyzer:
             cluster_labels.append(f"C{cluster_id}\n(score={mean_score:.2f}\nn={n_seqs:,})")
         
         ax.set_yticks(range(self.n_clusters))
-        ax.set_yticklabels(cluster_labels, fontsize=9, fontweight='bold')
+        ax.set_yticklabels(cluster_labels, fontsize=9)
         
         # Position labels
         ax.set_xticks(range(0, seq_length, 2))
@@ -1317,15 +1317,15 @@ class ClusterAnalyzer:
         ax.axvline(14.5, color='red', linewidth=2, linestyle='--', alpha=0.5)
         ax.axvline(17.5, color='red', linewidth=2, linestyle='--', alpha=0.5)
         
-        ax.set_xlabel('Position in Sequence', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Cluster', fontsize=12, fontweight='bold')
+        ax.set_xlabel('Position in Sequence', fontsize=12)
+        ax.set_ylabel('Cluster', fontsize=12)
         
         title = 'Consensus Sequences by Cluster'
         if use_trinucleotide:
             title += ' (Trinucleotide-based)'
         else:
             title += ' (Nucleotide-based)'
-        ax.set_title(title, fontsize=14, fontweight='bold')
+        ax.set_title(title, fontsize=14)
         
         # Add text labels for nucleotides
         for i in range(self.n_clusters):
@@ -1335,7 +1335,7 @@ class ClusterAnalyzer:
                     nuc = list(nuc_to_num.keys())[int(nuc_num)]
                     color = 'white' if nuc in ['C', 'T'] else 'black'
                     ax.text(j, i, nuc, ha='center', va='center', 
-                           color=color, fontsize=7, fontweight='bold', family='monospace')
+                           color=color, fontsize=7, family='monospace')
         
         # Legend
         legend_elements = [
@@ -1351,7 +1351,7 @@ class ClusterAnalyzer:
         
         if save and output_path:
             path = os.path.join(output_path, 'cluster_consensus_sequences.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig

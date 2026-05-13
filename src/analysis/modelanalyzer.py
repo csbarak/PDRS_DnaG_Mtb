@@ -132,17 +132,17 @@ class ModelAnalyzer:
                color=colors, alpha=0.8, edgecolor='black')
         
         ax.set_yticks(range(len(top_features)))
-        ax.set_yticklabels(top_features['feature'], fontsize=10, fontweight='bold')
-        ax.set_xlabel('Importance', fontsize=12, fontweight='bold')
-        ax.set_title(f'Top {top_n} Feature Importance', fontsize=14, fontweight='bold')
+        ax.set_yticklabels(top_features['feature'], fontsize=10)
+        ax.set_xlabel('Importance', fontsize=12)
+        ax.set_title(f'Top {top_n} Feature Importance', fontsize=14)
         ax.invert_yaxis()
-        ax.grid(True, alpha=0.3, axis='x')
+        ax.grid(False, alpha=0.3, axis='x')
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'feature_importance.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -177,7 +177,7 @@ class ModelAnalyzer:
         
         if save and output_path:
             path = os.path.join(output_path, 'shap_summary.png')
-            plt.savefig(path, dpi=150, bbox_inches='tight')
+            plt.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         # Feature importance plot
@@ -191,7 +191,7 @@ class ModelAnalyzer:
         
         if save and output_path:
             path = os.path.join(output_path, 'shap_importance_bar.png')
-            plt.savefig(path, dpi=150, bbox_inches='tight')
+            plt.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         print("✓ SHAP analysis complete")
@@ -270,11 +270,11 @@ class ModelAnalyzer:
         ax1.plot([self.y_train.min(), self.y_train.max()],
                 [self.y_train.min(), self.y_train.max()],
                 'r--', linewidth=2, label='Perfect prediction')
-        ax1.set_xlabel('True Score', fontsize=12, fontweight='bold')
-        ax1.set_ylabel('Predicted Score', fontsize=12, fontweight='bold')
+        ax1.set_xlabel('True Score', fontsize=12)
+        ax1.set_ylabel('Predicted Score', fontsize=12)
         ax1.set_title(f'Training Set\nR²={self.train_metrics["r2"]:.3f}, RMSE={self.train_metrics["rmse"]:.3f}',
-                     fontsize=13, fontweight='bold')
-        ax1.grid(True, alpha=0.3)
+                     fontsize=13)
+        ax1.grid(False, alpha=0.3)
         ax1.legend()
         
         # Test set
@@ -297,11 +297,11 @@ class ModelAnalyzer:
         ax2.plot([self.y_test.min(), self.y_test.max()],
                 [self.y_test.min(), self.y_test.max()],
                 'r--', linewidth=2, label='Perfect prediction')
-        ax2.set_xlabel('True Score', fontsize=12, fontweight='bold')
-        ax2.set_ylabel('Predicted Score', fontsize=12, fontweight='bold')
+        ax2.set_xlabel('True Score', fontsize=12)
+        ax2.set_ylabel('Predicted Score', fontsize=12)
         ax2.set_title(f'Test Set\nR²={self.test_metrics["r2"]:.3f}, RMSE={self.test_metrics["rmse"]:.3f}',
-                     fontsize=13, fontweight='bold')
-        ax2.grid(True, alpha=0.3)
+                     fontsize=13)
+        ax2.grid(False, alpha=0.3)
         
         if self.cluster_labels_test is not None:
             ax2.legend(bbox_to_anchor=(1.05, 1), loc='upper left', fontsize=9)
@@ -312,7 +312,7 @@ class ModelAnalyzer:
         
         if save and output_path:
             path = os.path.join(output_path, 'prediction_scatter.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -330,26 +330,26 @@ class ModelAnalyzer:
         ax1.scatter(self.y_pred_test, residuals_test, alpha=0.5, s=20,
                    edgecolors='black', linewidth=0.5, c='#4ECDC4')
         ax1.axhline(0, color='red', linestyle='--', linewidth=2)
-        ax1.set_xlabel('Predicted Score', fontsize=12, fontweight='bold')
-        ax1.set_ylabel('Residual (True - Predicted)', fontsize=12, fontweight='bold')
-        ax1.set_title('Residual Plot', fontsize=13, fontweight='bold')
-        ax1.grid(True, alpha=0.3)
+        ax1.set_xlabel('Predicted Score', fontsize=12)
+        ax1.set_ylabel('Residual (True - Predicted)', fontsize=12)
+        ax1.set_title('Residual Plot', fontsize=13)
+        ax1.grid(False, alpha=0.3)
         
         # Residual histogram
         ax2 = axes[1]
         ax2.hist(residuals_test, bins=50, alpha=0.7, color='#4ECDC4',
                 edgecolor='black')
         ax2.axvline(0, color='red', linestyle='--', linewidth=2)
-        ax2.set_xlabel('Residual', fontsize=12, fontweight='bold')
-        ax2.set_ylabel('Frequency', fontsize=12, fontweight='bold')
-        ax2.set_title('Residual Distribution', fontsize=13, fontweight='bold')
-        ax2.grid(True, alpha=0.3, axis='y')
+        ax2.set_xlabel('Residual', fontsize=12)
+        ax2.set_ylabel('Frequency', fontsize=12)
+        ax2.set_title('Residual Distribution', fontsize=13)
+        ax2.grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         
         if save and output_path:
             path = os.path.join(output_path, 'residuals.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig

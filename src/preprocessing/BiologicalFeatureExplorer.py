@@ -261,12 +261,12 @@ class BiologicalFeatureExplorer:
         plt.yticks(range(len(top_binary)), top_binary['feature'], fontsize=9)
         plt.xlabel('Frequency (proportion of 1s)', fontsize=12)
         plt.title(f'{self.name} - Binary Features Frequency (Top 30)', 
-                  fontsize=14, fontweight='bold')
+                  fontsize=14)
         plt.axvline(x=0.5, color='red', linestyle='--', linewidth=1, label='50%')
         plt.legend()
         plt.grid(alpha=0.3, axis='x')
         plt.tight_layout()
-        plt.savefig(f"{output_dir}/03_binary_features_frequency.png", dpi=150, bbox_inches='tight')
+        plt.savefig(f"{output_dir}/03_binary_features_frequency.png", dpi=300, bbox_inches='tight')
         plt.close()
         
         # Plot: chi-square p-values
@@ -279,14 +279,14 @@ class BiologicalFeatureExplorer:
             plt.yticks(range(len(significant_binary)), significant_binary['feature'], fontsize=9)
             plt.xlabel('-log10(p-value)', fontsize=12)
             plt.title(f'{self.name} - Binary Features Association with Score (Top 30)', 
-                      fontsize=14, fontweight='bold')
+                      fontsize=14)
             plt.axvline(x=-np.log10(0.05), color='red', linestyle='--', 
                        linewidth=1, label='p=0.05 threshold')
             plt.legend()
             plt.grid(alpha=0.3, axis='x')
             plt.tight_layout()
             plt.savefig(f"{output_dir}/04_binary_features_significance.png", 
-                       dpi=150, bbox_inches='tight')
+                       dpi=300, bbox_inches='tight')
             plt.close()
             
             print(f"  ✓ Binary features plots saved")
@@ -387,7 +387,7 @@ class BiologicalFeatureExplorer:
                         r = feature_corr['pearson_r'].values[0]
                     else:
                         r = feature_corr['correlation'].values[0]
-                    ax.set_title(f"{col}\nr={r:.3f}", fontsize=10, fontweight='bold')
+                    ax.set_title(f"{col}\nr={r:.3f}", fontsize=10)
                 else:
                     ax.set_title(col, fontsize=10)
             else:
@@ -403,7 +403,7 @@ class BiologicalFeatureExplorer:
             axes[idx].axis('off')
         
         plt.tight_layout()
-        plt.savefig(f"{output_dir}/06_continuous_vs_target.png", dpi=150, bbox_inches='tight')
+        plt.savefig(f"{output_dir}/06_continuous_vs_target.png", dpi=300, bbox_inches='tight')
         plt.close()
         
         print(f"  ✓ Continuous features vs target plots saved")
@@ -446,9 +446,9 @@ class BiologicalFeatureExplorer:
             sns.heatmap(corr_subset, annot=False, cmap='coolwarm', center=0,
                        vmin=-1, vmax=1, square=True, linewidths=0.5)
             plt.title(f'{self.name} - Continuous Features Correlation (Top 30)',
-                     fontsize=14, fontweight='bold')
+                     fontsize=14)
             plt.tight_layout()
-            plt.savefig(f"{output_dir}/09_correlation_heatmap.png", dpi=150, bbox_inches='tight')
+            plt.savefig(f"{output_dir}/09_correlation_heatmap.png", dpi=300, bbox_inches='tight')
             plt.close()
             
             print(f"  ✓ Correlation analysis saved (continuous features only)")
@@ -513,11 +513,11 @@ class BiologicalFeatureExplorer:
         plt.yticks(range(len(top_corr)), top_corr['feature'], fontsize=9)
         plt.xlabel('Correlation with Score', fontsize=12)
         plt.title(f'{self.name} - Top 30 Features by Correlation with Score',
-                 fontsize=14, fontweight='bold')
+                 fontsize=14)
         plt.axvline(x=0, color='black', linestyle='-', linewidth=0.8)
         plt.grid(alpha=0.3, axis='x')
         plt.tight_layout()
-        plt.savefig(f"{output_dir}/11_score_correlation_barplot.png", dpi=150, bbox_inches='tight')
+        plt.savefig(f"{output_dir}/11_score_correlation_barplot.png", dpi=300, bbox_inches='tight')
         plt.close()
         
         print(f"  ✓ Score correlation plots saved")
@@ -640,7 +640,7 @@ class BiologicalFeatureExplorer:
         )
         ax.set_xlabel('Quality Score', fontsize=12)
         ax.set_ylabel('Number of Features', fontsize=12)
-        ax.set_title('Feature Quality Distribution', fontsize=14, fontweight='bold')
+        ax.set_title('Feature Quality Distribution', fontsize=14)
         ax.grid(alpha=0.3, axis='y')
         
         # By type
@@ -650,12 +650,12 @@ class BiologicalFeatureExplorer:
                          colormap='viridis')
         ax.set_xlabel('Feature Type', fontsize=12)
         ax.set_ylabel('Number of Features', fontsize=12)
-        ax.set_title('Quality by Feature Type', fontsize=14, fontweight='bold')
+        ax.set_title('Quality by Feature Type', fontsize=14)
         ax.legend(title='Quality Score')
         ax.grid(alpha=0.3, axis='y')
         
         plt.tight_layout()
-        plt.savefig(f"{output_dir}/14_quality_summary.png", dpi=150, bbox_inches='tight')
+        plt.savefig(f"{output_dir}/14_quality_summary.png", dpi=300, bbox_inches='tight')
         plt.close()
         
         print(f"  ✓ Quality summary plots saved")
@@ -703,13 +703,13 @@ class BiologicalFeatureExplorer:
         plt.barh(range(len(group_df)), group_df['mean_abs_corr'], 
                 color='steelblue', alpha=0.7)
         plt.yticks(range(len(group_df)), group_df['group'], fontsize=11)
-        plt.xlabel('Mean |Correlation| with Score', fontsize=12, fontweight='bold')
+        plt.xlabel('Mean |Correlation| with Score', fontsize=12)
         plt.title(f'{self.name} - Feature Groups by Mean Correlation',
-                 fontsize=14, fontweight='bold')
+                 fontsize=14)
         plt.grid(alpha=0.3, axis='x')
         plt.tight_layout()
         plt.savefig(f"{output_dir}/16_feature_groups_barplot.png", 
-                   dpi=150, bbox_inches='tight')
+                   dpi=300, bbox_inches='tight')
         plt.close()
         
         print(f"  ✓ Feature groups plot saved")
