@@ -13,10 +13,11 @@ def main():
                                "quality_features_training","top_k_important_features_training",
                                "assign_val_clusters", "cluster_training", "optuna_tuning", "advanced_eda",
                                "deep_eda", "robust_centers", "cluster_viz", "synthesis", "shape_eda", "shape_model", "select_tune", "feature_reduction", "model_comparison", "improved_cluster",
+                               "cluster_weighted", "cluster_id_feature", "cluster_diagnostics",
                                "features", "extract", "analyze", "compare", "select", "train",
                                "swaps", "test",'k-mer_window', "residuals", "generate_seq",
                                "center_validation", "feature_ranking", "experimental_validation",
-                               "candidate_comparison", "all"], 
+                               "candidate_comparison", "all"],
                       default= ["eda"],  
                       help="Flow(s) to run (can specify multiple)")
     parser.add_argument("--config", default="config/DNASequenceAnalysisConfiguration.yaml", help="Path to config file")
@@ -30,6 +31,12 @@ def main():
     parser.add_argument("--candidates-csv", help="Path to candidate sequences CSV (for experimental_validation / candidate_comparison)")
     parser.add_argument("--compare-config", help="Path to second primase config YAML (for center_validation cross-comparison)")
     parser.add_argument("--top-n", type=int, default=20, help="Number of top features to show (for feature_ranking, default=20)")
+    parser.add_argument("--extreme-weight", type=float, default=2.0,
+                        help="Sample weight multiplier for extreme clusters (cluster_weighted flow, default=2.0)")
+    parser.add_argument("--n-extreme-per-side", type=int, default=1,
+                        help="Number of clusters to count as 'extreme' on each end (cluster_weighted flow, default=1)")
+    parser.add_argument("--cluster-encoding", choices=["onehot", "ordinal"], default="onehot",
+                        help="How to encode cluster ID for cluster_id_feature flow (default=onehot)")
     args = parser.parse_args()
     
     # Print working directory for debugging
@@ -206,6 +213,55 @@ def main():
                 result = manager.run_improved_cluster_training(
                     xgb_params=optuna_params,
                     top_n_values=[50, 70, 100]
+                )
+            elif flow == "cluster_weighted":
+                # Optuna best params (R^2=0.723 baseline)
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                    'objective': 'reg:squarederror', 'tree_method': 'hist',
+                    'random_state': 42, 'n_jobs': -1,
+                }
+                # Extreme-cluster up-weighting: weight=2.0 on top-1 and bottom-1
+                # clusters by mean binding (i.e., C4 and C0 in the paper).
+                # Override --extreme-weight / --n-extreme-per-side from args if provided.
+                ew = getattr(args, "extreme_weight", None) or 2.0
+                ns = getattr(args, "n_extreme_per_side", None) or 1
+                result = manager.run_cluster_weighted_training(
+                    xgb_params=optuna_params,
+                    extreme_weight=float(ew),
+                    n_extreme_per_side=int(ns),
+                    verbose=True,
+                )
+            elif flow == "cluster_id_feature":
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                    'objective': 'reg:squarederror', 'tree_method': 'hist',
+                    'random_state': 42, 'n_jobs': -1,
+                }
+                encoding = getattr(args, "cluster_encoding", None) or "onehot"
+                result = manager.run_cluster_id_feature_training(
+                    xgb_params=optuna_params,
+                    encoding=str(encoding),
+                    verbose=True,
+                )
+            elif flow == "cluster_diagnostics":
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                    'objective': 'reg:squarederror', 'tree_method': 'hist',
+                    'random_state': 42, 'n_jobs': -1,
+                }
+                result = manager.run_cluster_diagnostics(
+                    xgb_params=optuna_params,
+                    verbose=True,
                 )
             elif flow == 'k-mer_window':
                 results = manager.analyze_sliding_window_kmers(

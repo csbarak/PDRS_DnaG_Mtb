@@ -1136,13 +1136,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, metrics['r2_after'], width,
                     label='After Improvement', color='limegreen', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('R²', fontsize=12, fontweight='bold')
-        ax.set_title('R² by Cluster - Before vs After', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('R²', fontsize=12)
+        ax.set_title('R² by Cluster - Before vs After', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         ax.axhline(y=0, color='black', linestyle='-', linewidth=0.5)
         
         for bars in [bars1, bars2]:
@@ -1158,13 +1158,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, metrics['rmse_after'], width,
                     label='After Improvement', color='limegreen', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('RMSE', fontsize=12, fontweight='bold')
-        ax.set_title('RMSE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('RMSE', fontsize=12)
+        ax.set_title('RMSE by Cluster (lower is better)', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         for bars in [bars1, bars2]:
             for bar in bars:
@@ -1179,13 +1179,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, metrics['mae_after'], width,
                     label='After Improvement', color='limegreen', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('MAE', fontsize=12, fontweight='bold')
-        ax.set_title('MAE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('MAE', fontsize=12)
+        ax.set_title('MAE by Cluster (lower is better)', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         for bars in [bars1, bars2]:
             for bar in bars:
@@ -1204,13 +1204,13 @@ class ClusterAwareEvaluator:
             bars2 = ax.bar(x_valid + width/2, np.array(metrics['mape_after'])[valid_idx], width,
                         label='After Improvement', color='limegreen', alpha=0.8, edgecolor='black', linewidth=1.2)
             
-            ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-            ax.set_ylabel('MAPE (%)', fontsize=12, fontweight='bold')
-            ax.set_title('MAPE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+            ax.set_xlabel('Cluster ID', fontsize=12)
+            ax.set_ylabel('MAPE (%)', fontsize=12)
+            ax.set_title('MAPE by Cluster (lower is better)', fontsize=14)
             ax.set_xticks(x)
             ax.set_xticklabels([f'C{i}' for i in unique_clusters])
             ax.legend(fontsize=10)
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
             
             for bars in [bars1, bars2]:
                 for bar in bars:
@@ -1228,13 +1228,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, metrics['kendall_after'], width,
                     label='After Improvement', color='limegreen', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel("Kendall's τ", fontsize=12, fontweight='bold')
-        ax.set_title("Kendall's Tau by Cluster (higher is better)", fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel("Kendall's τ", fontsize=12)
+        ax.set_title("Kendall's Tau by Cluster (higher is better)", fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         for bars in [bars1, bars2]:
             for bar in bars:
@@ -1250,23 +1250,23 @@ class ClusterAwareEvaluator:
         bars = ax.bar(x, r2_delta, color=colors, alpha=0.7, edgecolor='black', linewidth=1.2)
         
         ax.axhline(y=0, color='black', linestyle='-', linewidth=1)
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('R² Improvement', fontsize=12, fontweight='bold')
-        ax.set_title('R² Change per Cluster', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('R² Improvement', fontsize=12)
+        ax.set_title('R² Change per Cluster', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         for bar, delta in zip(bars, r2_delta):
             height = bar.get_height()
             ax.text(bar.get_x() + bar.get_width()/2., height,
                 f'{delta:+.4f}', ha='center', va='bottom' if height > 0 else 'top',
-                fontsize=9, fontweight='bold')
+                fontsize=9)
         
         plt.tight_layout()
         
         path = os.path.join(output_path, 'improvement_comparison_per_cluster.png')
-        fig.savefig(path, dpi=150, bbox_inches='tight')
+        fig.savefig(path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved: {path}")
         plt.close()
 
@@ -1348,13 +1348,13 @@ class ClusterAwareEvaluator:
             ax.text(bar.get_x() + bar.get_width()/2., height,
                     f'{height:.3f}', ha='center', va='bottom', fontsize=8)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('R²', fontsize=12, fontweight='bold')
-        ax.set_title('R² by Cluster - Global vs Improved', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('R²', fontsize=12)
+        ax.set_title('R² by Cluster - Global vs Improved', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels(cluster_ids)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Plot 2: RMSE by Cluster
         ax = axes[1]
@@ -1373,13 +1373,13 @@ class ClusterAwareEvaluator:
             ax.text(bar.get_x() + bar.get_width()/2., height,
                     f'{height:.4f}', ha='center', va='bottom', fontsize=7)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('RMSE', fontsize=12, fontweight='bold')
-        ax.set_title('RMSE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('RMSE', fontsize=12)
+        ax.set_title('RMSE by Cluster (lower is better)', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels(cluster_ids)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Plot 3: MAE by Cluster
         ax = axes[2]
@@ -1398,13 +1398,13 @@ class ClusterAwareEvaluator:
             ax.text(bar.get_x() + bar.get_width()/2., height,
                     f'{height:.4f}', ha='center', va='bottom', fontsize=7)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('MAE', fontsize=12, fontweight='bold')
-        ax.set_title('MAE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('MAE', fontsize=12)
+        ax.set_title('MAE by Cluster (lower is better)', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels(cluster_ids)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Plot 4: MAPE by Cluster
         ax = axes[3]
@@ -1433,11 +1433,11 @@ class ClusterAwareEvaluator:
             ax.set_xticks(x_filtered)
             ax.set_xticklabels(cluster_ids_filtered)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('MAPE (%)', fontsize=12, fontweight='bold')
-        ax.set_title('MAPE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('MAPE (%)', fontsize=12)
+        ax.set_title('MAPE by Cluster (lower is better)', fontsize=14)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Plot 5: Kendall's Tau by Cluster
         ax = axes[4]
@@ -1456,13 +1456,13 @@ class ClusterAwareEvaluator:
             ax.text(bar.get_x() + bar.get_width()/2., height,
                     f'{height:.3f}', ha='center', va='bottom', fontsize=7)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel("Kendall's τ", fontsize=12, fontweight='bold')
-        ax.set_title("Kendall's Tau by Cluster (higher is better)", fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel("Kendall's τ", fontsize=12)
+        ax.set_title("Kendall's Tau by Cluster (higher is better)", fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels(cluster_ids)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Plot 6: R² Change per Cluster
         ax = axes[5]
@@ -1475,18 +1475,18 @@ class ClusterAwareEvaluator:
             height = bar.get_height()
             ax.text(bar.get_x() + bar.get_width()/2., height,
                     f'{val:+.4f}', ha='center', 
-                    va='bottom' if height > 0 else 'top', fontsize=9, fontweight='bold')
+                    va='bottom' if height > 0 else 'top', fontsize=9)
         
         ax.axhline(0, color='black', linestyle='-', linewidth=1)
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('R² Improvement', fontsize=12, fontweight='bold')
-        ax.set_title('R² Change per Cluster\n(Global → Improved)', fontsize=14, fontweight='bold')
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('R² Improvement', fontsize=12)
+        ax.set_title('R² Change per Cluster\n(Global → Improved)', fontsize=14)
+        ax.grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         
         path = os.path.join(output_path, 'improvement_comparison_per_cluster.png')
-        fig.savefig(path, dpi=150, bbox_inches='tight')
+        fig.savefig(path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved: {path}")
         plt.close()
 
@@ -1585,28 +1585,28 @@ class ClusterAwareEvaluator:
         axes[0].scatter(y_true, y_pred_global, alpha=0.3, s=10)
         axes[0].plot([y_true.min(), y_true.max()], [y_true.min(), y_true.max()], 
                     'r--', lw=2, label='Perfect')
-        axes[0].set_xlabel('True Score', fontsize=12, fontweight='bold')
-        axes[0].set_ylabel('Predicted Score', fontsize=12, fontweight='bold')
+        axes[0].set_xlabel('True Score', fontsize=12)
+        axes[0].set_ylabel('Predicted Score', fontsize=12)
         axes[0].set_title(f'Global Model\nR² = {global_r2:.4f}', 
-                        fontsize=12, fontweight='bold')
+                        fontsize=12)
         axes[0].legend()
-        axes[0].grid(True, alpha=0.3)
+        axes[0].grid(False, alpha=0.3)
         
         # Cluster
         axes[1].scatter(y_true, y_pred_cluster, alpha=0.3, s=10, color='green')
         axes[1].plot([y_true.min(), y_true.max()], [y_true.min(), y_true.max()], 
                     'r--', lw=2, label='Perfect')
-        axes[1].set_xlabel('True Score', fontsize=12, fontweight='bold')
-        axes[1].set_ylabel('Predicted Score', fontsize=12, fontweight='bold')
+        axes[1].set_xlabel('True Score', fontsize=12)
+        axes[1].set_ylabel('Predicted Score', fontsize=12)
         axes[1].set_title(f'Cluster-Aware Model\nR² = {cluster_r2:.4f}', 
-                        fontsize=12, fontweight='bold')
+                        fontsize=12)
         axes[1].legend()
-        axes[1].grid(True, alpha=0.3)
+        axes[1].grid(False, alpha=0.3)
         
         plt.tight_layout()
         
         path = os.path.join(output_path, 'predictions_comparison.png')
-        fig.savefig(path, dpi=150, bbox_inches='tight')
+        fig.savefig(path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved: {path}")
         plt.close()
 
@@ -1637,13 +1637,13 @@ class ClusterAwareEvaluator:
         # R² comparison
         axes[0].bar(x - width/2, global_r2s, width, label='Global', alpha=0.8)
         axes[0].bar(x + width/2, cluster_r2s, width, label='Cluster-Aware', alpha=0.8)
-        axes[0].set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        axes[0].set_ylabel('R²', fontsize=12, fontweight='bold')
-        axes[0].set_title('R² by Cluster', fontsize=12, fontweight='bold')
+        axes[0].set_xlabel('Cluster ID', fontsize=12)
+        axes[0].set_ylabel('R²', fontsize=12)
+        axes[0].set_title('R² by Cluster', fontsize=12)
         axes[0].set_xticks(x)
         axes[0].set_xticklabels([f'C{i}' for i in cluster_ids])
         axes[0].legend()
-        axes[0].grid(True, alpha=0.3, axis='y')
+        axes[0].grid(False, alpha=0.3, axis='y')
         
         # Improvement
         improvements = np.array(cluster_r2s) - np.array(global_r2s)
@@ -1651,17 +1651,17 @@ class ClusterAwareEvaluator:
         
         axes[1].bar(x, improvements, color=colors, alpha=0.8)
         axes[1].axhline(y=0, color='black', linestyle='-', linewidth=0.8)
-        axes[1].set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        axes[1].set_ylabel('R² Improvement', fontsize=12, fontweight='bold')
-        axes[1].set_title('Cluster-Aware Improvement per Cluster', fontsize=12, fontweight='bold')
+        axes[1].set_xlabel('Cluster ID', fontsize=12)
+        axes[1].set_ylabel('R² Improvement', fontsize=12)
+        axes[1].set_title('Cluster-Aware Improvement per Cluster', fontsize=12)
         axes[1].set_xticks(x)
         axes[1].set_xticklabels([f'C{i}' for i in cluster_ids])
-        axes[1].grid(True, alpha=0.3, axis='y')
+        axes[1].grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         
         path = os.path.join(output_path, 'cluster_performance.png')
-        fig.savefig(path, dpi=150, bbox_inches='tight')
+        fig.savefig(path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved: {path}")
         plt.close()
 
@@ -1697,13 +1697,13 @@ class ClusterAwareEvaluator:
         
         axes[0].bar(x - width/2, global_errors, width, label='Global Model', alpha=0.8)
         axes[0].bar(x + width/2, cluster_errors, width, label='Cluster-Aware', alpha=0.8)
-        axes[0].set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        axes[0].set_ylabel('MSE', fontsize=12, fontweight='bold')
-        axes[0].set_title('MSE by Cluster', fontsize=12, fontweight='bold')
+        axes[0].set_xlabel('Cluster ID', fontsize=12)
+        axes[0].set_ylabel('MSE', fontsize=12)
+        axes[0].set_title('MSE by Cluster', fontsize=12)
         axes[0].set_xticks(x)
         axes[0].set_xticklabels([f'C{i}' for i in cluster_ids])
         axes[0].legend()
-        axes[0].grid(True, alpha=0.3, axis='y')
+        axes[0].grid(False, alpha=0.3, axis='y')
         
         # Plot improvement
         improvements = np.array(global_errors) - np.array(cluster_errors)
@@ -1711,18 +1711,18 @@ class ClusterAwareEvaluator:
         
         axes[1].bar(x, improvements, color=colors, alpha=0.8)
         axes[1].axhline(y=0, color='black', linestyle='-', linewidth=0.8)
-        axes[1].set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        axes[1].set_ylabel('MSE Improvement (Global - Cluster)', fontsize=12, fontweight='bold')
-        axes[1].set_title('Cluster-Aware Improvement per Cluster', fontsize=12, fontweight='bold')
+        axes[1].set_xlabel('Cluster ID', fontsize=12)
+        axes[1].set_ylabel('MSE Improvement (Global - Cluster)', fontsize=12)
+        axes[1].set_title('Cluster-Aware Improvement per Cluster', fontsize=12)
         axes[1].set_xticks(x)
         axes[1].set_xticklabels([f'C{i}' for i in cluster_ids])
-        axes[1].grid(True, alpha=0.3, axis='y')
+        axes[1].grid(False, alpha=0.3, axis='y')
         
         plt.tight_layout()
         
         if output_path:
             path = os.path.join(output_path, 'cluster_error_comparison.png')
-            fig.savefig(path, dpi=150, bbox_inches='tight')
+            fig.savefig(path, dpi=300, bbox_inches='tight')
             print(f"✓ Saved: {path}")
         
         return fig
@@ -2078,13 +2078,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, cluster_values, width, label='Cluster-Aware', 
                     color='coral', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Metric', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Value', fontsize=12, fontweight='bold')
-        ax.set_title('Model Comparison - Absolute Values', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Metric', fontsize=12)
+        ax.set_ylabel('Value', fontsize=12)
+        ax.set_title('Model Comparison - Absolute Values', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels(metric_names)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Add value labels on bars
         for bars in [bars1, bars2]:
@@ -2092,7 +2092,7 @@ class ClusterAwareEvaluator:
                 height = bar.get_height()
                 ax.text(bar.get_x() + bar.get_width()/2., height,
                     f'{height:.4f}' if height < 1 else f'{height:.2f}',
-                    ha='center', va='bottom', fontsize=9, fontweight='bold')
+                    ha='center', va='bottom', fontsize=9)
         
         # Plot 2: Improvement percentages
         ax = axes[0, 1]
@@ -2112,15 +2112,15 @@ class ClusterAwareEvaluator:
         bars = ax.barh(metric_names, improvements, color=colors, alpha=0.7, edgecolor='black', linewidth=1.2)
         
         ax.axvline(x=0, color='black', linestyle='-', linewidth=1)
-        ax.set_xlabel('Improvement (%)', fontsize=12, fontweight='bold')
-        ax.set_title('Cluster-Aware Improvement', fontsize=14, fontweight='bold')
-        ax.grid(True, alpha=0.3, axis='x')
+        ax.set_xlabel('Improvement (%)', fontsize=12)
+        ax.set_title('Cluster-Aware Improvement', fontsize=14)
+        ax.grid(False, alpha=0.3, axis='x')
         
         # Add value labels
         for i, (bar, imp) in enumerate(zip(bars, improvements)):
             ax.text(imp + (1 if imp > 0 else -1), i, f'{imp:+.1f}%',
                 ha='left' if imp > 0 else 'right', va='center', 
-                fontsize=10, fontweight='bold')
+                fontsize=10)
         
         # Plot 3: Improvement in absolute terms
         ax = axes[1, 0]
@@ -2139,10 +2139,10 @@ class ClusterAwareEvaluator:
                     edgecolor='black', linewidth=1.2)
         
         ax.axhline(y=0, color='black', linestyle='-', linewidth=1)
-        ax.set_xlabel('Metric', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Absolute Improvement', fontsize=12, fontweight='bold')
-        ax.set_title('Absolute Improvements', fontsize=14, fontweight='bold')
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.set_xlabel('Metric', fontsize=12)
+        ax.set_ylabel('Absolute Improvement', fontsize=12)
+        ax.set_title('Absolute Improvements', fontsize=14)
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Add value labels
         for bar, imp in zip(bars, abs_improvements):
@@ -2150,7 +2150,7 @@ class ClusterAwareEvaluator:
             ax.text(bar.get_x() + bar.get_width()/2., height,
                 f'{imp:+.4f}' if abs(imp) < 0.1 else f'{imp:+.2f}',
                 ha='center', va='bottom' if height > 0 else 'top',
-                fontsize=10, fontweight='bold')
+                fontsize=10)
         
         # Plot 4: Summary text
         ax = axes[1, 1]
@@ -2204,7 +2204,7 @@ class ClusterAwareEvaluator:
         
         # Save
         path = os.path.join(output_path, 'final_comparison.png')
-        fig.savefig(path, dpi=150, bbox_inches='tight')
+        fig.savefig(path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved: {path}")
         plt.close()
 
@@ -2297,13 +2297,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, metrics['r2_cluster'], width,
                     label='Cluster-Aware', color='coral', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('R²', fontsize=12, fontweight='bold')
-        ax.set_title('R² by Cluster', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('R²', fontsize=12)
+        ax.set_title('R² by Cluster', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         ax.axhline(y=0, color='black', linestyle='-', linewidth=0.5)
         
         # Add value labels
@@ -2321,13 +2321,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, metrics['rmse_cluster'], width,
                     label='Cluster-Aware', color='coral', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('RMSE', fontsize=12, fontweight='bold')
-        ax.set_title('RMSE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('RMSE', fontsize=12)
+        ax.set_title('RMSE by Cluster (lower is better)', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Add value labels
         for bars in [bars1, bars2]:
@@ -2344,13 +2344,13 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, metrics['mae_cluster'], width,
                     label='Cluster-Aware', color='coral', alpha=0.8, edgecolor='black', linewidth=1.2)
         
-        ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-        ax.set_ylabel('MAE', fontsize=12, fontweight='bold')
-        ax.set_title('MAE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+        ax.set_xlabel('Cluster ID', fontsize=12)
+        ax.set_ylabel('MAE', fontsize=12)
+        ax.set_title('MAE by Cluster (lower is better)', fontsize=14)
         ax.set_xticks(x)
         ax.set_xticklabels([f'C{i}' for i in unique_clusters])
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Add value labels
         for bars in [bars1, bars2]:
@@ -2373,13 +2373,13 @@ class ClusterAwareEvaluator:
             bars2 = ax.bar(x_valid + width/2, np.array(metrics['mape_cluster'])[valid_idx], width,
                         label='Cluster-Aware', color='coral', alpha=0.8, edgecolor='black', linewidth=1.2)
             
-            ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-            ax.set_ylabel('MAPE (%)', fontsize=12, fontweight='bold')
-            ax.set_title('MAPE by Cluster (lower is better)', fontsize=14, fontweight='bold')
+            ax.set_xlabel('Cluster ID', fontsize=12)
+            ax.set_ylabel('MAPE (%)', fontsize=12)
+            ax.set_title('MAPE by Cluster (lower is better)', fontsize=14)
             ax.set_xticks(x)
             ax.set_xticklabels([f'C{i}' for i in unique_clusters])
             ax.legend(fontsize=10)
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
             
             # Add value labels
             for bars in [bars1, bars2]:
@@ -2405,13 +2405,13 @@ class ClusterAwareEvaluator:
             bars2 = ax.bar(x_valid_kendall + width/2, np.array(metrics['kendall_cluster'])[valid_idx_kendall], width,
                         label='Cluster-Aware', color='coral', alpha=0.8, edgecolor='black', linewidth=1.2)
             
-            ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-            ax.set_ylabel('Kendall τ', fontsize=12, fontweight='bold')
-            ax.set_title("Kendall's Tau by Cluster (higher is better)", fontsize=14, fontweight='bold')
+            ax.set_xlabel('Cluster ID', fontsize=12)
+            ax.set_ylabel('Kendall τ', fontsize=12)
+            ax.set_title("Kendall's Tau by Cluster (higher is better)", fontsize=14)
             ax.set_xticks(x)
             ax.set_xticklabels([f'C{i}' for i in unique_clusters])
             ax.legend(fontsize=10)
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
             ax.axhline(y=0, color='black', linestyle='-', linewidth=0.5)
             
             # Add value labels
@@ -2431,7 +2431,7 @@ class ClusterAwareEvaluator:
         plt.tight_layout()
         
         path = os.path.join(output_path, 'cluster_performance_extended.png')
-        fig.savefig(path, dpi=150, bbox_inches='tight')
+        fig.savefig(path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved: {path}")
         plt.close()
 
@@ -2671,11 +2671,11 @@ class ClusterAwareEvaluator:
             for _, row in stats_df.iterrows():
                 ax.annotate(f"C{int(row['cluster_id'])}", 
                         (row['n_train'], row['val_r2']),
-                        fontsize=12, fontweight='bold', ha='center')
-            ax.set_xlabel('Training Size', fontsize=12, fontweight='bold')
-            ax.set_ylabel('Validation R²', fontsize=12, fontweight='bold')
-            ax.set_title('Performance vs Size', fontsize=14, fontweight='bold')
-            ax.grid(True, alpha=0.3)
+                        fontsize=12, ha='center')
+            ax.set_xlabel('Training Size', fontsize=12)
+            ax.set_ylabel('Validation R²', fontsize=12)
+            ax.set_title('Performance vs Size', fontsize=14)
+            ax.grid(False, alpha=0.3)
             
             # Plot 2: R² vs Target CV
             ax = axes[0, 1]
@@ -2685,11 +2685,11 @@ class ClusterAwareEvaluator:
             for _, row in stats_df.iterrows():
                 ax.annotate(f"C{int(row['cluster_id'])}",
                         (row['cv_score'], row['val_r2']),
-                        fontsize=12, fontweight='bold', ha='center')
-            ax.set_xlabel('Target CV (variability)', fontsize=12, fontweight='bold')
-            ax.set_ylabel('Validation R²', fontsize=12, fontweight='bold')
-            ax.set_title('Performance vs Target Variability', fontsize=14, fontweight='bold')
-            ax.grid(True, alpha=0.3)
+                        fontsize=12, ha='center')
+            ax.set_xlabel('Target CV (variability)', fontsize=12)
+            ax.set_ylabel('Validation R²', fontsize=12)
+            ax.set_title('Performance vs Target Variability', fontsize=14)
+            ax.grid(False, alpha=0.3)
             
             # Plot 3: R² vs Silhouette
             ax = axes[0, 2]
@@ -2699,11 +2699,11 @@ class ClusterAwareEvaluator:
             for _, row in stats_df.iterrows():
                 ax.annotate(f"C{int(row['cluster_id'])}",
                         (row['silhouette'], row['val_r2']),
-                        fontsize=12, fontweight='bold', ha='center')
-            ax.set_xlabel('Silhouette Score', fontsize=12, fontweight='bold')
-            ax.set_ylabel('Validation R²', fontsize=12, fontweight='bold')
-            ax.set_title('Performance vs Cohesion', fontsize=14, fontweight='bold')
-            ax.grid(True, alpha=0.3)
+                        fontsize=12, ha='center')
+            ax.set_xlabel('Silhouette Score', fontsize=12)
+            ax.set_ylabel('Validation R²', fontsize=12)
+            ax.set_title('Performance vs Cohesion', fontsize=14)
+            ax.grid(False, alpha=0.3)
             
             # Plot 4: Overfitting analysis
             ax = axes[1, 0]
@@ -2713,13 +2713,13 @@ class ClusterAwareEvaluator:
                         label='Train', alpha=0.8, edgecolor='black')
             bars2 = ax.bar(x + width/2, stats_df['val_r2'], width,
                         label='Validation', alpha=0.8, edgecolor='black')
-            ax.set_xlabel('Cluster ID', fontsize=12, fontweight='bold')
-            ax.set_ylabel('R²', fontsize=12, fontweight='bold')
-            ax.set_title('Train vs Validation R²', fontsize=14, fontweight='bold')
+            ax.set_xlabel('Cluster ID', fontsize=12)
+            ax.set_ylabel('R²', fontsize=12)
+            ax.set_title('Train vs Validation R²', fontsize=14)
             ax.set_xticks(x)
             ax.set_xticklabels([f'C{int(cid)}' for cid in cluster_ids])
             ax.legend()
-            ax.grid(True, alpha=0.3, axis='y')
+            ax.grid(False, alpha=0.3, axis='y')
             
             # Plot 5: Summary metrics heatmap
             ax = axes[1, 1]
@@ -2733,7 +2733,7 @@ class ClusterAwareEvaluator:
             ax.set_yticklabels(['Val R²', 'Size', 'CV', 'Silhouette'])
             ax.set_xticks(range(len(cluster_ids)))
             ax.set_xticklabels([f'C{int(cid)}' for cid in cluster_ids])
-            ax.set_title('Cluster Characteristics (normalized)', fontsize=14, fontweight='bold')
+            ax.set_title('Cluster Characteristics (normalized)', fontsize=14)
             plt.colorbar(im, ax=ax)
             
             # Plot 6: Issue summary
@@ -2757,7 +2757,7 @@ class ClusterAwareEvaluator:
             
             plt.tight_layout()
             plot_path = os.path.join(output_path, 'cluster_quality_analysis.png')
-            fig.savefig(plot_path, dpi=150, bbox_inches='tight')
+            fig.savefig(plot_path, dpi=300, bbox_inches='tight')
             print(f"\n✓ Saved analysis plot: {plot_path}")
             plt.close()
         
@@ -2837,14 +2837,14 @@ class ClusterAwareEvaluator:
         bars2 = ax.bar(x + width/2, cluster_values, width, label='Cluster-Aware Improved', 
                     color='limegreen', alpha=0.8, edgecolor='black', linewidth=1.5)
         
-        ax.set_xlabel('Metric', fontsize=16, fontweight='bold')
-        ax.set_ylabel('Value', fontsize=16, fontweight='bold')
-        ax.set_title('Cluster-Aware: Before vs After Improvements', fontsize=18, fontweight='bold')
+        ax.set_xlabel('Metric', fontsize=16)
+        ax.set_ylabel('Value', fontsize=16)
+        ax.set_title('Cluster-Aware: Before vs After Improvements', fontsize=18)
         ax.set_xticks(x)
         ax.set_xticklabels(metric_names, rotation=0, ha='center', fontsize=14)
         ax.tick_params(axis='both', which='major', labelsize=13)
         ax.legend(fontsize=13)
-        ax.grid(True, alpha=0.3, axis='y')
+        ax.grid(False, alpha=0.3, axis='y')
         
         # Add value labels
         for bars in [bars1, bars2]:
@@ -2853,7 +2853,7 @@ class ClusterAwareEvaluator:
                 label_text = f'{height:.4f}' if height < 1 else f'{height:.2f}'
                 ax.text(bar.get_x() + bar.get_width()/2., height,
                         label_text,
-                        ha='center', va='bottom', fontsize=12, fontweight='bold')
+                        ha='center', va='bottom', fontsize=12)
         
         # Plot 2: Improvement percentages
         ax = axes[1]
@@ -2873,16 +2873,16 @@ class ClusterAwareEvaluator:
         bars = ax.barh(metric_names, improvements, color=colors, alpha=0.7, edgecolor='black', linewidth=1.5)
         
         ax.axvline(x=0, color='black', linestyle='-', linewidth=1.5)
-        ax.set_xlabel('Improvement (%)', fontsize=16, fontweight='bold')
-        ax.set_title('Improvement After Tuning/Sub-clustering', fontsize=18, fontweight='bold')
+        ax.set_xlabel('Improvement (%)', fontsize=16)
+        ax.set_title('Improvement After Tuning/Sub-clustering', fontsize=18)
         ax.tick_params(axis='both', which='major', labelsize=14)
-        ax.grid(True, alpha=0.3, axis='x')
+        ax.grid(False, alpha=0.3, axis='x')
         
         # Add value labels
         for i, (bar, imp) in enumerate(zip(bars, improvements)):
             ax.text(imp + (1 if imp > 0 else -1), i, f'{imp:+.1f}%',
                     ha='left' if imp > 0 else 'right', va='center', 
-                    fontsize=13, fontweight='bold')
+                    fontsize=13)
         
         plt.tight_layout()
         
@@ -3136,11 +3136,11 @@ class ClusterAwareEvaluator:
         ax = axes[0]
         ax.scatter(y_val, y_pred_global, alpha=0.5, s=20, color='steelblue', edgecolors='none')
         ax.plot(perfect_line, perfect_line, 'r--', linewidth=2, label='Perfect', zorder=5)
-        ax.set_xlabel('True Score', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Predicted Score', fontsize=12, fontweight='bold')
-        ax.set_title(f'Global Model\nR² = {r2_global:.4f}', fontsize=14, fontweight='bold')
+        ax.set_xlabel('True Score', fontsize=12)
+        ax.set_ylabel('Predicted Score', fontsize=12)
+        ax.set_title(f'Global Model\nR² = {r2_global:.4f}', fontsize=14)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3)
+        ax.grid(False, alpha=0.3)
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
         ax.set_aspect('equal')
@@ -3149,12 +3149,12 @@ class ClusterAwareEvaluator:
         ax = axes[1]
         ax.scatter(y_val, y_pred_cluster_before, alpha=0.5, s=20, color='green', edgecolors='none')
         ax.plot(perfect_line, perfect_line, 'r--', linewidth=2, label='Perfect', zorder=5)
-        ax.set_xlabel('True Score', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Predicted Score', fontsize=12, fontweight='bold')
+        ax.set_xlabel('True Score', fontsize=12)
+        ax.set_ylabel('Predicted Score', fontsize=12)
         ax.set_title(f'Cluster-Aware Model (Original)\nR² = {r2_cluster_before:.4f}', 
-                    fontsize=14, fontweight='bold')
+                    fontsize=14)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3)
+        ax.grid(False, alpha=0.3)
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
         ax.set_aspect('equal')
@@ -3162,7 +3162,7 @@ class ClusterAwareEvaluator:
         # Add improvement annotation
         improvement_1 = r2_cluster_before - r2_global
         ax.text(0.05, 0.95, f'Improvement: {improvement_1:+.4f} ({improvement_1/r2_global*100:+.2f}%)',
-            transform=ax.transAxes, fontsize=10, fontweight='bold',
+            transform=ax.transAxes, fontsize=10,
             verticalalignment='top',
             bbox=dict(boxstyle='round', facecolor='lightgreen', alpha=0.7))
         
@@ -3170,12 +3170,12 @@ class ClusterAwareEvaluator:
         ax = axes[2]
         ax.scatter(y_val, y_pred_cluster_after, alpha=0.5, s=20, color='darkgreen', edgecolors='none')
         ax.plot(perfect_line, perfect_line, 'r--', linewidth=2, label='Perfect', zorder=5)
-        ax.set_xlabel('True Score', fontsize=12, fontweight='bold')
-        ax.set_ylabel('Predicted Score', fontsize=12, fontweight='bold')
+        ax.set_xlabel('True Score', fontsize=12)
+        ax.set_ylabel('Predicted Score', fontsize=12)
         ax.set_title(f'Cluster-Aware Model (Improved)\nR² = {r2_cluster_after:.4f}', 
-                    fontsize=14, fontweight='bold')
+                    fontsize=14)
         ax.legend(fontsize=10)
-        ax.grid(True, alpha=0.3)
+        ax.grid(False, alpha=0.3)
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
         ax.set_aspect('equal')
@@ -3186,14 +3186,14 @@ class ClusterAwareEvaluator:
         ax.text(0.05, 0.95, 
             f'Additional: {improvement_2:+.4f} ({improvement_2/r2_cluster_before*100:+.2f}%)\n'
             f'Total: {total_improvement:+.4f} ({total_improvement/r2_global*100:+.2f}%)',
-            transform=ax.transAxes, fontsize=10, fontweight='bold',
+            transform=ax.transAxes, fontsize=10,
             verticalalignment='top',
             bbox=dict(boxstyle='round', facecolor='lightgreen', alpha=0.7))
         
         plt.tight_layout()
         
         path = os.path.join(output_path, 'final_three_stage_comparison.png')
-        fig.savefig(path, dpi=150, bbox_inches='tight')
+        fig.savefig(path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved: {path}")
         plt.close()
 

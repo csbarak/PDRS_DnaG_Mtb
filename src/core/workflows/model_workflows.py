@@ -3618,6 +3618,837 @@ class ModelWorkflowsMixin:
             return None
 
 
+    def run_cluster_weighted_training(self,
+                                      xgb_params=None,
+                                      extreme_weight=2.0,
+                                      n_extreme_per_side=1,
+                                      verbose=True):
+        """
+        Train a SINGLE global XGBoost with sample weights biased toward the
+        extreme clusters (highest- and lowest-binding clusters as identified by
+        K-means + mean binding score).
+
+        Hypothesis (raised by advisor 2026-05-10): putting more weight on the
+        clusters that are most design-relevant (e.g., C0 = lowest binders,
+        C4 = highest binders) might improve predictions specifically in those
+        regions, which are the ones that matter most for downstream RL design.
+
+        Compared against the baseline XGB_Global trained on the same features
+        with uniform weights.
+
+        Parameters
+        ----------
+        xgb_params : dict, optional
+            XGBoost hyperparameters. Defaults to the Optuna best params (R²=0.723).
+        extreme_weight : float, default=2.0
+            Multiplier for sample weights of probes in extreme clusters.
+            (probes in middle clusters get weight = 1.0)
+        n_extreme_per_side : int, default=1
+            How many clusters to count as "extreme" on each end of the
+            mean-binding ranking. n_extreme_per_side=1 means top-1 and bottom-1
+            clusters get the high weight; n_extreme_per_side=2 means top-2 and
+            bottom-2.
+        verbose : bool, default=True
+
+        Returns
+        -------
+        dict with keys:
+          - baseline_metrics : {R², RMSE, MAPE, SMAPE} for uniform-weight model
+          - weighted_metrics : same for cluster-weighted model
+          - per_cluster_baseline : metrics within each cluster
+          - per_cluster_weighted : metrics within each cluster
+          - delta_R2 : weighted - baseline
+        """
+        import time
+        import traceback
+        import xgboost as xgb
+        from sklearn.metrics import r2_score, mean_squared_error
+        import matplotlib.pyplot as plt
+
+        start = time.time()
+        print("=" * 80)
+        print("=== CLUSTER-WEIGHTED XGBOOST (extreme-cluster up-weighting) ===")
+        print("=" * 80)
+
+        # Default Optuna best params (same set used throughout the paper)
+        if xgb_params is None:
+            xgb_params = {
+                'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                'min_child_weight': 8, 'gamma': 0.001,
+                'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                'subsample': 0.785, 'colsample_bytree': 0.758,
+                'objective': 'reg:squarederror', 'tree_method': 'hist',
+                'random_state': 42, 'n_jobs': -1,
+            }
+
+        try:
+            output_dir = self._path("cluster_weighted_training")
+            os.makedirs(output_dir, exist_ok=True)
+
+            # ------------------------------------------------------------------
+            # 1. Load training data + cluster labels
+            # ------------------------------------------------------------------
+            print("\n[1/5] Loading training data and cluster labels...")
+            ebm = self._path('enhanced_best_model')
+            X_train = pd.read_csv(os.path.join(ebm, 'X_train_combined.csv')).values
+            X_val   = pd.read_csv(os.path.join(ebm, 'X_val_combined.csv')).values
+            y_train = pd.read_csv(os.path.join(ebm, 'y_train.csv')).squeeze().values
+            y_val   = pd.read_csv(os.path.join(ebm, 'y_val.csv')).squeeze().values
+            print(f"  X_train: {X_train.shape}, X_val: {X_val.shape}")
+
+            cluster_csv = self._path("cluster_analysis", "cluster_assignments.csv")
+            if not os.path.exists(cluster_csv):
+                print(f"  ERROR: {cluster_csv} not found -- run pca_clustering first.")
+                return None
+            cluster_df = pd.read_csv(cluster_csv)
+            print(f"  cluster_assignments: {cluster_df.shape}, {cluster_df['Cluster'].nunique()} clusters")
+
+            # Align cluster labels to X_train via sequence map if length differs,
+            # otherwise assume they line up directly.
+            if hasattr(self, 'data') and self.data is not None and \
+                len(self.data) == len(X_train) and len(self.data) != len(cluster_df):
+                seq_to_cluster = dict(zip(cluster_df['Sequence'], cluster_df['Cluster']))
+                cluster_labels_train = np.array(
+                    [seq_to_cluster.get(s, -1) for s in self.data['Sequence'].values]
+                )
+            else:
+                cluster_labels_train = cluster_df['Cluster'].values
+                if len(cluster_labels_train) != len(X_train):
+                    print(f"  ERROR: length mismatch: clusters={len(cluster_labels_train)}, X_train={len(X_train)}")
+                    return None
+
+            assigned = (cluster_labels_train != -1).sum()
+            if assigned < len(X_train):
+                print(f"  WARNING: only {assigned}/{len(X_train)} probes have a cluster -- filtering")
+                mask = cluster_labels_train != -1
+                X_train = X_train[mask]
+                y_train = y_train[mask]
+                cluster_labels_train = cluster_labels_train[mask]
+
+            # Validation cluster labels (best-effort; fall back to None if not available)
+            try:
+                cluster_labels_val = self.assign_validation_to_clusters(verbose=False)
+                if cluster_labels_val is None or len(cluster_labels_val) != len(X_val):
+                    cluster_labels_val = None
+            except Exception:
+                cluster_labels_val = None
+
+            # ------------------------------------------------------------------
+            # 2. Identify extreme clusters by mean training-binding score
+            # ------------------------------------------------------------------
+            print("\n[2/5] Ranking clusters by mean training binding score...")
+            cluster_means = pd.Series(y_train).groupby(cluster_labels_train).mean().sort_values()
+            if verbose:
+                print("  Cluster mean binding (sorted, low -> high):")
+                for c, m in cluster_means.items():
+                    print(f"    C{c}: {m:.4f}  (n = {(cluster_labels_train == c).sum()})")
+
+            low_clusters  = cluster_means.head(n_extreme_per_side).index.tolist()
+            high_clusters = cluster_means.tail(n_extreme_per_side).index.tolist()
+            extreme_clusters = set(low_clusters + high_clusters)
+            print(f"  Extreme clusters (will get weight {extreme_weight}x): "
+                  f"low {low_clusters}, high {high_clusters}")
+
+            # ------------------------------------------------------------------
+            # 3. Build sample weights
+            # ------------------------------------------------------------------
+            print("\n[3/5] Building sample weights...")
+            sample_weights = np.ones(len(X_train), dtype=float)
+            sample_weights[np.isin(cluster_labels_train, list(extreme_clusters))] = extreme_weight
+            n_up = (sample_weights == extreme_weight).sum()
+            print(f"  Probes upweighted: {n_up} / {len(X_train)} ({100*n_up/len(X_train):.1f}%)")
+
+            # ------------------------------------------------------------------
+            # 4. Train baseline + weighted models on identical features/hparams
+            # ------------------------------------------------------------------
+            print("\n[4/5] Training baseline (uniform weights) and weighted models...")
+            model_base = xgb.XGBRegressor(**xgb_params)
+            model_base.fit(X_train, y_train)
+            pred_base = model_base.predict(X_val)
+
+            model_wgt = xgb.XGBRegressor(**xgb_params)
+            model_wgt.fit(X_train, y_train, sample_weight=sample_weights)
+            pred_wgt = model_wgt.predict(X_val)
+
+            def _metrics(y_true, y_pred):
+                y_true = np.asarray(y_true); y_pred = np.asarray(y_pred)
+                r2 = r2_score(y_true, y_pred)
+                rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
+                eps = 1e-8
+                mape = float(np.mean(np.abs((y_true - y_pred) / (np.abs(y_true) + eps))) * 100)
+                smape = float(np.mean(2 * np.abs(y_true - y_pred) /
+                                      (np.abs(y_true) + np.abs(y_pred) + eps)) * 100)
+                return {"R2": r2, "RMSE": rmse, "MAPE": mape, "SMAPE": smape, "n": int(len(y_true))}
+
+            baseline_metrics = _metrics(y_val, pred_base)
+            weighted_metrics = _metrics(y_val, pred_wgt)
+            delta_R2 = weighted_metrics["R2"] - baseline_metrics["R2"]
+
+            print("\n  Overall holdout metrics:")
+            print(f"    {'metric':<8} {'baseline':>10} {'weighted':>10} {'delta':>10}")
+            for k in ("R2", "RMSE", "MAPE", "SMAPE"):
+                b = baseline_metrics[k]; w = weighted_metrics[k]
+                print(f"    {k:<8} {b:>10.4f} {w:>10.4f} {w-b:>+10.4f}")
+
+            # Per-cluster metrics on validation if labels available
+            per_cluster_base, per_cluster_wgt = {}, {}
+            if cluster_labels_val is not None:
+                print("\n  Per-cluster validation R2:")
+                print(f"    {'cluster':<8} {'n':>5} {'baseline':>10} {'weighted':>10} {'delta':>10}")
+                for c in sorted(np.unique(cluster_labels_val)):
+                    mask = cluster_labels_val == c
+                    if mask.sum() < 5:
+                        continue
+                    mb = _metrics(y_val[mask], pred_base[mask])
+                    mw = _metrics(y_val[mask], pred_wgt[mask])
+                    per_cluster_base[int(c)] = mb
+                    per_cluster_wgt[int(c)]  = mw
+                    flag = " <- extreme" if c in extreme_clusters else ""
+                    print(f"    C{c:<7} {mask.sum():>5} {mb['R2']:>10.4f} "
+                          f"{mw['R2']:>10.4f} {mw['R2']-mb['R2']:>+10.4f}{flag}")
+            else:
+                print("\n  (validation cluster labels unavailable; skipping per-cluster table)")
+
+            # ------------------------------------------------------------------
+            # 5. Save outputs and plot
+            # ------------------------------------------------------------------
+            print("\n[5/5] Saving outputs...")
+            summary = pd.DataFrame({
+                "metric": ["R2", "RMSE", "MAPE", "SMAPE"],
+                "baseline": [baseline_metrics[k] for k in ("R2", "RMSE", "MAPE", "SMAPE")],
+                "cluster_weighted": [weighted_metrics[k] for k in ("R2", "RMSE", "MAPE", "SMAPE")],
+            })
+            summary["delta"] = summary["cluster_weighted"] - summary["baseline"]
+            summary.to_csv(os.path.join(output_dir, "metrics_comparison.csv"), index=False)
+
+            if per_cluster_base:
+                pc = pd.DataFrame({
+                    "cluster": list(per_cluster_base.keys()),
+                    "n_val": [per_cluster_base[c]["n"] for c in per_cluster_base],
+                    "is_extreme": [c in extreme_clusters for c in per_cluster_base],
+                    "R2_baseline": [per_cluster_base[c]["R2"] for c in per_cluster_base],
+                    "R2_weighted": [per_cluster_wgt[c]["R2"]  for c in per_cluster_base],
+                })
+                pc["delta_R2"] = pc["R2_weighted"] - pc["R2_baseline"]
+                pc.to_csv(os.path.join(output_dir, "per_cluster_R2.csv"), index=False)
+
+                # Bar plot of per-cluster delta R^2
+                fig, ax = plt.subplots(figsize=(8, 4.5))
+                pc_sorted = pc.sort_values("cluster")
+                colors = ["#C0392B" if x else "#888" for x in pc_sorted["is_extreme"]]
+                ax.bar(pc_sorted["cluster"].astype(str), pc_sorted["delta_R2"],
+                       color=colors, edgecolor="black")
+                ax.axhline(0, color="black", lw=0.8)
+                ax.set_xlabel("Cluster")
+                ax.set_ylabel("delta R^2  (weighted - baseline)")
+                ax.set_title(f"Per-cluster delta R^2 from extreme-cluster up-weighting "
+                             f"(extreme_weight = {extreme_weight}x)")
+                from matplotlib.patches import Patch
+                ax.legend(handles=[Patch(facecolor="#C0392B", label="extreme cluster (upweighted)"),
+                                   Patch(facecolor="#888", label="middle cluster")],
+                          loc="best", fontsize=9)
+                ax.grid(axis="y", alpha=0.25)
+                plt.tight_layout()
+                plt.savefig(os.path.join(output_dir, "per_cluster_delta_R2.png"), dpi=160)
+                plt.close()
+
+            # Reproducibility log
+            with open(os.path.join(output_dir, "config.txt"), "w") as f:
+                f.write(f"extreme_weight = {extreme_weight}\n")
+                f.write(f"n_extreme_per_side = {n_extreme_per_side}\n")
+                f.write(f"low_clusters = {low_clusters}\n")
+                f.write(f"high_clusters = {high_clusters}\n")
+                f.write(f"xgb_params = {xgb_params}\n")
+                f.write(f"\nbaseline_metrics = {baseline_metrics}\n")
+                f.write(f"weighted_metrics = {weighted_metrics}\n")
+                f.write(f"delta_R2 = {delta_R2:+.6f}\n")
+
+            elapsed = time.time() - start
+            print(f"\nDone in {elapsed:.1f}s. Outputs in {output_dir}")
+            print(f"  Headline:  R^2  baseline = {baseline_metrics['R2']:.4f}  "
+                  f"->  weighted = {weighted_metrics['R2']:.4f}  (delta = {delta_R2:+.4f})")
+
+            return {
+                "baseline_metrics": baseline_metrics,
+                "weighted_metrics": weighted_metrics,
+                "per_cluster_baseline": per_cluster_base,
+                "per_cluster_weighted": per_cluster_wgt,
+                "delta_R2": delta_R2,
+                "extreme_clusters": list(extreme_clusters),
+            }
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+
+    def run_cluster_id_feature_training(self,
+                                        xgb_params=None,
+                                        encoding="onehot",
+                                        verbose=True):
+        """
+        Train XGBoost with the cluster assignment injected as an explicit feature
+        (one-hot or ordinal-by-mean-binding), and compare against the baseline
+        XGB_Global trained on the same X without the cluster columns.
+
+        Hypothesis (raised by advisor 2026-05-10, follow-up to cluster_weighted):
+        the global model currently has to re-learn cluster structure from k-mer
+        co-occurrence. Making cluster membership explicit lets the tree splits
+        use it directly and may improve the hard-to-fit middle clusters
+        (C3 R^2 = 0.37, C4 R^2 = 0.43).
+
+        Parameters
+        ----------
+        xgb_params : dict, optional
+            Defaults to the Optuna best params (R^2 = 0.723 baseline).
+        encoding : str, default="onehot"
+            "onehot"  -> 8 binary columns (one per cluster)
+            "ordinal" -> 1 column with clusters ranked by mean training binding
+        verbose : bool, default=True
+
+        Returns
+        -------
+        dict with baseline_metrics, augmented_metrics, per_cluster R^2 dicts,
+        and delta_R2.
+        """
+        import time
+        import traceback
+        import xgboost as xgb
+        from sklearn.metrics import r2_score, mean_squared_error
+        import matplotlib.pyplot as plt
+
+        start = time.time()
+        print("=" * 80)
+        print(f"=== CLUSTER-ID FEATURE XGBOOST (encoding = {encoding}) ===")
+        print("=" * 80)
+
+        if xgb_params is None:
+            xgb_params = {
+                'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                'min_child_weight': 8, 'gamma': 0.001,
+                'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                'subsample': 0.785, 'colsample_bytree': 0.758,
+                'objective': 'reg:squarederror', 'tree_method': 'hist',
+                'random_state': 42, 'n_jobs': -1,
+            }
+
+        try:
+            output_dir = self._path("cluster_id_feature_training")
+            os.makedirs(output_dir, exist_ok=True)
+
+            # ------------------------------------------------------------------
+            # 1. Load training data + cluster labels (mirrors cluster_weighted)
+            # ------------------------------------------------------------------
+            print("\n[1/5] Loading training data and cluster labels...")
+            ebm = self._path('enhanced_best_model')
+            X_train = pd.read_csv(os.path.join(ebm, 'X_train_combined.csv')).values
+            X_val   = pd.read_csv(os.path.join(ebm, 'X_val_combined.csv')).values
+            y_train = pd.read_csv(os.path.join(ebm, 'y_train.csv')).squeeze().values
+            y_val   = pd.read_csv(os.path.join(ebm, 'y_val.csv')).squeeze().values
+            print(f"  X_train: {X_train.shape}, X_val: {X_val.shape}")
+
+            cluster_csv = self._path("cluster_analysis", "cluster_assignments.csv")
+            if not os.path.exists(cluster_csv):
+                print(f"  ERROR: {cluster_csv} not found -- run pca_clustering first.")
+                return None
+            cluster_df = pd.read_csv(cluster_csv)
+
+            if hasattr(self, 'data') and self.data is not None and \
+                len(self.data) == len(X_train) and len(self.data) != len(cluster_df):
+                seq_to_cluster = dict(zip(cluster_df['Sequence'], cluster_df['Cluster']))
+                cluster_labels_train = np.array(
+                    [seq_to_cluster.get(s, -1) for s in self.data['Sequence'].values]
+                )
+            else:
+                cluster_labels_train = cluster_df['Cluster'].values
+                if len(cluster_labels_train) != len(X_train):
+                    print(f"  ERROR: length mismatch: clusters={len(cluster_labels_train)}, "
+                          f"X_train={len(X_train)}")
+                    return None
+
+            if (cluster_labels_train == -1).any():
+                mask = cluster_labels_train != -1
+                X_train = X_train[mask]
+                y_train = y_train[mask]
+                cluster_labels_train = cluster_labels_train[mask]
+                print(f"  Filtered to {len(X_train)} probes with valid cluster labels")
+
+            # Validation cluster labels are required for this flow
+            cluster_labels_val = self.assign_validation_to_clusters(verbose=False)
+            if cluster_labels_val is None or len(cluster_labels_val) != len(X_val):
+                print("  ERROR: could not assign validation probes to clusters.")
+                return None
+
+            n_clusters = int(max(cluster_labels_train.max(), cluster_labels_val.max())) + 1
+            print(f"  Clusters: {n_clusters} (train + val both labelled)")
+
+            # ------------------------------------------------------------------
+            # 2. Build cluster feature(s)
+            # ------------------------------------------------------------------
+            print(f"\n[2/5] Building cluster features (encoding = {encoding})...")
+            if encoding == "onehot":
+                cf_train = np.zeros((len(X_train), n_clusters), dtype=np.float32)
+                cf_train[np.arange(len(X_train)), cluster_labels_train] = 1.0
+                cf_val = np.zeros((len(X_val), n_clusters), dtype=np.float32)
+                cf_val[np.arange(len(X_val)), cluster_labels_val] = 1.0
+                added_feature_names = [f"cluster_{i}" for i in range(n_clusters)]
+            elif encoding == "ordinal":
+                cluster_means = (pd.Series(y_train)
+                                   .groupby(cluster_labels_train).mean()
+                                   .sort_values())
+                rank_map = {c: r for r, c in enumerate(cluster_means.index)}
+                cf_train = np.array([rank_map[c] for c in cluster_labels_train],
+                                    dtype=np.float32).reshape(-1, 1)
+                cf_val = np.array([rank_map.get(c, -1) for c in cluster_labels_val],
+                                  dtype=np.float32).reshape(-1, 1)
+                added_feature_names = ["cluster_rank_by_mean_binding"]
+            else:
+                print(f"  ERROR: unknown encoding '{encoding}' (use 'onehot' or 'ordinal')")
+                return None
+
+            X_train_aug = np.hstack([X_train, cf_train])
+            X_val_aug = np.hstack([X_val, cf_val])
+            print(f"  X_train: {X_train.shape} -> {X_train_aug.shape}  "
+                  f"(added {cf_train.shape[1]} cluster features)")
+
+            # ------------------------------------------------------------------
+            # 3. Train baseline (no cluster feat) + augmented model
+            # ------------------------------------------------------------------
+            print("\n[3/5] Training baseline and cluster-feature-augmented models...")
+            model_base = xgb.XGBRegressor(**xgb_params)
+            model_base.fit(X_train, y_train)
+            pred_base = model_base.predict(X_val)
+
+            model_aug = xgb.XGBRegressor(**xgb_params)
+            model_aug.fit(X_train_aug, y_train)
+            pred_aug = model_aug.predict(X_val_aug)
+
+            def _metrics(y_true, y_pred):
+                y_true = np.asarray(y_true); y_pred = np.asarray(y_pred)
+                r2 = r2_score(y_true, y_pred)
+                rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
+                eps = 1e-8
+                mape = float(np.mean(np.abs((y_true - y_pred) / (np.abs(y_true) + eps))) * 100)
+                smape = float(np.mean(2 * np.abs(y_true - y_pred) /
+                                      (np.abs(y_true) + np.abs(y_pred) + eps)) * 100)
+                return {"R2": r2, "RMSE": rmse, "MAPE": mape, "SMAPE": smape,
+                        "n": int(len(y_true))}
+
+            baseline_metrics = _metrics(y_val, pred_base)
+            augmented_metrics = _metrics(y_val, pred_aug)
+            delta_R2 = augmented_metrics["R2"] - baseline_metrics["R2"]
+
+            print("\n  Overall holdout metrics:")
+            print(f"    {'metric':<8} {'baseline':>10} {'cluster-feat':>14} {'delta':>10}")
+            for k in ("R2", "RMSE", "MAPE", "SMAPE"):
+                b = baseline_metrics[k]; a = augmented_metrics[k]
+                print(f"    {k:<8} {b:>10.4f} {a:>14.4f} {a-b:>+10.4f}")
+
+            # ------------------------------------------------------------------
+            # 4. Per-cluster validation R^2
+            # ------------------------------------------------------------------
+            print("\n[4/5] Per-cluster validation R^2:")
+            per_cluster_base, per_cluster_aug = {}, {}
+            print(f"    {'cluster':<8} {'n':>5} {'baseline':>10} "
+                  f"{'cluster-feat':>14} {'delta':>10}")
+            for c in sorted(np.unique(cluster_labels_val)):
+                mask = cluster_labels_val == c
+                if mask.sum() < 5:
+                    continue
+                mb = _metrics(y_val[mask], pred_base[mask])
+                ma = _metrics(y_val[mask], pred_aug[mask])
+                per_cluster_base[int(c)] = mb
+                per_cluster_aug[int(c)] = ma
+                print(f"    C{c:<7} {mask.sum():>5} {mb['R2']:>10.4f} "
+                      f"{ma['R2']:>14.4f} {ma['R2']-mb['R2']:>+10.4f}")
+
+            # ------------------------------------------------------------------
+            # 5. Save outputs + plot + feature-importance of cluster columns
+            # ------------------------------------------------------------------
+            print("\n[5/5] Saving outputs...")
+            summary = pd.DataFrame({
+                "metric": ["R2", "RMSE", "MAPE", "SMAPE"],
+                "baseline": [baseline_metrics[k] for k in ("R2", "RMSE", "MAPE", "SMAPE")],
+                "cluster_feature": [augmented_metrics[k] for k in ("R2", "RMSE", "MAPE", "SMAPE")],
+            })
+            summary["delta"] = summary["cluster_feature"] - summary["baseline"]
+            summary.to_csv(os.path.join(output_dir, "metrics_comparison.csv"), index=False)
+
+            pc = pd.DataFrame({
+                "cluster": list(per_cluster_base.keys()),
+                "n_val": [per_cluster_base[c]["n"] for c in per_cluster_base],
+                "R2_baseline": [per_cluster_base[c]["R2"] for c in per_cluster_base],
+                "R2_cluster_feature": [per_cluster_aug[c]["R2"] for c in per_cluster_base],
+            })
+            pc["delta_R2"] = pc["R2_cluster_feature"] - pc["R2_baseline"]
+            pc.to_csv(os.path.join(output_dir, "per_cluster_R2.csv"), index=False)
+
+            fig, ax = plt.subplots(figsize=(8, 4.5))
+            pc_sorted = pc.sort_values("cluster")
+            colors = ["#27AE60" if d > 0 else "#C0392B" for d in pc_sorted["delta_R2"]]
+            ax.bar(pc_sorted["cluster"].astype(str), pc_sorted["delta_R2"],
+                   color=colors, edgecolor="black")
+            ax.axhline(0, color="black", lw=0.8)
+            ax.set_xlabel("Cluster")
+            ax.set_ylabel("delta R^2  (with cluster feature - baseline)")
+            ax.set_title(f"Per-cluster delta R^2 from cluster-ID feature "
+                         f"(encoding = {encoding})")
+            ax.grid(axis="y", alpha=0.25)
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, "per_cluster_delta_R2.png"), dpi=160)
+            plt.close()
+
+            # Importance of the new cluster features (gain)
+            try:
+                booster = model_aug.get_booster()
+                n_base_feats = X_train.shape[1]
+                # XGBoost names features f0..fN by default in numpy input
+                gain = booster.get_score(importance_type="gain")
+                rows = []
+                for i, fname in enumerate(added_feature_names):
+                    key = f"f{n_base_feats + i}"
+                    rows.append({"feature": fname, "gain": gain.get(key, 0.0)})
+                fi = pd.DataFrame(rows).sort_values("gain", ascending=False)
+                fi.to_csv(os.path.join(output_dir, "cluster_feature_importance.csv"),
+                          index=False)
+                if verbose:
+                    print("\n  Cluster-feature importance (gain):")
+                    for _, r in fi.iterrows():
+                        print(f"    {r['feature']:<28} {r['gain']:>10.4f}")
+            except Exception as fi_err:
+                print(f"  (skipped feature importance: {fi_err})")
+
+            with open(os.path.join(output_dir, "config.txt"), "w") as f:
+                f.write(f"encoding = {encoding}\n")
+                f.write(f"n_clusters = {n_clusters}\n")
+                f.write(f"added_feature_names = {added_feature_names}\n")
+                f.write(f"xgb_params = {xgb_params}\n")
+                f.write(f"\nbaseline_metrics  = {baseline_metrics}\n")
+                f.write(f"augmented_metrics = {augmented_metrics}\n")
+                f.write(f"delta_R2 = {delta_R2:+.6f}\n")
+
+            elapsed = time.time() - start
+            print(f"\nDone in {elapsed:.1f}s. Outputs in {output_dir}")
+            print(f"  Headline:  R^2  baseline = {baseline_metrics['R2']:.4f}  "
+                  f"->  cluster-feat = {augmented_metrics['R2']:.4f}  "
+                  f"(delta = {delta_R2:+.4f})")
+
+            return {
+                "baseline_metrics": baseline_metrics,
+                "augmented_metrics": augmented_metrics,
+                "per_cluster_baseline": per_cluster_base,
+                "per_cluster_augmented": per_cluster_aug,
+                "delta_R2": delta_R2,
+                "encoding": encoding,
+            }
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+
+    def run_cluster_diagnostics(self, xgb_params=None, verbose=True):
+        """
+        Diagnose WHY some clusters have low R^2 (e.g., MT_500 C3 = 0.37, C4 = 0.43).
+        Distinguishes three failure modes:
+          1) Detector saturation/clipping (label ceiling) -> y_pred vs y_true flattens at top
+          2) Within-cluster heterogeneity (true variance > feature signal)
+          3) Systematic bias (residual mean far from zero) -> model has room to improve
+
+        Outputs (saved to results/<dataset>/cluster_diagnostics/):
+          - per_cluster_stats.csv  (y stats, residual stats, near-ceiling fraction)
+          - cluster_y_distribution.png  (violin of y per cluster)
+          - cluster_y_vs_pred.png       (per-cluster scatter, identity line, saturation check)
+          - cluster_residuals.png       (residual KDE per cluster, zero line)
+          - cluster_saturation_zoom.png (top-quantile concentration of y per cluster)
+          - cluster_center_composition.png  (trinucleotide composition of the worst clusters)
+
+        Parameters
+        ----------
+        xgb_params : dict, optional
+            Defaults to Optuna best params (R^2 = 0.723).
+        verbose : bool, default=True
+        """
+        import time
+        import traceback
+        import xgboost as xgb
+        from sklearn.metrics import r2_score, mean_squared_error
+        import matplotlib.pyplot as plt
+        from scipy import stats as sstats
+
+        start = time.time()
+        print("=" * 80)
+        print("=== CLUSTER DIAGNOSTICS (why are some clusters hard?) ===")
+        print("=" * 80)
+
+        if xgb_params is None:
+            xgb_params = {
+                'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                'min_child_weight': 8, 'gamma': 0.001,
+                'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                'subsample': 0.785, 'colsample_bytree': 0.758,
+                'objective': 'reg:squarederror', 'tree_method': 'hist',
+                'random_state': 42, 'n_jobs': -1,
+            }
+
+        try:
+            output_dir = self._path("cluster_diagnostics")
+            os.makedirs(output_dir, exist_ok=True)
+
+            # 1. Load training data, y_train/val, cluster labels
+            print("\n[1/6] Loading data + cluster labels...")
+            ebm = self._path('enhanced_best_model')
+            X_train = pd.read_csv(os.path.join(ebm, 'X_train_combined.csv')).values
+            X_val   = pd.read_csv(os.path.join(ebm, 'X_val_combined.csv')).values
+            y_train = pd.read_csv(os.path.join(ebm, 'y_train.csv')).squeeze().values
+            y_val   = pd.read_csv(os.path.join(ebm, 'y_val.csv')).squeeze().values
+
+            cluster_csv = self._path("cluster_analysis", "cluster_assignments.csv")
+            cluster_df = pd.read_csv(cluster_csv)
+            if hasattr(self, 'data') and self.data is not None and \
+                len(self.data) == len(X_train) and len(self.data) != len(cluster_df):
+                seq_to_cluster = dict(zip(cluster_df['Sequence'], cluster_df['Cluster']))
+                cluster_train = np.array(
+                    [seq_to_cluster.get(s, -1) for s in self.data['Sequence'].values]
+                )
+                seqs_train = self.data['Sequence'].values
+            else:
+                cluster_train = cluster_df['Cluster'].values
+                seqs_train = cluster_df['Sequence'].values if 'Sequence' in cluster_df.columns \
+                              else np.array([f"seq_{i}" for i in range(len(X_train))])
+                if len(cluster_train) != len(X_train):
+                    print(f"  ERROR: cluster/X_train length mismatch")
+                    return None
+
+            mask = cluster_train != -1
+            X_train = X_train[mask]; y_train = y_train[mask]
+            cluster_train = cluster_train[mask]; seqs_train = seqs_train[mask]
+
+            cluster_val = self.assign_validation_to_clusters(verbose=False)
+            if cluster_val is None or len(cluster_val) != len(X_val):
+                print("  ERROR: could not assign validation probes to clusters")
+                return None
+
+            # Validation sequences for center composition
+            val_seqs = None
+            try:
+                val_df_path = self._path("processed_validation_data.csv")
+                if os.path.exists(val_df_path):
+                    vdf = pd.read_csv(val_df_path)
+                    if 'Sequence' in vdf.columns and len(vdf) == len(X_val):
+                        val_seqs = vdf['Sequence'].values
+            except Exception:
+                pass
+
+            n_clusters = int(max(cluster_train.max(), cluster_val.max())) + 1
+            print(f"  X_train: {X_train.shape}, X_val: {X_val.shape}, n_clusters: {n_clusters}")
+
+            # 2. Train baseline + compute per-cluster predictions
+            print("\n[2/6] Training baseline XGB_Global and predicting validation...")
+            model = xgb.XGBRegressor(**xgb_params)
+            model.fit(X_train, y_train)
+            y_pred = model.predict(X_val)
+            residuals = y_val - y_pred
+            print(f"  Overall R^2 = {r2_score(y_val, y_pred):.4f}, "
+                  f"residual mean = {residuals.mean():+.4f}, std = {residuals.std():.4f}")
+
+            # 3. Per-cluster statistics: y distribution, residuals, ceiling proximity
+            print("\n[3/6] Computing per-cluster statistics...")
+            y_max_global = float(y_train.max())
+            y_99 = float(np.quantile(y_train, 0.99))
+            ceiling_threshold = float(np.quantile(y_train, 0.98))  # "near ceiling" proxy
+
+            rows = []
+            for c in range(n_clusters):
+                mask_v = cluster_val == c
+                if mask_v.sum() < 5:
+                    continue
+                mask_t = cluster_train == c
+                y_c_train = y_train[mask_t]
+                y_c_val = y_val[mask_v]
+                r_c = residuals[mask_v]
+                near_ceiling = float((y_c_val >= ceiling_threshold).mean())
+                rows.append({
+                    "cluster": c,
+                    "n_train": int(mask_t.sum()),
+                    "n_val": int(mask_v.sum()),
+                    "y_mean_train": float(y_c_train.mean()),
+                    "y_std_train": float(y_c_train.std()),
+                    "y_iqr_train": float(np.subtract(*np.percentile(y_c_train, [75, 25]))),
+                    "y_max_train": float(y_c_train.max()),
+                    "y_skew_train": float(sstats.skew(y_c_train)),
+                    "y_kurt_train": float(sstats.kurtosis(y_c_train)),
+                    "frac_near_ceiling": near_ceiling,  # share of val probes with y >= P98 of train
+                    "R2_val": float(r2_score(y_c_val, y_pred[mask_v])),
+                    "residual_mean": float(r_c.mean()),
+                    "residual_std": float(r_c.std()),
+                    "residual_abs_mean": float(np.abs(r_c).mean()),
+                    "pred_mean": float(y_pred[mask_v].mean()),
+                    "y_val_mean": float(y_c_val.mean()),
+                })
+            stats_df = pd.DataFrame(rows).sort_values("cluster")
+            stats_df.to_csv(os.path.join(output_dir, "per_cluster_stats.csv"), index=False)
+
+            if verbose:
+                print(stats_df[["cluster", "n_val", "y_mean_train", "y_std_train",
+                                 "y_max_train", "frac_near_ceiling", "R2_val",
+                                 "residual_mean", "residual_std"]].to_string(index=False))
+
+            # ------------------------------------------------------------------
+            # 4. Plot: per-cluster y distribution (violin) + ceiling marker
+            # ------------------------------------------------------------------
+            print("\n[4/6] Plotting y distribution per cluster...")
+            fig, ax = plt.subplots(figsize=(10, 5))
+            data_by_c = [y_train[cluster_train == c] for c in range(n_clusters)]
+            parts = ax.violinplot(data_by_c, positions=range(n_clusters),
+                                   showmeans=True, showmedians=True, widths=0.85)
+            # Color by R^2: red if poor, green if good
+            r2_lookup = dict(zip(stats_df["cluster"], stats_df["R2_val"]))
+            for i, pc in enumerate(parts['bodies']):
+                r2 = r2_lookup.get(i, 0.5)
+                color = "#C0392B" if r2 < 0.55 else ("#F39C12" if r2 < 0.7 else "#27AE60")
+                pc.set_facecolor(color); pc.set_alpha(0.7); pc.set_edgecolor("black")
+            ax.axhline(ceiling_threshold, ls="--", color="#7F8C8D",
+                        label=f"P98 of train y = {ceiling_threshold:.3f}  (proxy for detector ceiling)")
+            ax.axhline(y_max_global, ls=":", color="black",
+                        label=f"y_max = {y_max_global:.3f}")
+            ax.set_xticks(range(n_clusters))
+            ax.set_xticklabels([f"C{c}\nR²={r2_lookup.get(c, 0):.2f}" for c in range(n_clusters)])
+            ax.set_ylabel("Binding score (y)")
+            ax.set_title("Within-cluster binding distribution\n(violin color = R² band: green ≥0.7, orange 0.55–0.7, red <0.55)")
+            ax.legend(loc="upper right", fontsize=8)
+            ax.grid(axis="y", alpha=0.25)
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, "cluster_y_distribution.png"), dpi=160)
+            plt.close()
+
+            # ------------------------------------------------------------------
+            # 5. Plot: per-cluster y_true vs y_pred + identity line (saturation check)
+            # ------------------------------------------------------------------
+            print("\n[5/6] Plotting y_true vs y_pred per cluster (saturation check)...")
+            n_cols = 4; n_rows = (n_clusters + n_cols - 1) // n_cols
+            fig, axes = plt.subplots(n_rows, n_cols, figsize=(13, 3.2 * n_rows),
+                                      sharex=True, sharey=True)
+            axes = axes.flatten()
+            lo, hi = float(min(y_val.min(), y_pred.min())), float(max(y_val.max(), y_pred.max()))
+            for c in range(n_clusters):
+                ax = axes[c]
+                m = cluster_val == c
+                if m.sum() < 5:
+                    ax.set_visible(False); continue
+                r2 = r2_lookup.get(c, 0.0)
+                ax.scatter(y_val[m], y_pred[m], s=8, alpha=0.35,
+                            color="#C0392B" if r2 < 0.55 else ("#F39C12" if r2 < 0.7 else "#27AE60"))
+                ax.plot([lo, hi], [lo, hi], "k--", lw=0.8, alpha=0.7)
+                ax.axvline(ceiling_threshold, ls=":", color="#7F8C8D", lw=0.8)
+                ax.set_title(f"C{c}: R²={r2:.2f}, n={m.sum()}", fontsize=10)
+                ax.set_xlim(lo, hi); ax.set_ylim(lo, hi)
+                ax.grid(alpha=0.2)
+            for ax in axes[n_clusters:]:
+                ax.set_visible(False)
+            fig.supxlabel("True y"); fig.supylabel("Predicted y")
+            fig.suptitle("Per-cluster y_true vs y_pred  (dashed = identity, dotted = train P98)",
+                          fontsize=12, fontweight="bold")
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, "cluster_y_vs_pred.png"), dpi=160)
+            plt.close()
+
+            # Per-cluster residual KDE
+            fig, ax = plt.subplots(figsize=(10, 5))
+            for c in range(n_clusters):
+                m = cluster_val == c
+                if m.sum() < 30:
+                    continue
+                r2 = r2_lookup.get(c, 0.0)
+                color = "#C0392B" if r2 < 0.55 else ("#F39C12" if r2 < 0.7 else "#27AE60")
+                xs = np.linspace(residuals.min(), residuals.max(), 200)
+                kde = sstats.gaussian_kde(residuals[m])
+                ax.plot(xs, kde(xs), color=color, lw=1.6,
+                         label=f"C{c} (R²={r2:.2f}, μ={residuals[m].mean():+.3f})")
+            ax.axvline(0, color="black", lw=0.8)
+            ax.set_xlabel("Residual  (y_true − y_pred)")
+            ax.set_ylabel("Density")
+            ax.set_title("Per-cluster residual distribution\n(systematic bias = peak off zero; pure variance = peak at zero but wide)")
+            ax.legend(loc="upper right", fontsize=8)
+            ax.grid(alpha=0.25)
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, "cluster_residuals.png"), dpi=160)
+            plt.close()
+
+            # ------------------------------------------------------------------
+            # 6. Center composition for the hard clusters (top-3 worst by R^2)
+            # ------------------------------------------------------------------
+            print("\n[6/6] Plotting trinucleotide center composition of hard clusters...")
+            hard_clusters = stats_df.sort_values("R2_val").head(3)["cluster"].tolist()
+            print(f"  Hardest 3 clusters by R^2: {hard_clusters}")
+
+            def _centers_from(seqs_arr):
+                # 30-mer probes, center trinucleotide at positions 14:17 (0-indexed)
+                out = []
+                for s in seqs_arr:
+                    if isinstance(s, str) and len(s) >= 17:
+                        out.append(s[14:17])
+                return out
+
+            comp_train = {}
+            for c in hard_clusters:
+                centers = _centers_from(seqs_train[cluster_train == c])
+                if not centers:
+                    continue
+                vc = pd.Series(centers).value_counts(normalize=True).head(8)
+                comp_train[c] = vc
+
+            if comp_train:
+                fig, axes = plt.subplots(1, len(comp_train), figsize=(5 * len(comp_train), 4.5),
+                                          sharey=True)
+                if len(comp_train) == 1:
+                    axes = [axes]
+                for ax, (c, vc) in zip(axes, comp_train.items()):
+                    r2 = r2_lookup.get(c, 0.0)
+                    ax.bar(vc.index, vc.values * 100,
+                            color="#C0392B" if r2 < 0.55 else "#F39C12",
+                            edgecolor="black")
+                    ax.set_title(f"C{c}  (R²={r2:.2f}, n={int(stats_df.loc[stats_df.cluster==c, 'n_train'].iloc[0])})")
+                    ax.set_xlabel("Center trinucleotide")
+                    ax.set_ylabel("% of cluster")
+                    ax.tick_params(axis='x', rotation=45)
+                    ax.grid(axis="y", alpha=0.25)
+                plt.suptitle("Trinucleotide center composition of the 3 hardest clusters",
+                              fontsize=12, fontweight="bold")
+                plt.tight_layout()
+                plt.savefig(os.path.join(output_dir, "cluster_center_composition.png"), dpi=160)
+                plt.close()
+
+            elapsed = time.time() - start
+            print(f"\nDone in {elapsed:.1f}s. Outputs in {output_dir}")
+            print("\nHEADLINE DIAGNOSIS:")
+            for _, r in stats_df.sort_values("R2_val").iterrows():
+                if r["R2_val"] < 0.55:
+                    tag = "  HARD"
+                    diagnosis = []
+                    if r["frac_near_ceiling"] > 0.10:
+                        diagnosis.append(f"saturation? ({100*r['frac_near_ceiling']:.0f}% near ceiling)")
+                    if abs(r["residual_mean"]) > 0.02:
+                        diagnosis.append(f"bias (μ={r['residual_mean']:+.3f})")
+                    if r["y_std_train"] > stats_df["y_std_train"].median() * 1.2:
+                        diagnosis.append(f"high heterogeneity (σ={r['y_std_train']:.3f})")
+                    diag_str = "; ".join(diagnosis) if diagnosis else "noise-bound"
+                    print(f"  C{int(r['cluster'])}  R²={r['R2_val']:.2f}  {tag}  -> {diag_str}")
+
+            return {
+                "stats_df": stats_df.to_dict("records"),
+                "hard_clusters": hard_clusters,
+                "overall_R2": float(r2_score(y_val, y_pred)),
+            }
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
+
     def run_cluster_visualization(self, verbose=True):
         """
         Soffer-style 3D PCA + UMAP visualization of sequence clusters.
@@ -4309,7 +5140,7 @@ class ModelWorkflowsMixin:
 
             # Plot 1: R² comparison
             ax = axes[0, 0]
-            labels = ['Baseline\n(330 feat)', f'Shape-Augmented\n({n_after_filter} feat)']
+            labels = ['Baseline\n(330 feat)', f'Stacking-Augmented\n({n_after_filter} feat)']
             cv_vals = [cv_a['test_score'].mean(), cv_b['test_score'].mean()]
             val_vals = [r2_a, r2_b]
             x = np.arange(2)
@@ -4342,7 +5173,7 @@ class ModelWorkflowsMixin:
             augmented_means = [residuals_b[gc_mask_all].mean(), residuals_b[~gc_mask_all].mean()]
             x = np.arange(2)
             ax.bar(x - 0.15, baseline_means, 0.3, label='Baseline', color='#FF6B6B', edgecolor='black')
-            ax.bar(x + 0.15, augmented_means, 0.3, label='Shape-Augmented', color='#4ECDC4', edgecolor='black')
+            ax.bar(x + 0.15, augmented_means, 0.3, label='Stacking-Augmented', color='#4ECDC4', edgecolor='black')
             for i in range(2):
                 ax.text(x[i] - 0.15, baseline_means[i] + 0.001 * np.sign(baseline_means[i]),
                        f'{baseline_means[i]:+.4f}', ha='center', fontsize=9)
@@ -4389,16 +5220,16 @@ class ModelWorkflowsMixin:
                     ax.text(row['consensus_rank'] + 1, i,
                            f"MI={row['mi_score']:.3f}", fontsize=8, va='center')
                 ax.set_xlabel('Consensus Rank (lower = more important)', fontsize=10)
-                ax.set_title(f'Shape Feature Rankings ({n_shape_kept} survived filtering)',
+                ax.set_title(f'Stacking Feature Rankings ({n_shape_kept} survived filtering)',
                             fontsize=14)
                 ax.invert_yaxis()
             else:
-                ax.text(0.5, 0.5, 'No shape features survived\ncorrelation filtering',
+                ax.text(0.5, 0.5, 'No stacking features survived\ncorrelation filtering',
                        ha='center', va='center', fontsize=14, transform=ax.transAxes)
-                ax.set_title('Shape Feature Rankings', fontsize=14)
+                ax.set_title('Stacking Feature Rankings', fontsize=14)
             ax.grid(alpha=0.3, axis='x')
 
-            plt.suptitle('Shape-Augmented Model vs Baseline',
+            plt.suptitle('Stacking-Augmented Model vs Baseline',
                         fontsize=16, y=1.02)
             plt.tight_layout()
             for ext in ['png', 'svg']:
@@ -4412,7 +5243,7 @@ class ModelWorkflowsMixin:
 
             for idx, (title, res, pred) in enumerate([
                 ('Baseline (330)', residuals_a, y_pred_a),
-                (f'Shape-Augmented ({n_after_filter})', residuals_b, y_pred_b)
+                (f'Stacking-Augmented ({n_after_filter})', residuals_b, y_pred_b)
             ]):
                 ax = axes[idx]
                 gc_r = res[has_gc_val]
@@ -4465,7 +5296,7 @@ class ModelWorkflowsMixin:
                 ax.set_yticklabels([shape_survived[i] for i in order], fontsize=9)
                 ax.axvline(0, color='black', linewidth=0.8)
                 ax.set_xlabel('SHAP value', fontsize=12)
-                ax.set_title('SHAP Values for Shape Features (colored by feature value)',
+                ax.set_title('SHAP Values for Stacking Features (colored by feature value)',
                             fontsize=14)
                 ax.invert_yaxis()
                 ax.grid(alpha=0.3, axis='x')
