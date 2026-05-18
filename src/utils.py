@@ -40,6 +40,25 @@ def make_optuna_sampler(seed: int = DEFAULT_SEED):
     return optuna.samplers.TPESampler(seed=seed)
 
 
+# XGBoost parameters that pin every deterministic knob.
+# Spread these into any xgb.XGBRegressor() call alongside the tuned
+# hyperparameters from OPTIMAL_XGB_PARAMS in mainClass.py.
+#
+# Reproducibility notes:
+#   - tree_method='hist' is the modern deterministic histogram algorithm
+#     (CPU and GPU share the same code path in XGBoost >= 2.0).
+#   - random_state=42 seeds the row/column subsampling RNG.
+#   - On GPU (device='cuda'), atomic-add ordering in CUDA kernels can
+#     introduce sub-1e-7 numerical drift across runs on the SAME card.
+#     For byte-identical paper results, use CPU (omit device='cuda').
+#   - On CPU, n_jobs=1 guarantees strict reproducibility; n_jobs=-1 is
+#     faster and reproducible in practice but not guaranteed.
+XGB_DETERMINISTIC_DEFAULTS = {
+    "tree_method": "hist",
+    "random_state": DEFAULT_SEED,
+}
+
+
 def configure_journal_style():
     """
     Set global matplotlib style for journal-quality figures.

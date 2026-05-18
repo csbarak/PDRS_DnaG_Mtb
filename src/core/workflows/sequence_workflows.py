@@ -1581,7 +1581,10 @@ class SequenceWorkflowsMixin:
             except Exception:
                 print("  GPU not available, using CPU")
 
-        model = xgb.XGBRegressor(**xgb_params, **gpu_params, random_state=42)
+        # tree_method='hist' is the modern deterministic histogram algorithm
+        # (works identically on CPU and GPU in XGBoost >= 2.0).
+        model = xgb.XGBRegressor(**xgb_params, **gpu_params,
+                                 tree_method='hist', random_state=seed)
         model.fit(X_train_aug.values, y_train)
 
         # Validate
