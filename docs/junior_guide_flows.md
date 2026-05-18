@@ -1,6 +1,6 @@
 ---
 name: junior_guide_flows
-description: Junior-friendly explanation of every pipeline flow — what it does, why, methodology, and results for MT_500
+description: Junior-friendly explanation of every pipeline flow — what it does, why, methodology, and results for M. tuberculosis DnaG primase
 type: project
 ---
 
@@ -24,7 +24,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 - Identifies which k-mers correlate with high/low binding
 - Analyzes position-specific effects (does nucleotide at position 15 matter more than position 1?)
 
-**MT_500 result:** Showed that GT/TG-rich motifs are enriched in high-binding sequences. Score distribution is roughly normal, centered around 0.5.
+**Result (M. tuberculosis DnaG):** Showed that GT/TG-rich motifs are enriched in high-binding sequences. Score distribution is roughly normal, centered around 0.5.
 
 ---
 
@@ -39,7 +39,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 - Cliff's delta: How big is the effect? (A p-value says "real", effect size says "how much")
 - Multiple testing correction: When you test 100 motifs, some will look significant by chance. Bonferroni correction adjusts for this.
 
-**MT_500 result:** GT, TG, TTG, GTT confirmed as statistically significant with large effect sizes. CAG identified as the preferred center trinucleotide.
+**Result (M. tuberculosis DnaG):** GT, TG, TTG, GTT confirmed as statistically significant with large effect sizes. CAG identified as the preferred center trinucleotide.
 
 ---
 
@@ -64,7 +64,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 
 **What MI (Mutual Information) means:** MI measures how much knowing one variable tells you about another. MI(k-mer, score) = 0 means the k-mer frequency tells you nothing about binding. MI = 0.19 (for GT) means GT frequency is highly informative about binding. We keep k-mers with MI > 0.023 (top 80 of 336).
 
-**MT_500 result:** Top MI k-mers are GT (0.188), TG (0.184), TTG (0.145) — all GT/TG-rich, consistent with known DnaG primase flanking preference. 8 clusters with clear high-binder (mean 0.83) and low-binder (mean 0.29) groups.
+**Result (M. tuberculosis DnaG):** Top MI k-mers are GT (0.188), TG (0.184), TTG (0.145) — all GT/TG-rich, consistent with known DnaG primase flanking preference. 8 clusters with clear high-binder (mean 0.83) and low-binder (mean 0.29) groups.
 
 ---
 
@@ -87,7 +87,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 
 **Why:** Maybe XGBoost isn't the best model for this data. Let's check.
 
-**MT_500 result:** XGBoost consistently wins. Ridge regression is a distant second.
+**Result (M. tuberculosis DnaG):** XGBoost consistently wins. Ridge regression is a distant second.
 
 ---
 
@@ -97,7 +97,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 
 **Why:** A single split can be lucky or unlucky. CV averages over 5 different splits, giving a more reliable estimate. This is the "gold standard" for model comparison.
 
-**MT_500 result:** XGBoost Combined (structural + statistical features) gives CV R²=0.606.
+**Result (M. tuberculosis DnaG):** XGBoost Combined (structural + statistical features) gives CV R²=0.606.
 
 ---
 
@@ -107,7 +107,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 
 **Why:** Raw k-mer counts might miss patterns. For example, "GC content in the center" is biologically meaningful but isn't a single k-mer.
 
-**MT_500 result:** Only improved from R²=0.606 to 0.609 (+0.003). This told us the bottleneck wasn't features — it was the model parameters.
+**Result (M. tuberculosis DnaG):** Only improved from R²=0.606 to 0.609 (+0.003). This told us the bottleneck wasn't features — it was the model parameters.
 
 ---
 
@@ -117,7 +117,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 
 **Why:** DnaG primase has a specific recognition site (the center 3 nucleotides). This flow focuses on that biology.
 
-**MT_500 result:** CAG identified as the preferred recognition site. Background flanking regions are GT/TG-rich.
+**Result (M. tuberculosis DnaG):** CAG identified as the preferred recognition site. Background flanking regions are GT/TG-rich.
 
 ---
 
@@ -127,7 +127,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 
 **Why:** PBM data has quality flags. Maybe removing noisy data points improves the model.
 
-**MT_500 result:** R²=0.550 — actually WORSE than using all data (0.606). Filtering removed too many sequences (15K → ~6K), losing information. Lesson: more data beats cleaner data here.
+**Result (M. tuberculosis DnaG):** R²=0.550 — actually WORSE than using all data (0.606). Filtering removed too many sequences (15K → ~6K), losing information. Lesson: more data beats cleaner data here.
 
 ---
 
@@ -154,7 +154,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 6. Re-tune weak clusters with randomized search
 7. Combine all cluster predictions for overall R²
 
-**MT_500 results:**
+**Results (M. tuberculosis DnaG):**
 - Counts_MinMax k=8: Cluster-aware R²=0.700 (but silhouettes negative)
 - MI_Filtered k=8: Cluster-aware R²=0.696 (all silhouettes positive)
 - Both beat the default global model (0.621), but the Optuna-tuned global model (0.725) beats both
@@ -174,7 +174,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 - Evaluates each trial with 5-fold CV
 - Saves the best model
 
-**MT_500 result:** R² jumped from 0.606 to 0.710 (CV) / 0.621 to 0.725 (holdout). The biggest single improvement. Best params: 463 trees, depth 8, learning rate 0.067, min_child_weight 8, L1/L2 regularization.
+**Result (M. tuberculosis DnaG):** R² jumped from 0.606 to 0.710 (CV) / 0.621 to 0.725 (holdout). The biggest single improvement. Best params: 463 trees, depth 8, learning rate 0.067, min_child_weight 8, L1/L2 regularization.
 
 **Why it worked so well:** The default model was underfitting (too few trees, too shallow) AND overfitting simultaneously (no regularization). Optuna found the sweet spot: more trees + deeper trees (more capacity) but with regularization (prevents overfitting).
 
@@ -186,7 +186,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 
 **Why:** A k-mer might matter only at specific positions. "CAG at position 14-16" is more informative than "CAG somewhere in the sequence."
 
-**MT_500 result:** TGT and GTGT at central positions are the strongest positional features. Confirms the center region (positions 13-17) is where the recognition site sits.
+**Result (M. tuberculosis DnaG):** TGT and GTGT at central positions are the strongest positional features. Confirms the center region (positions 13-17) is where the recognition site sits.
 
 ---
 
@@ -202,7 +202,7 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 3. Identify systematic biases (e.g., always underpredicting GGC centers)
 4. Run "rescue mutagenesis" — simulate what happens if you swap the center trinucleotide
 
-**MT_500 result:** GC-rich centers (GGC, GCG) are systematically underpredicted. AT-rich centers (AAT, TAA) are overpredicted. This suggests the model handles GT/TG-rich backgrounds well but struggles with extreme GC/AT compositions.
+**Result (M. tuberculosis DnaG):** GC-rich centers (GGC, GCG) are systematically underpredicted. AT-rich centers (AAT, TAA) are overpredicted. This suggests the model handles GT/TG-rich backgrounds well but struggles with extreme GC/AT compositions.
 
 ---
 
@@ -218,18 +218,111 @@ This guide explains every flow in our DNA primase binding prediction pipeline. E
 - 50 episodes per center (was 10, increased for better exploration)
 - Top candidates are ranked by predicted binding score
 
-**MT_500 result:** RL-designed sequences achieve predicted scores of ~0.55, outperforming the EDA-based approach (which just uses the most common motifs). CAG and GAC centers consistently produce the highest-scoring sequences.
+**Result (M. tuberculosis DnaG):** RL-designed sequences achieve predicted scores of ~0.55, outperforming the EDA-based approach (which just uses the most common motifs). CAG and GAC centers consistently produce the highest-scoring sequences.
 
 ---
 
-## Summary Table — MT_500 Optimization Journey
+## Flow 16: `model_comparison` — Full Architecture Comparison
+
+**What it does:** Trains and compares the three model architectures (Linear Regression, Explainable Boosting Machine / EBM, XGBoost) across three feature subsets (Composition only, Encoding only, Combined) using both default and Optuna-tuned hyperparameters.
+
+**Why:** This is the headline comparison reported as Table 2 in the paper. It establishes that Optuna-tuned XGBoost on the Combined feature set (CV R² = 0.710, Holdout R² = 0.724) wins across every metric.
+
+**How it works:**
+- Loads pre-split train/val/test CSVs
+- Trains each (model, feature-subset) combination with 5-fold CV
+- Evaluates on the held-out validation set
+- Writes `model_comparison.csv` and a comparison bar chart
+
+**Output:** `results/{primase}/model_comparison/model_comparison.{csv,png,svg}`
+
+---
+
+## Flow 17: `shape_model` — Stacking-Augmented Model
+
+**What it does:** Trains the stacking-augmented model that adds 45 position-aware dinucleotide stacking-geometry features (Roll, Twist, Slide, stacking energy) on top of the 330-feature baseline, yielding 372 features after correlation filtering.
+
+**Why:** Tests whether local stacking geometry at each dinucleotide step provides information beyond k-mer composition. Result: holdout R² improves from 0.7247 → 0.7304 (+0.006), and GC-centre under-prediction bias drops by 20%. Slide_std (positional standard deviation of Slide) becomes the #2 consensus feature.
+
+**Output:** `results/{primase}/shape_augmented/` (model PKL, feature importances, residual-bias comparison)
+
+---
+
+## Flow 18: `cluster_diagnostics` — Per-Cluster Residual Analysis
+
+**What it does:** Investigates why per-cluster validation R² varies from 0.37 to 0.81 across the 8 K-means clusters. Computes per-cluster prediction residuals, within-cluster label spread, and the fraction of probes within 4% of the PBM saturation ceiling.
+
+**Why:** Two earlier interventions (cluster-weighted XGBoost, cluster-ID one-hot feature) both failed to recover the weaker clusters. This flow's diagnostic showed why: the gap is a **PBM dynamic-range ceiling**, not a model failure. The model is unbiased per cluster (|μ_residual| < 0.01), but C3 has the largest within-cluster spread, C4 sits at the upper ceiling with residual std exceeding label spread, and C5 has 10% of probes near saturation.
+
+**Output:** `results/{primase}/cluster_diagnostics/{per_cluster_stats.csv, cluster_y_vs_pred.png, cluster_residuals.png}`
+
+---
+
+## Flow 19: `generate_seq` (variants) — RL Candidate Generation
+
+**What it does:** Several RL-based generation flows produce candidate 30-mer sequences predicted to maximise (or minimise) binding. The default `generate_seq` uses greedy RL on the stacking-augmented model. Variants explore Boltzmann RL, genetic algorithms, and knowledge-based construction.
+
+**Why:** Going from binding prediction to sequence **design**. Lab-tested templates produced 113 kAU (Top-8) vs 34 kAU (Worst-4) long-product intensity, a 3.3× separation (Mann-Whitney U, p = 0.036).
+
+**How it works:**
+- Top 20 centre trinucleotides (by XGBoost-predicted binding) used as starting centres
+- For each centre, 20 independent RL episodes optimise the flanking positions
+- Centres ranked by median predicted score across the 20 episodes
+- Top 8 maximisers and 4 minimisers retained for synthesis
+- All RL stochasticity is now seeded (`--seed 42`), so candidates are reproducible
+
+**Output:** `results/{primase}/sequence_generation/` (CSV of candidates, prediction plots, per-method comparison)
+
+---
+
+## Flow 20: `experimental_validation` — Genomic 59-Oligo Activity Analysis
+
+**What it does:** Analyses the 59-oligonucleotide genomic activity panel: cross-references each template's PBM binding score with its measured in-vitro primer-synthesis activity (AU from $^{32}$P autoradiography), per-motif PBM/AU distributions, and density-by-quartile statistics.
+
+**Why:** Tests whether predicted high-binding motifs (GC-step trinucleotides) are enriched in experimentally high-binding genomic templates. Result: GC-step count predicts activity (p = 0.001), and candidate density rises monotonically across binding quartiles (Q1 = 4.13 → Q4 = 5.60, Mann-Whitney p = 0.083).
+
+**Output:** `results/{primase}/experimental_validation/` (per-oligo CSV, density-by-quartile plot, per-motif distributions)
+
+---
+
+## Flow 21: `candidate_comparison` — RL Top-8 vs Worst-4 Quantification
+
+**What it does:** Directly compares the 12 RL-designed templates assayed in vitro: 8 maximisers vs 4 minimisers, with long-product densitometry over the $y \in [200, 700]$ px band window (separates processive extension from initiation).
+
+**Why:** Most rigorous validation of the RL approach. Result: Top-8 mean = 113 kAU vs Worst-4 mean = 34 kAU (3.3× ratio, MWU p = 0.036); Spearman ρ = +0.58 (p = 0.049, n = 12).
+
+**Output:** `results/{primase}/candidate_comparison/` (per-template AU table, bracket plot, predicted-vs-measured scatter)
+
+---
+
+## Auxiliary Flows (Not Headline Paper Flows)
+
+| Flow | One-line purpose |
+|---|---|
+| `feature_ranking` | Standalone MI + SHAP consensus ranking (also runs inside other flows) |
+| `feature_reduction` | Top-k feature subset comparison (justifies keeping all 330 features) |
+| `center_validation` | Rescue-mutagenesis test for each candidate centre trinucleotide |
+| `cluster_weighted` | Tried: sample-weight extreme clusters 2× (ΔR² = +0.0006, negligible) |
+| `cluster_id_feature` | Tried: inject cluster identity as one-hot or ordinal feature (ΔR² < 0) |
+| `improved_cluster` | Cluster-aware training with smaller feature subsets (50/70/100) |
+| `cluster_viz` | UMAP + PCA cluster-overlay visualisations |
+| `synthesis` | Synthesizes EDA + clustering + feature importance into the two-signal model |
+| `swaps` | Centre-swap analysis (controls for centre vs flanking contributions) |
+
+For the full list, see `FLOW_GUIDE.md` at the repo root.
+
+---
+
+## Summary Table — *M. tuberculosis* DnaG Optimization Journey
 
 | What we did | Before | After | Improvement |
 |------------|--------|-------|-------------|
 | MI filtering for PCA | 167 components for 90% | 19 components | 9x reduction |
-| MI_Filtered clustering | Silhouettes as low as -0.86 | All positive (0.09–0.32) | Geometrically valid clusters |
+| MI_Filtered clustering | Silhouettes as low as -0.86 | All positive (0.09-0.32) | Geometrically valid clusters |
 | Optuna tuning | R²=0.621 | R²=0.725 | +17% |
 | Cluster-aware (MI_Filtered) | R²=0.621 (global) | R²=0.696 | +12% |
-| RL episodes | 10 per center | 50 per center | 5x more exploration |
+| RL episodes | 10 per center | 20 per center | More exploration, reproducible (seeded) |
+| Stacking-augmented features | 330 features (R²=0.7247) | 372 features (R²=0.7304) | +0.006 R², GC-bias -20% |
+| Random seeds across pipeline | 27 unseeded ops | All seeded (--seed 42) | Byte-identical reruns |
 
 **Key lesson:** The biggest gain came from Optuna tuning (+17%), not from feature engineering (+0.5%) or clustering (+12%). Always tune your model before adding complexity.
