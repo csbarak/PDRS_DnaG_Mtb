@@ -56,11 +56,15 @@ Headline flows used for the paper:
 | `eda` | Sequence-composition analysis (nucleotide, dinucleotide, k-mer correlations) |
 | `pca_clustering` | PCA + K-means (k=8) on k-mer space |
 | `optuna_tuning` | XGBoost hyperparameter search (100 trials) |
-| `shape_model` | Stacking-augmented model (372 features) |
+| `baseline_comp_withCV` | Train + 5-fold CV comparison of Linear Regression / EBM / XGBoost on held-out validation set |
+| `model_comparison` | Full Linear / EBM / XGBoost comparison across feature subsets (produces Table 2) |
+| `shape_model` | Train the stacking-augmented model (372 features) and evaluate on validation set |
 | `cluster_diagnostics` | Per-cluster residual analysis (PBM dynamic-range ceiling) |
 | `generate_seq` | RL-based candidate sequence generation |
 | `experimental_validation` | 59-oligo genomic activity panel analysis |
 | `candidate_comparison` | RL Top-8 vs Worst-4 quantitative comparison |
+
+**Train / validation split.** The 60/20/20 train/val/test split is precomputed and committed to the repo: `data/primase_{ORGANISM}_{NUMBER}_train_data.csv`, `..._val_data.csv`, `..._test_data.csv`. All training flows read these files directly (no on-the-fly resplitting), so re-running any flow with the same `--seed` and the same input CSVs yields identical models. To analyse a new primase, drop new train/val/test CSVs into `data/` and point a config YAML at them.
 
 ## Data
 
