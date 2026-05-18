@@ -970,7 +970,7 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
         # Sample if too large (Shapiro-Wilk has limit of 5000)
         data = df_strat['median_of_medians'].values
         if len(data) > 5000:
-            data = np.random.choice(data, 5000, replace=False)
+            data = np.random.RandomState(42).choice(data, 5000, replace=False)
         
         stat, p_value = stats.shapiro(data)
         interpretation = "Normal ✓" if p_value > 0.05 else "Not normal ✗"
@@ -1025,7 +1025,7 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
         
         # Sample if too large
         if len(data) > 5000:
-            data_sample = np.random.choice(data, 5000, replace=False)
+            data_sample = np.random.RandomState(42).choice(data, 5000, replace=False)
         else:
             data_sample = data
 
@@ -1118,7 +1118,7 @@ def compare_filtering_strategies(df_agg, output_prefix='', pos_mean=None, neg_me
         # Normality test
         data = df_strat['median_of_medians'].values
         if len(data) > 5000:
-            data = np.random.choice(data, 5000, replace=False)
+            data = np.random.RandomState(42).choice(data, 5000, replace=False)
         stat_val, p_value = stats.shapiro(data)
         
         # Calculate CV

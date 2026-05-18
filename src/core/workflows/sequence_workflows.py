@@ -577,19 +577,23 @@ class SequenceWorkflowsMixin:
 
 
 
-    def generate_top_binding_candidates(self, 
+    def generate_top_binding_candidates(self,
                                     n_candidates=10,
                                     use_cluster_aware=True,
                                     sequence_length=30,
                                     center_positions=(15, 18),
-                                    verbose=True):
+                                    verbose=True,
+                                    seed=42):
         """
         Generate top candidate sequences for biochemical validation.
-        
+
         Uses cluster-aware model (8 specialized models) for best predictions.
         Similar structure to run_cluster_aware_training for consistency.
         """
-        
+        import numpy as np
+        # Reproducibility: candidate generation must be deterministic.
+        np.random.seed(seed)
+
         print("=" * 80)
         print("=== GENERATING TOP BINDING CANDIDATES ===")
         print("=" * 80)
@@ -1441,7 +1445,7 @@ class SequenceWorkflowsMixin:
 
     def run_sequence_generation(self, xgb_params=None, n_episodes=50,
                                  top_centers=None, worst_centers=None,
-                                 use_gpu=True):
+                                 use_gpu=True, seed=42):
         """
         Generate candidate sequences using 4 complementary methods and compare.
 
@@ -1460,10 +1464,15 @@ class SequenceWorkflowsMixin:
             top_centers: List of 8 centers to maximize (auto-detected if None)
             worst_centers: List of 4 centers to minimize (auto-detected if None)
             use_gpu: Use GPU for XGBoost training and prediction
+            seed: Random seed for reproducible RL candidate generation
         """
         import xgboost as xgb
         from src.preprocessing.features_from_pipeline import create_features_from_sequence
         import time
+        import numpy as np
+        # Reproducibility: re-seed numpy at the top of the RL entry so output
+        # depends only on the seed, not on which flows ran beforehand.
+        np.random.seed(seed)
 
         print("=" * 80)
         print("SEQUENCE GENERATION — 4 Methods Comparison")

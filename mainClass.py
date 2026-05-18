@@ -3,9 +3,12 @@ import os
 import xgboost as xgb
 from src.core.PrimaseDataWorkflow import SequenceAnalysisManager
 from src.core.TestingClass import DNASequenceTester
+from src.utils import set_global_seeds, DEFAULT_SEED
 
 def main():
     parser = argparse.ArgumentParser(description="DNA Sequence Analysis Manager")
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
+                        help="Global random seed for reproducibility (default: 42)")
     parser.add_argument("--flow", 
                       nargs='+',  
                       choices=["eda", "stats", "pca_clustering", "model_analysis", "baseline",
@@ -38,7 +41,11 @@ def main():
     parser.add_argument("--cluster-encoding", choices=["onehot", "ordinal"], default="onehot",
                         help="How to encode cluster ID for cluster_id_feature flow (default=onehot)")
     args = parser.parse_args()
-    
+
+    # Reproducibility: seed all RNGs before any flow runs.
+    seed = set_global_seeds(args.seed)
+    print(f"INFO: Global random seed set to {seed} (override with --seed N)")
+
     # Print working directory for debugging
     print(f"DEBUG: Current working directory: {os.getcwd()}")
     print(f"DEBUG: Files in current directory: {os.listdir('.')}")

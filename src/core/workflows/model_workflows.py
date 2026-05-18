@@ -1997,7 +1997,8 @@ class ModelWorkflowsMixin:
 
             # ===== RUN OPTIMIZATION =====
             print(f"\n--- Running {n_trials} trials ---")
-            study = optuna.create_study(direction='maximize')
+            from src.utils import make_optuna_sampler
+            study = optuna.create_study(direction='maximize', sampler=make_optuna_sampler())
             study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
 
             best_params = study.best_params
@@ -5288,8 +5289,8 @@ class ModelWorkflowsMixin:
                     norm_feat = (feat_vals - feat_vals.min()) / (feat_vals.max() - feat_vals.min() + 1e-10)
                     colors = plt.cm.coolwarm(norm_feat)
 
-                    # Jitter y
-                    y_jitter = np.random.normal(plot_i, 0.15, len(vals))
+                    # Jitter y (seeded so the plot is byte-identical across runs)
+                    y_jitter = np.random.RandomState(42 + plot_i).normal(plot_i, 0.15, len(vals))
                     ax.scatter(vals, y_jitter, c=colors, s=3, alpha=0.5)
 
                 ax.set_yticks(range(len(order)))

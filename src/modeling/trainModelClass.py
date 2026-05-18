@@ -194,8 +194,8 @@ class ModelDataPreparer:
             y_val = val_df[target_column]
             X_val = val_data_processed[selected_features]
         else:
-            # Split train data if no validation set provided
-            indices = np.random.permutation(X_train.shape[0])
+            # Split train data if no validation set provided (seeded permutation for reproducibility)
+            indices = np.random.RandomState(42).permutation(X_train.shape[0])
             train_idx, val_idx = train_test_split(indices, test_size=0.2, random_state=42)
             
             X_val = X_train.iloc[val_idx]

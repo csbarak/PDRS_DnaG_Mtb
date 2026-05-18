@@ -951,7 +951,8 @@ class ClusterAwareModel:
                 return cv_scores.mean()
 
             # Run Optuna
-            study = optuna.create_study(direction='maximize')
+            from src.utils import make_optuna_sampler
+            study = optuna.create_study(direction='maximize', sampler=make_optuna_sampler())
             study.optimize(objective, n_trials=n_trials, show_progress_bar=verbose)
 
             best_params = study.best_params

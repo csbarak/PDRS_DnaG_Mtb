@@ -119,9 +119,10 @@ class CorrelationFilter:
                             else:
                                 features_to_remove.add(feat1)
                         elif keep_strategy == 'random':
-                            # Randomly choose which to remove
+                            # Randomly choose which to remove (seeded for reproducibility)
                             import random
-                            features_to_remove.add(random.choice([feat1, feat2]))
+                            rng = random.Random(42)
+                            features_to_remove.add(rng.choice([feat1, feat2]))
                         else:
                             raise ValueError(f"Unknown keep_strategy: {keep_strategy}")
         

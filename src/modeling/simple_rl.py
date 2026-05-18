@@ -15,22 +15,24 @@ class SimpleRLGenerator:
     3. Full optimization
     """
     
-    def __init__(self, 
+    def __init__(self,
                  model,
                  columns,
                  feature_function: Callable,
                  seq_length: int = 30,
                  center_start: int = 15,
-                 center_end: int = 18):
+                 center_end: int = 18,
+                 seed: int = 42):
         """
         Initialize RL with YOUR model.
-        
+
         Parameters:
             model: Your trained model (e.g., XGBoost) with .predict() method
             feature_function: Your feature engineering function
             seq_length: Sequence length
             center_start: Center start position
             center_end: Center end position (exclusive)
+            seed: Random seed for reproducible candidate generation
         """
         self.model = model
         self.feature_function = feature_function
@@ -39,7 +41,11 @@ class SimpleRLGenerator:
         self.center_end = center_end
         self.center_length = center_end - center_start
         self.columns = columns
-        
+        self.seed = seed
+        # Re-seed numpy at init so RL output depends only on the seed, not on
+        # which other flows ran beforehand.
+        np.random.seed(seed)
+
         self.nucleotides = list('ACGT')
         
         print("RL Generator initialized:")

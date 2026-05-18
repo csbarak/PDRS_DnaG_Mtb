@@ -1,8 +1,43 @@
 """
 Shared utilities for the primase analysis pipeline.
 """
+import os
+import random
 import matplotlib.pyplot as plt
 import matplotlib
+import numpy as np
+
+
+DEFAULT_SEED = 42
+
+
+def set_global_seeds(seed: int = DEFAULT_SEED) -> int:
+    """
+    Set all RNG seeds for reproducibility.
+
+    Seeds Python's `random`, NumPy's global RNG, and `PYTHONHASHSEED`.
+    Call this once at the start of every flow entry point (mainClass main()).
+    For Optuna and sklearn objects, also pass `seed=seed` / `random_state=seed`
+    explicitly at construction.
+
+    Returns the seed used (so callers can log it).
+    """
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+    return seed
+
+
+def make_optuna_sampler(seed: int = DEFAULT_SEED):
+    """
+    Construct a seeded Optuna TPESampler.
+
+    Usage:
+        study = optuna.create_study(direction="maximize",
+                                    sampler=make_optuna_sampler())
+    """
+    import optuna
+    return optuna.samplers.TPESampler(seed=seed)
 
 
 def configure_journal_style():

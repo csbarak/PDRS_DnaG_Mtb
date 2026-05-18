@@ -2153,7 +2153,8 @@ class FeatureWorkflowsMixin:
                     )
                     return scores['test_score'].mean()
 
-                study = optuna.create_study(direction='maximize')
+                from src.utils import make_optuna_sampler
+                study = optuna.create_study(direction='maximize', sampler=make_optuna_sampler())
                 study.optimize(objective, n_trials=n_trials_run, show_progress_bar=False)
                 return study.best_params, study.best_value
 
