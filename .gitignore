@@ -246,4 +246,6 @@ desktop.ini
 *.csv
 *.txt
 !requirements.txt
+# Feature catalog: machine-readable feature table referenced by the paper (Methods / Data and Code Availability)
+!docs/feature_catalog.csv
 *.zip
