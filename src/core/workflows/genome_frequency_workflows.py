@@ -1,0 +1,980 @@
+"""
+GenomeFrequencyWorkflowsMixin — genome recognition-frequency analysis.
+
+Tests whether the two-signal recognition word (RL center set + GT-rich flank),
+learned independently from PBM binding, occurs in the M. tuberculosis genome at
+a spacing consistent with Okazaki-fragment size (~1-2 kb).
+
+Honesty design (avoids the circularity that flank width / threshold are free knobs):
+  - The recognition word is FIXED from the data (RL-designed candidates), never
+    tuned to hit the Okazaki band.
+  - The flank GT-richness threshold is ANCHORED to what the TOP sequences actually
+    show, not chosen to reach 1-2 kb.
+  - We report spacing across the full threshold sweep (a curve), mark the data
+    anchored operating point and the Okazaki band, and compare TOP vs WORST sites
+    at matched stringency so any difference is knob-independent.
+
+A 30-mer never recurs in a 4.4 Mb genome, so the designed sequences are compressed
+to their shared, recurring signature: the center trinucleotide (a discrete set) plus
+the GT-richness of the surrounding flank window.
+"""
+
+import os
+import re
+import time
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# Center occupies 3 nt; in the RL design the center sits at 1-indexed positions
+# 16-18 of each 30-mer (0-indexed slice 15:18).
+DEFAULT_CENTER_SLICE = (15, 18)
+_COMPLEMENT = str.maketrans("ACGTacgt", "TGCATGCA")
+
+
+def _read_fasta(path):
+    """Return the concatenated uppercase sequence of a single-record FASTA."""
+    seq = []
+    with open(path) as fh:
+        for line in fh:
+            if line.startswith(">"):
+                continue
+            seq.append(line.strip())
+    return "".join(seq).upper()
+
+
+def _revcomp(seq):
+    return seq.translate(_COMPLEMENT)[::-1]
+
+
+def _gt_prefix(seq):
+    """Cumulative count of G/T bases: gt[i] = #(G or T) in seq[:i]. len = N+1."""
+    arr = np.frombuffer(seq.encode("ascii"), dtype=np.uint8)
+    is_gt = ((arr == ord("G")) | (arr == ord("T"))).astype(np.int64)
+    out = np.zeros(len(seq) + 1, dtype=np.int64)
+    np.cumsum(is_gt, out=out[1:])
+    return out
+
+
+def _base_prefix(seq):
+    """Dict base -> cumulative count array (len N+1): pre[base][i] = #base in seq[:i]."""
+    arr = np.frombuffer(seq.encode("ascii"), dtype=np.uint8)
+    pre = {}
+    for b in "ACGT":
+        c = np.zeros(len(seq) + 1, dtype=np.int64)
+        np.cumsum((arr == ord(b)).astype(np.int64), out=c[1:])
+        pre[b] = c
+    return pre
+
+
+def _flank_base_counts(centers, base_pre, n, window):
+    """Per-center base counts over the ±window flank (center = i..i+2). Returns
+    (counts dict base->array, mask) with off-genome-edge centers dropped."""
+    i = centers
+    mask = ((i - window) >= 0) & ((i + 3 + window) <= n)
+    i = i[mask]
+    counts = {}
+    for b, pre in base_pre.items():
+        left = pre[i] - pre[i - window]
+        right = pre[i + 3 + window] - pre[i + 3]
+        counts[b] = (left + right).astype(np.float64)
+    return counts, mask
+
+
+def _find_centers(seq, center_set):
+    """All start indices where seq[i:i+3] is in center_set (overlapping)."""
+    if not center_set:
+        return np.empty(0, dtype=np.int64)
+    pattern = "(?=(" + "|".join(sorted(center_set)) + "))"
+    return np.fromiter((m.start() for m in re.finditer(pattern, seq)),
+                       dtype=np.int64)
+
+
+def _flank_gt_fraction(centers, gt_prefix, n, window):
+    """
+    For each center start i (center = i..i+2), GT-fraction over the W flanking
+    bases on each side: left [i-W, i-1], right [i+3, i+2+W]. Returns (frac, mask)
+    where mask drops centers whose flanks fall off the genome ends.
+    """
+    i = centers
+    left_ok = (i - window) >= 0
+    right_ok = (i + 3 + window) <= n
+    mask = left_ok & right_ok
+    i = i[mask]
+    left_gt = gt_prefix[i] - gt_prefix[i - window]
+    right_gt = gt_prefix[i + 3 + window] - gt_prefix[i + 3]
+    frac = (left_gt + right_gt) / float(2 * window)
+    return frac, mask
+
+
+def _spacing_from_count(genome_len, n_sites):
+    """Mean inter-site spacing (bp) given site count over a genome length."""
+    return float(genome_len) / n_sites if n_sites > 0 else np.inf
+
+
+class GenomeFrequencyWorkflowsMixin:
+    """Mixin: genome recognition-frequency vs Okazaki-fragment spacing."""
+
+    def run_genome_recognition_frequency(self, verbose=True):
+        """
+        Scan a genome for the data-derived recognition word and compare its
+        spacing to the Okazaki-fragment reference band.
+
+        Config (section `genome_recognition_frequency`):
+          genome_fasta   : path to genome FASTA (default data/genomes/MT_H37Rv.fna)
+          candidates_csv : RL candidates with Type/Center/Sequence
+                           (default data/lab_validation_candidates.csv)
+          flank_windows  : list of half-window sizes to report (default [3, 6, 9])
+          okazaki_band   : [low, high] bp reference (default [1000, 2000])
+          both_strands   : scan forward + reverse-complement (default True)
+
+        Outputs to results/<run_tag>/genome_recognition_frequency/.
+        """
+        print("=" * 80)
+        print("=== GENOME RECOGNITION FREQUENCY (two-signal word vs Okazaki spacing) ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        cfg = self.config.get("genome_recognition_frequency", {}) or {}
+        genome_fasta = cfg.get("genome_fasta", "data/genomes/MT_H37Rv.fna")
+        candidates_csv = cfg.get("candidates_csv", "data/lab_validation_candidates.csv")
+        flank_windows = cfg.get("flank_windows", [3, 6, 9])
+        okazaki_band = cfg.get("okazaki_band", [1000, 2000])
+        both_strands = cfg.get("both_strands", True)
+
+        for p in (genome_fasta, candidates_csv):
+            if not os.path.exists(p):
+                print(f"ERROR: required input not found: {p}")
+                return None
+
+        output_path = self._path("genome_recognition_frequency")
+        os.makedirs(output_path, exist_ok=True)
+
+        # --- Load genome -----------------------------------------------------
+        genome = _read_fasta(genome_fasta)
+        n = len(genome)
+        gc = sum(genome.count(b) for b in "GC") / n * 100.0
+        # Each strand contributes genome_len of template; both strands => 2N.
+        scan_len = 2 * n if both_strands else n
+        print(f"Genome: {genome_fasta}")
+        print(f"  length={n:,} bp, GC={gc:.2f}%, scanning {'both strands' if both_strands else 'forward only'}")
+
+        gt_fwd = _gt_prefix(genome)
+        strands = [("+", genome, gt_fwd)]
+        if both_strands:
+            rc = _revcomp(genome)
+            strands.append(("-", rc, _gt_prefix(rc)))
+
+        # --- Load recognition word from RL candidates ------------------------
+        cand = pd.read_csv(candidates_csv)
+        cs0, cs1 = DEFAULT_CENTER_SLICE
+        cand["center_from_seq"] = cand["Sequence"].str[cs0:cs1]
+        top = cand[cand["Type"].str.upper() == "TOP"]
+        worst = cand[cand["Type"].str.upper() == "WORST"]
+        top_centers = set(top["Center"].str.upper())
+        worst_centers = set(worst["Center"].str.upper())
+        # GC-step centers among the TOP set (the EDA "robust" class) for context.
+        gcstep_centers = {c for c in top_centers if "GC" in c}
+        print(f"TOP centers ({len(top_centers)}): {sorted(top_centers)}")
+        print(f"WORST centers ({len(worst_centers)}): {sorted(worst_centers)}")
+        print(f"GC-step subset: {sorted(gcstep_centers)}")
+
+        # --- 1) Center-only spacing (shows the over-prediction problem) ------
+        def center_only(center_set):
+            total = sum(len(_find_centers(s, center_set)) for _, s, _ in strands)
+            return total, _spacing_from_count(scan_len, total)
+
+        center_rows = []
+        for name, cset in [("TOP_centers", top_centers),
+                           ("GCstep_centers", gcstep_centers),
+                           ("WORST_centers", worst_centers)]:
+            cnt, sp = center_only(cset)
+            center_rows.append({"center_set": name, "n_centers": len(cset),
+                                "occurrences": cnt, "mean_spacing_bp": round(sp, 1)})
+            print(f"  [center-only] {name:16s} sites={cnt:>8,}  spacing~{sp:7.1f} bp")
+        center_df = pd.DataFrame(center_rows)
+        center_df.to_csv(os.path.join(output_path, "center_only_spacing.csv"), index=False)
+
+        # --- Data-anchored flank threshold (per window) ----------------------
+        # The threshold is the mean flank GT-fraction of the TOP sequences at the
+        # SAME window — fixed by the binding-designed sequences, not by Okazaki.
+        def top_anchor(window):
+            fracs = []
+            for s in top["Sequence"]:
+                gp = _gt_prefix(s)
+                f, _ = _flank_gt_fraction(np.array([cs0]), gp, len(s), window)
+                if f.size:
+                    fracs.append(f[0])
+            return float(np.mean(fracs)) if fracs else np.nan
+
+        # --- 2) Flank-filtered spacing: sweep threshold, per window ----------
+        sweep_rows = []
+        anchor_rows = []
+        thresholds = np.round(np.arange(0.0, 1.0001, 0.05), 3)
+        for window in flank_windows:
+            anchor = top_anchor(window)
+            # collect flank GT-fractions for TOP- and WORST-center sites genome-wide
+            def collect(center_set):
+                vals = []
+                for _, s, gp in strands:
+                    c = _find_centers(s, center_set)
+                    frac, _ = _flank_gt_fraction(c, gp, len(s), window)
+                    vals.append(frac)
+                return np.concatenate(vals) if vals else np.empty(0)
+
+            top_fracs = collect(top_centers)
+            worst_fracs = collect(worst_centers)
+
+            for thr in thresholds:
+                n_top = int((top_fracs >= thr).sum())
+                n_worst = int((worst_fracs >= thr).sum())
+                sweep_rows.append({
+                    "flank_window": window, "gt_threshold": thr,
+                    "top_sites": n_top, "top_spacing_bp": round(_spacing_from_count(scan_len, n_top), 1),
+                    "worst_sites": n_worst, "worst_spacing_bp": round(_spacing_from_count(scan_len, n_worst), 1),
+                })
+
+            # spacing at the data-anchored operating point
+            n_top_anchor = int((top_fracs >= anchor).sum())
+            n_worst_anchor = int((worst_fracs >= anchor).sum())
+            sp_top = _spacing_from_count(scan_len, n_top_anchor)
+            sp_worst = _spacing_from_count(scan_len, n_worst_anchor)
+            in_band = okazaki_band[0] <= sp_top <= okazaki_band[1]
+            anchor_rows.append({
+                "flank_window": window,
+                "top_anchor_gt_fraction": round(anchor, 3),
+                "top_sites_at_anchor": n_top_anchor,
+                "top_spacing_at_anchor_bp": round(sp_top, 1),
+                "worst_sites_at_anchor": n_worst_anchor,
+                "worst_spacing_at_anchor_bp": round(sp_worst, 1),
+                "top_in_okazaki_band": bool(in_band),
+            })
+            print(f"  [W=±{window}] TOP anchor GT-frac={anchor:.3f} -> "
+                  f"TOP spacing~{sp_top:.0f} bp (Okazaki {okazaki_band[0]}-{okazaki_band[1]}: "
+                  f"{'YES' if in_band else 'no'}); WORST spacing~{sp_worst:.0f} bp")
+
+        sweep_df = pd.DataFrame(sweep_rows)
+        sweep_df.to_csv(os.path.join(output_path, "flank_threshold_sweep.csv"), index=False)
+        anchor_df = pd.DataFrame(anchor_rows)
+        anchor_df.to_csv(os.path.join(output_path, "anchored_operating_point.csv"), index=False)
+
+        # --- 2b) Background-corrected, T-aware flank scoring (log-odds) -------
+        # GT-fraction lumps G and T; in a GC-rich genome G is abundant, so
+        # "GT-rich" is not selective. Here the flank is scored as a composition
+        # log-odds against the genome's own double-stranded base background, so
+        # bases the TOP flanks prefer AND the genome lacks (T, A) are rewarded,
+        # while abundant G/C are not. Threshold is still anchored to the TOP
+        # sequences' own flank scores, never tuned to Okazaki.
+        base_pre_strands = [(lab, s, _base_prefix(s)) for lab, s, _ in strands]
+        cnt = {b: genome.count(b) for b in "ACGT"}
+        bg_at = (cnt["A"] + cnt["T"]) / (2.0 * n)
+        bg_cg = (cnt["C"] + cnt["G"]) / (2.0 * n)
+        bg = {"A": bg_at, "T": bg_at, "C": bg_cg, "G": bg_cg}
+
+        lo_sweep_rows, lo_anchor_rows, weight_rows = [], [], []
+        for window in flank_windows:
+            # pooled TOP-flank composition at this window -> log-odds weights
+            pooled = {b: 0.0 for b in "ACGT"}
+            for s in top["Sequence"]:
+                bp = _base_prefix(s)
+                counts, _ = _flank_base_counts(np.array([cs0]), bp, len(s), window)
+                for b in "ACGT":
+                    pooled[b] += float(counts[b][0]) if counts[b].size else 0.0
+            tot = sum(pooled.values()) + 4 * 0.5  # Laplace pseudocount
+            p_top = {b: (pooled[b] + 0.5) / tot for b in "ACGT"}
+            w = {b: float(np.log2(p_top[b] / bg[b])) for b in "ACGT"}
+            for b in "ACGT":
+                weight_rows.append({"flank_window": window, "base": b,
+                                    "top_flank_freq": round(p_top[b], 3),
+                                    "genome_freq": round(bg[b], 3),
+                                    "log2_odds_weight": round(w[b], 3)})
+
+            # anchor = mean log-odds score of the TOP sequences' own flanks
+            self_scores = []
+            for s in top["Sequence"]:
+                bp = _base_prefix(s)
+                counts, _ = _flank_base_counts(np.array([cs0]), bp, len(s), window)
+                if counts["A"].size:
+                    self_scores.append(sum(counts[b][0] * w[b] for b in "ACGT"))
+            anchor = float(np.mean(self_scores)) if self_scores else np.nan
+
+            def collect_lo(center_set):
+                vals = []
+                for _, s, bp in base_pre_strands:
+                    c = _find_centers(s, center_set)
+                    counts, _ = _flank_base_counts(c, bp, len(s), window)
+                    if counts["A"].size:
+                        vals.append(sum(counts[b] * w[b] for b in "ACGT"))
+                return np.concatenate(vals) if vals else np.empty(0)
+
+            top_scores = collect_lo(top_centers)
+            worst_scores = collect_lo(worst_centers)
+
+            lo = np.floor(min(top_scores.min() if top_scores.size else 0.0,
+                              worst_scores.min() if worst_scores.size else 0.0))
+            hi = np.ceil(max(top_scores.max() if top_scores.size else 1.0,
+                             worst_scores.max() if worst_scores.size else 1.0))
+            for thr in np.round(np.linspace(lo, hi, 25), 3):
+                n_top = int((top_scores >= thr).sum())
+                n_worst = int((worst_scores >= thr).sum())
+                lo_sweep_rows.append({
+                    "flank_window": window, "logodds_threshold": float(thr),
+                    "top_sites": n_top, "top_spacing_bp": round(_spacing_from_count(scan_len, n_top), 1),
+                    "worst_sites": n_worst, "worst_spacing_bp": round(_spacing_from_count(scan_len, n_worst), 1),
+                })
+
+            n_top_anchor = int((top_scores >= anchor).sum())
+            n_worst_anchor = int((worst_scores >= anchor).sum())
+            sp_top = _spacing_from_count(scan_len, n_top_anchor)
+            sp_worst = _spacing_from_count(scan_len, n_worst_anchor)
+            in_band = okazaki_band[0] <= sp_top <= okazaki_band[1]
+            lo_anchor_rows.append({
+                "flank_window": window,
+                "top_anchor_logodds": round(anchor, 3),
+                "top_sites_at_anchor": n_top_anchor,
+                "top_spacing_at_anchor_bp": round(sp_top, 1),
+                "worst_sites_at_anchor": n_worst_anchor,
+                "worst_spacing_at_anchor_bp": round(sp_worst, 1),
+                "top_in_okazaki_band": bool(in_band),
+            })
+            print(f"  [W=±{window}] (log-odds) weights T={w['T']:+.2f} A={w['A']:+.2f} "
+                  f"G={w['G']:+.2f} C={w['C']:+.2f}; TOP anchor={anchor:.2f} -> "
+                  f"TOP spacing~{sp_top:.0f} bp (Okazaki: {'YES' if in_band else 'no'}); "
+                  f"WORST spacing~{sp_worst:.0f} bp")
+
+        lo_sweep_df = pd.DataFrame(lo_sweep_rows)
+        lo_sweep_df.to_csv(os.path.join(output_path, "flank_logodds_sweep.csv"), index=False)
+        lo_anchor_df = pd.DataFrame(lo_anchor_rows)
+        lo_anchor_df.to_csv(os.path.join(output_path, "anchored_operating_point_logodds.csv"), index=False)
+        pd.DataFrame(weight_rows).to_csv(
+            os.path.join(output_path, "flank_composition_vs_genome.csv"), index=False)
+
+        # --- 3) Figures: spacing vs threshold (GT-fraction and log-odds) -----
+        self._plot_genome_frequency(sweep_df, anchor_df, flank_windows,
+                                    okazaki_band, output_path)
+        self._plot_logodds(lo_sweep_df, lo_anchor_df, flank_windows,
+                           okazaki_band, output_path)
+
+        # --- 4) fixed_kmer mode: fixed words from PBM, real k-mer search ------
+        fk_sweep_df, fk_anchor_df = (None, None)
+        strand_seqs = [s for _, s, _ in strands]
+        if cfg.get("run_fixed_kmer", True):
+            fk_sweep_df, fk_anchor_df = self._fixed_kmer_analysis(
+                strand_seqs, scan_len, okazaki_band, output_path)
+
+        # --- 5) center_plus_flank_kmer: representative center + best flank k-mer
+        cf_df = None
+        if cfg.get("run_center_flank_kmer", True):
+            cf_df = self._center_flank_kmer_analysis(
+                strand_seqs, scan_len, okazaki_band, output_path)
+
+        elapsed = time.time() - start_time
+        print(f"GENOME RECOGNITION FREQUENCY completed in {elapsed:.1f}s")
+        print(f"Output: {output_path}")
+        return {"center_spacing": center_df, "anchored": anchor_df, "sweep": sweep_df,
+                "logodds_anchored": lo_anchor_df, "logodds_sweep": lo_sweep_df,
+                "fixed_kmer_anchor": fk_anchor_df, "fixed_kmer_sweep": fk_sweep_df,
+                "center_flank_kmer": cf_df,
+                "genome_len": n, "gc_percent": gc}
+
+    def _plot_genome_frequency(self, sweep_df, anchor_df, flank_windows,
+                               okazaki_band, output_path):
+        """One panel per flank window: spacing-vs-threshold for TOP and WORST,
+        with the Okazaki band shaded and the data-anchored point marked."""
+        nW = len(flank_windows)
+        fig, axes = plt.subplots(1, nW, figsize=(5.2 * nW, 4.6), squeeze=False)
+        for ax, window in zip(axes[0], flank_windows):
+            sub = sweep_df[sweep_df["flank_window"] == window]
+            ax.axhspan(okazaki_band[0], okazaki_band[1], color="0.85",
+                       label=f"Okazaki ~{okazaki_band[0]}-{okazaki_band[1]} bp")
+            ax.plot(sub["gt_threshold"], sub["top_spacing_bp"], "-o", ms=3,
+                    color="#1f77b4", label="TOP centers + flank")
+            ax.plot(sub["gt_threshold"], sub["worst_spacing_bp"], "-s", ms=3,
+                    color="#d62728", label="WORST centers + flank")
+            arow = anchor_df[anchor_df["flank_window"] == window].iloc[0]
+            ax.axvline(arow["top_anchor_gt_fraction"], color="green", ls="--", lw=1.2,
+                       label=f"TOP data anchor ({arow['top_anchor_gt_fraction']:.2f})")
+            ax.scatter([arow["top_anchor_gt_fraction"]], [arow["top_spacing_at_anchor_bp"]],
+                       color="green", zorder=5, s=40)
+            ax.set_yscale("log")
+            ax.set_xlabel("flank GT-fraction threshold")
+            ax.set_ylabel("mean inter-site spacing (bp, log)")
+            ax.set_title(f"flank window = ±{window} nt")
+            ax.legend(fontsize=7, loc="upper left")
+        fig.suptitle("Recognition-word spacing in the M. tuberculosis genome vs Okazaki size",
+                     fontsize=12)
+        fig.tight_layout(rect=[0, 0, 1, 0.96])
+        fig.savefig(os.path.join(output_path, "spacing_vs_threshold.png"),
+                    dpi=300, bbox_inches="tight")
+        plt.close(fig)
+
+    def _plot_logodds(self, sweep_df, anchor_df, flank_windows,
+                      okazaki_band, output_path):
+        """Same as the GT-fraction panel but x is the background-corrected flank
+        log-odds score (T/A rewarded against the GC-rich genome)."""
+        nW = len(flank_windows)
+        fig, axes = plt.subplots(1, nW, figsize=(5.2 * nW, 4.6), squeeze=False)
+        for ax, window in zip(axes[0], flank_windows):
+            sub = sweep_df[sweep_df["flank_window"] == window]
+            ax.axhspan(okazaki_band[0], okazaki_band[1], color="0.85",
+                       label=f"Okazaki ~{okazaki_band[0]}-{okazaki_band[1]} bp")
+            ax.plot(sub["logodds_threshold"], sub["top_spacing_bp"], "-o", ms=3,
+                    color="#1f77b4", label="TOP centers + flank")
+            ax.plot(sub["logodds_threshold"], sub["worst_spacing_bp"], "-s", ms=3,
+                    color="#d62728", label="WORST centers + flank")
+            arow = anchor_df[anchor_df["flank_window"] == window].iloc[0]
+            ax.axvline(arow["top_anchor_logodds"], color="green", ls="--", lw=1.2,
+                       label=f"TOP data anchor ({arow['top_anchor_logodds']:.2f})")
+            ax.scatter([arow["top_anchor_logodds"]], [arow["top_spacing_at_anchor_bp"]],
+                       color="green", zorder=5, s=40)
+            ax.set_yscale("log")
+            ax.set_xlabel("flank composition log-odds vs genome (bits)")
+            ax.set_ylabel("mean inter-site spacing (bp, log)")
+            ax.set_title(f"flank window = ±{window} nt")
+            ax.legend(fontsize=7, loc="upper left")
+        fig.suptitle("Background-corrected (T-aware) recognition-word spacing vs Okazaki size",
+                     fontsize=12)
+        fig.tight_layout(rect=[0, 0, 1, 0.96])
+        fig.savefig(os.path.join(output_path, "spacing_vs_threshold_logodds.png"),
+                    dpi=300, bbox_inches="tight")
+        plt.close(fig)
+
+    def _fixed_kmer_analysis(self, strand_seqs, scan_len, okazaki_band, output_path):
+        """
+        fixed_kmer mode: instead of a loose compositional filter, use FIXED words
+        taken from the data. Rank every k-mer (L in k_values) by its mean binding
+        in the PBM training set, keep those above a binding cutoff (a fixed set),
+        search the genome for that set, and report spacing. The cutoff is anchored
+        to the PBM strong-binder level, never tuned to Okazaki.
+        """
+        fk = (self.config.get("genome_recognition_frequency", {}) or {}).get("fixed_kmer", {}) or {}
+        k_values = fk.get("k_values", [5, 6, 7, 8])
+        min_count = fk.get("min_kmer_count", 10)
+        sb_pct = fk.get("strong_binder_percentile", 90)
+
+        seq_col = self.config.get("sequence_column", "Sequence")
+        tgt_col = self.config.get("target_column", "score")
+        if getattr(self, "data", None) is not None and seq_col in getattr(self, "data", {}):
+            seqs = self.data[seq_col].astype(str).values
+            scores = self.data[tgt_col].astype(float).values
+        else:
+            df = pd.read_csv(self.config.get("data_path"))
+            seqs = df[seq_col].astype(str).values
+            scores = df[tgt_col].astype(float).values
+
+        anchor_T = float(np.percentile(scores, sb_pct))
+        print(f"  [fixed_kmer] {len(seqs):,} probes; strong-binder anchor "
+              f"(p{sb_pct} probe score) = {anchor_T:.3f}")
+
+        sweep_rows, example_rows, anchor_rows = [], [], []
+        for k in k_values:
+            # mean binding per k-mer (presence-based across probes)
+            sums, counts = {}, {}
+            for s, sc in zip(seqs, scores):
+                for kmer in {s[i:i + k] for i in range(len(s) - k + 1)}:
+                    sums[kmer] = sums.get(kmer, 0.0) + sc
+                    counts[kmer] = counts.get(kmer, 0) + 1
+            rows = [(km, sums[km] / counts[km], counts[km])
+                    for km in sums if counts[km] >= min_count]
+            if not rows:
+                continue
+            kdf = pd.DataFrame(rows, columns=["kmer", "mean_binding", "probe_count"])
+            # only words that could ever be selected (cutoff grid starts at 0.5)
+            kdf = kdf[kdf["mean_binding"] >= 0.5].sort_values("mean_binding", ascending=False)
+            if kdf.empty:
+                continue
+            # genome occurrences per candidate (both strands), cached
+            gcount = {km: sum(s.count(km) for s in strand_seqs) for km in kdf["kmer"]}
+            kdf["genome_occurrences"] = kdf["kmer"].map(gcount)
+
+            for _, r in kdf.head(15).iterrows():
+                example_rows.append({"k": k, "kmer": r["kmer"],
+                                     "mean_binding": round(r["mean_binding"], 3),
+                                     "probe_count": int(r["probe_count"]),
+                                     "genome_occurrences": int(r["genome_occurrences"])})
+
+            grid = np.round(np.arange(0.5, min(0.901, kdf["mean_binding"].max() + 1e-9), 0.05), 3)
+            for T in grid:
+                sel = kdf[kdf["mean_binding"] >= T]
+                n_sites = int(sel["genome_occurrences"].sum())
+                sweep_rows.append({"k": k, "mean_binding_cutoff": float(T),
+                                   "n_kmers": int(len(sel)), "genome_sites": n_sites,
+                                   "spacing_bp": round(_spacing_from_count(scan_len, n_sites), 1)})
+
+            sel = kdf[kdf["mean_binding"] >= anchor_T]
+            n_sites = int(sel["genome_occurrences"].sum())
+            sp = _spacing_from_count(scan_len, n_sites)
+            in_band = okazaki_band[0] <= sp <= okazaki_band[1]
+            anchor_rows.append({"k": k, "anchor_cutoff": round(anchor_T, 3),
+                                "n_kmers": int(len(sel)), "genome_sites": n_sites,
+                                "spacing_at_anchor_bp": round(sp, 1),
+                                "in_okazaki_band": bool(in_band)})
+            print(f"    k={k}: {len(kdf):>5} candidate k-mers (>= {min_count} probes, mean>=0.5); "
+                  f"at anchor T={anchor_T:.2f} -> {len(sel)} k-mers, spacing~{sp:.0f} bp "
+                  f"(Okazaki: {'YES' if in_band else 'no'})")
+
+        sweep_df = pd.DataFrame(sweep_rows)
+        sweep_df.to_csv(os.path.join(output_path, "fixed_kmer_sweep.csv"), index=False)
+        pd.DataFrame(example_rows).to_csv(
+            os.path.join(output_path, "fixed_kmer_top_examples.csv"), index=False)
+        anchor_df = pd.DataFrame(anchor_rows)
+        anchor_df.to_csv(os.path.join(output_path, "fixed_kmer_anchor.csv"), index=False)
+        self._plot_fixed_kmer(sweep_df, anchor_df, okazaki_band, output_path)
+        return sweep_df, anchor_df
+
+    def _plot_fixed_kmer(self, sweep_df, anchor_df, okazaki_band, output_path):
+        """Spacing vs binding-cutoff, one line per k, Okazaki band + anchor marked."""
+        if sweep_df.empty:
+            return
+        fig, ax = plt.subplots(figsize=(7.5, 5.2))
+        ax.axhspan(okazaki_band[0], okazaki_band[1], color="0.85",
+                   label=f"Okazaki ~{okazaki_band[0]}-{okazaki_band[1]} bp")
+        for k in sorted(sweep_df["k"].unique()):
+            sub = sweep_df[sweep_df["k"] == k]
+            ax.plot(sub["mean_binding_cutoff"], sub["spacing_bp"], "-o", ms=3, label=f"k = {k}")
+        if not anchor_df.empty:
+            ax.axvline(anchor_df["anchor_cutoff"].iloc[0], color="green", ls="--", lw=1.2,
+                       label=f"strong-binder anchor ({anchor_df['anchor_cutoff'].iloc[0]:.2f})")
+        ax.set_yscale("log")
+        ax.set_xlabel("k-mer mean-binding cutoff (PBM)")
+        ax.set_ylabel("mean inter-site spacing (bp, log)")
+        ax.set_title("Fixed binding-defined k-mers: genome spacing vs Okazaki size")
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        fig.savefig(os.path.join(output_path, "fixed_kmer_spacing.png"),
+                    dpi=300, bbox_inches="tight")
+        plt.close(fig)
+
+    # ------------------------------------------------------------------ #
+    #  k-mer genome-distribution map (3-axis RadViz, Barak's figure)      #
+    # ------------------------------------------------------------------ #
+    def run_kmer_genome_distribution(self, verbose=True):
+        """
+        Reproduce Barak's 3-axis k-mer distribution figure.
+
+        For every k-mer (default k=4 and k=5) three quantities are computed and
+        shown on a 3-anchor RadViz projection (three arrows at 120 deg):
+          1. number of occurrences  in the M. tuberculosis genome (both strands),
+          2. variance of occurrences across genome windows (how unevenly the
+             k-mer is spread along the 4.4 Mb chromosome),
+          3. PBM mean binding of the k-mer -- the data-derived replacement for the
+             original "attention score" axis (how strongly the primase prefers it).
+
+        Each k-mer is placed by the balance of its three (normalised) values, so a
+        k-mer dominated by high binding is pulled toward the binding anchor exactly
+        as the GT/TG-rich words sit near "attention" in Barak's figure. The
+        strongest binders are highlighted and labelled.
+
+        Config (section `kmer_genome_distribution`):
+          genome_fasta    : genome FASTA (default: genome_recognition_frequency's, else data/genomes/MT_H37Rv.fna)
+          k_values        : k-mer lengths to render (default [4, 5])
+          window_bp       : genome window size for the variance axis (default 10000)
+          n_highlight     : how many top-binding k-mers to label (default 8)
+          min_probe_count : min PBM probes containing a k-mer for a stable binding mean (default 10)
+
+        One PNG + one CSV per k under results/<run_tag>/kmer_genome_distribution/.
+        """
+        print("=" * 80)
+        print("=== K-MER GENOME DISTRIBUTION (occurrences x variance x PBM binding) ===")
+        print("=" * 80)
+        start_time = time.time()
+
+        cfg = self.config.get("kmer_genome_distribution", {}) or {}
+        grf = self.config.get("genome_recognition_frequency", {}) or {}
+        genome_fasta = cfg.get("genome_fasta") or grf.get("genome_fasta", "data/genomes/MT_H37Rv.fna")
+        k_values = cfg.get("k_values", [4, 5])
+        window_bp = int(cfg.get("window_bp", 10000))
+        n_highlight = int(cfg.get("n_highlight", 8))
+        min_probe_count = int(cfg.get("min_probe_count", 10))
+
+        if not os.path.exists(genome_fasta):
+            print(f"ERROR: genome FASTA not found: {genome_fasta}")
+            return None
+
+        output_path = self._path("kmer_genome_distribution")
+        os.makedirs(output_path, exist_ok=True)
+
+        # --- genome -> integer codes (A,C,G,T -> 0..3; other -> -1) ----------
+        genome = _read_fasta(genome_fasta)
+        n = len(genome)
+        gc = sum(genome.count(b) for b in "GC") / n * 100.0
+        print(f"Genome: {genome_fasta}  length={n:,} bp  GC={gc:.2f}%  window={window_bp:,} bp")
+        lut = np.full(256, -1, dtype=np.int64)
+        for i, b in enumerate("ACGT"):
+            lut[ord(b)] = i
+        codes = lut[np.frombuffer(genome.encode("ascii"), dtype=np.uint8)]
+
+        # --- PBM probes (for the binding axis) -------------------------------
+        seq_col = self.config.get("sequence_column", "Sequence")
+        tgt_col = self.config.get("target_column", "score")
+        if getattr(self, "data", None) is not None and seq_col in getattr(self, "data", {}):
+            seqs = self.data[seq_col].astype(str).values
+            scores = self.data[tgt_col].astype(float).values
+        else:
+            df = pd.read_csv(self.config.get("data_path"))
+            seqs = df[seq_col].astype(str).values
+            scores = df[tgt_col].astype(float).values
+        print(f"PBM probes for binding axis: {len(seqs):,}")
+
+        results = {}
+        for k in k_values:
+            print(f"\n--- k = {k} ({4 ** k} possible words) ---")
+            K = 4 ** k
+            pow4 = (4 ** np.arange(k - 1, -1, -1)).astype(np.int64)
+
+            # rolling k-mer id + window index along the forward strand
+            L = n - k + 1
+            ids = np.zeros(L, dtype=np.int64)
+            ok = np.ones(L, dtype=bool)
+            for j in range(k):
+                cj = codes[j:j + L]
+                ids += np.where(cj >= 0, cj, 0) * pow4[j]
+                ok &= cj >= 0
+            win = (np.arange(L) // window_bp)
+            n_windows = int(win.max()) + 1
+            mat = np.zeros((K, n_windows), dtype=np.float64)
+            np.add.at(mat, (ids[ok], win[ok]), 1.0)
+
+            # double-stranded per-window counts (k-mer + its reverse complement)
+            rc = np.array([self._revcomp_id(i, k) for i in range(K)], dtype=np.int64)
+            ds = mat + mat[rc]
+            occ = ds.sum(axis=1)                    # total occurrences (both strands)
+            var = ds.var(axis=1)                    # variance across genome windows
+            mean_per_win = occ / n_windows
+            fano = np.divide(var, mean_per_win, out=np.zeros_like(var),
+                             where=mean_per_win > 0)
+
+            # PBM mean binding per k-mer (presence-based across probes)
+            sums = np.zeros(K)
+            cnts = np.zeros(K)
+            for s, sc in zip(seqs, scores):
+                present = set()
+                for i in range(len(s) - k + 1):
+                    idx = self._kmer_to_id(s[i:i + k])
+                    if idx >= 0:
+                        present.add(idx)
+                for idx in present:
+                    sums[idx] += sc
+                    cnts[idx] += 1
+            mean_bind = np.divide(sums, cnts, out=np.full(K, np.nan), where=cnts > 0)
+
+            kmers = np.array([self._id_to_kmer(i, k) for i in range(K)])
+            df = pd.DataFrame({
+                "kmer": kmers, "k": k,
+                "genome_occurrences": occ.astype(int),
+                "occurrence_variance": np.round(var, 3),
+                "fano_factor": np.round(fano, 3),
+                "mean_pbm_binding": np.round(mean_bind, 4),
+                "probe_count": cnts.astype(int),
+            })
+            # keep words with a stable binding estimate and a genome presence
+            df = df[(df["probe_count"] >= min_probe_count) & (df["genome_occurrences"] > 0)].copy()
+            df = df.reset_index(drop=True)
+
+            # 3-anchor RadViz coordinates (occ, var -> log1p; binding -> linear)
+            def _nrm(x):
+                x = np.asarray(x, dtype=float)
+                lo, hi = np.nanmin(x), np.nanmax(x)
+                return (x - lo) / (hi - lo + 1e-12)
+            f_occ = _nrm(np.log1p(df["genome_occurrences"].values))
+            f_var = _nrm(np.log1p(df["occurrence_variance"].values))
+            f_bind = _nrm(df["mean_pbm_binding"].values)
+            angles = np.deg2rad([120.0, 0.0, 240.0])          # occ / var / binding
+            anchors = np.column_stack([np.cos(angles), np.sin(angles)])
+            W = np.vstack([f_occ, f_var, f_bind])              # 3 x N
+            denom = W.sum(axis=0) + 1e-12
+            xy = (anchors.T @ W) / denom                       # 2 x N
+            df["radviz_x"], df["radviz_y"] = xy[0], xy[1]
+
+            order = df["mean_pbm_binding"].values.argsort()[::-1]
+            hi_idx = order[:n_highlight]
+            df["is_highlight"] = False
+            df.loc[hi_idx, "is_highlight"] = True
+
+            # two-signal ideal words: GC step centred + GT/TG flanks (our model's
+            # target word). Shown alongside the empirical top binders so the figure
+            # contrasts the flank-only signal with the full two-signal word.
+            ideal_set = self._two_signal_ideal_kmers(k)
+            df["two_signal_ideal"] = df["kmer"].isin(ideal_set)
+
+            csv_path = os.path.join(output_path, f"kmer_distribution_k{k}.csv")
+            df.sort_values("mean_pbm_binding", ascending=False).to_csv(csv_path, index=False)
+            self._plot_kmer_distribution(df, k, anchors, output_path)
+            top_lbl = ", ".join(df.loc[hi_idx, "kmer"].tolist())
+            print(f"  {len(df)} k-mers plotted; top binders: {top_lbl}")
+            print(f"  -> {csv_path}")
+            results[k] = df
+
+        print(f"\nDONE in {time.time() - start_time:.1f}s -> {output_path}")
+        return results
+
+    @staticmethod
+    def _revcomp_id(idx, k):
+        """Reverse-complement of a base-4 k-mer id (A0 C1 G2 T3)."""
+        r = 0
+        for _ in range(k):
+            r = (r << 2) | (3 - (idx & 3))
+            idx >>= 2
+        return r
+
+    @staticmethod
+    def _kmer_to_id(km):
+        """Base-4 id of a k-mer string, or -1 if it holds a non-ACGT base."""
+        code = {"A": 0, "C": 1, "G": 2, "T": 3}
+        idx = 0
+        for ch in km:
+            c = code.get(ch, -1)
+            if c < 0:
+                return -1
+            idx = (idx << 2) | c
+        return idx
+
+    @staticmethod
+    def _id_to_kmer(idx, k):
+        bases = "ACGT"
+        out = []
+        for _ in range(k):
+            out.append(bases[idx & 3])
+            idx >>= 2
+        return "".join(reversed(out))
+
+    @staticmethod
+    def _two_signal_ideal_kmers(k):
+        """
+        Two-signal ideal words: a centred GC step (revcomp-symmetric) with every
+        flanking position G or T. GC start = (k-1)//2 keeps the step centred, e.g.
+        k=4 -> [GT]GC[GT] (GGCG/GGCT/TGCG/TGCT); k=5 -> [GT][GT]GC[GT] (8 words).
+        """
+        from itertools import product
+        if k < 3:
+            return set()
+        gc_start = (k - 1) // 2
+        left, right = gc_start, k - 2 - gc_start
+        return {"".join(lf) + "GC" + "".join(rf)
+                for lf in product("GT", repeat=left)
+                for rf in product("GT", repeat=right)}
+
+    def _plot_kmer_distribution(self, df, k, anchors, output_path):
+        """RadViz-style 3-axis scatter reproducing Barak's k-mer figure."""
+        labels = [
+            "Mers distribution on the genome\n(number of occurrences)",  # anchor 0
+            "Mers distribution on the genome\n(variance of occurrences)",  # anchor 1
+            "PBM mean binding",                                            # anchor 2 (was attention)
+        ]
+        ha = ["right", "left", "right"]
+        va = ["bottom", "center", "top"]
+
+        fig, ax = plt.subplots(figsize=(9.5, 7.5))
+        x, y = df["radviz_x"].values, df["radviz_y"].values
+        c = df["mean_pbm_binding"].values
+        hl = df["is_highlight"].values
+
+        # background cloud, coloured by binding (blue low -> green high)
+        crange = np.ptp(c) + 1e-12
+        ax.scatter(x[~hl], y[~hl], s=42, facecolors="none",
+                   edgecolors=plt.cm.winter((c[~hl] - c.min()) / crange),
+                   linewidths=1.1, zorder=2)
+        # highlighted strong binders: filled markers + a spread-out label column
+        # (staggered with leader lines so the words never overlap, as in Barak's fig)
+        hx, hy = x[hl], y[hl]
+        hk = df.loc[hl, "kmer"].tolist()
+        ax.scatter(hx, hy, s=55, c="olive", edgecolors="k", linewidths=0.6, zorder=4)
+        m = len(hk)
+        order_y = np.argsort(hy)                      # bottom-to-top by position
+        lab_x = hx.min() - 0.60                       # label column to the left
+        y_lo, y_hi = hy.min() - 0.08, hy.max() + 0.30
+        lab_y = np.linspace(y_lo, y_hi, m)
+        for rank, idx in enumerate(order_y):
+            lx, ly = lab_x, lab_y[rank]
+            ax.annotate(hk[idx], xy=(hx[idx], hy[idx]), xytext=(lx, ly),
+                        fontsize=10, fontweight="bold", ha="right", va="center",
+                        bbox=dict(boxstyle="round,pad=0.18", fc="yellow",
+                                  ec="none", alpha=0.9),
+                        arrowprops=dict(arrowstyle="-", color="0.5", lw=0.7,
+                                        shrinkA=2, shrinkB=2), zorder=5)
+
+        # two-signal ideal words (GC centre + GT/TG flanks): red diamonds, labels
+        # in a column to the right so they never collide with the yellow column
+        ts = df["two_signal_ideal"].values & (~hl)
+        if ts.any():
+            tx, ty = x[ts], y[ts]
+            tb = df.loc[ts, "mean_pbm_binding"].values
+            tk = df.loc[ts, "kmer"].tolist()
+            ax.scatter(tx, ty, s=80, marker="D", c="red", edgecolors="k",
+                       linewidths=0.6, zorder=6)                     # mark every ideal word
+            # label only the strongest binders among them (keeps k=6's 16 words readable)
+            lbl_cap = min(8, len(tk))
+            sel = np.argsort(tb)[::-1][:lbl_cap]
+            sx, sy = tx[sel], ty[sel]
+            sk = [tk[i] for i in sel]
+            by_y = np.argsort(sy)
+            lab_x2 = tx.max() + 0.55
+            lab_y2 = np.linspace(sy.min() - 0.10, sy.max() + 0.30, lbl_cap)
+            for rank, idx in enumerate(by_y):
+                ax.annotate(sk[idx], xy=(sx[idx], sy[idx]), xytext=(lab_x2, lab_y2[rank]),
+                            fontsize=10, fontweight="bold", ha="left", va="center",
+                            color="white",
+                            bbox=dict(boxstyle="round,pad=0.18", fc="red",
+                                      ec="none", alpha=0.9),
+                            arrowprops=dict(arrowstyle="-", color="red", lw=0.7,
+                                            shrinkA=2, shrinkB=2), zorder=6)
+
+        # legend explaining the two highlight series
+        from matplotlib.lines import Line2D
+        legend_items = [
+            Line2D([0], [0], marker="o", color="w", markerfacecolor="olive",
+                   markeredgecolor="k", markersize=9,
+                   label="Top PBM binders (flank signal only)"),
+            Line2D([0], [0], marker="D", color="w", markerfacecolor="red",
+                   markeredgecolor="k", markersize=9,
+                   label="Two-signal ideal (GC centre + GT/TG flanks)"),
+        ]
+        ax.legend(handles=legend_items, loc="lower right", fontsize=9,
+                  frameon=True, framealpha=0.9)
+
+        # three anchor arrows from the origin
+        for (ax_, ay_), lab, h, v in zip(anchors, labels, ha, va):
+            ax.annotate("", xy=(ax_ * 1.15, ay_ * 1.15), xytext=(0, 0),
+                        arrowprops=dict(arrowstyle="-|>", color="0.35", lw=1.4),
+                        zorder=1)
+            ax.text(ax_ * 1.22, ay_ * 1.22, lab, ha=h, va=v, fontsize=10,
+                    color="0.2")
+
+        ax.set_aspect("equal")
+        ax.set_xlim(-1.45, 1.45)
+        ax.set_ylim(-1.35, 1.35)
+        ax.axis("off")
+        ax.set_title(f"M. tuberculosis genome: {k}-mer distribution "
+                     f"(n={len(df)} words)", fontsize=12)
+        fig.tight_layout()
+        out = os.path.join(output_path, f"kmer_distribution_k{k}.png")
+        fig.savefig(out, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+
+    def _center_flank_kmer_analysis(self, strand_seqs, scan_len, okazaki_band, output_path):
+        """
+        Structured fixed word = representative center triplet + a matching flank
+        k-mer. Center set = the top PBM centers by mean binding (the recognition
+        triplets the experiment was built on). Flank k-mers = the flank-region
+        k-mers most associated with high PBM binding (the best-fitting flanks).
+        A genome site qualifies if a center occurs AND a top-M flank k-mer sits
+        within ±window of it. Selection is anchored to PBM score, not to Okazaki.
+        """
+        cf = (self.config.get("genome_recognition_frequency", {}) or {}).get("center_flank_kmer", {}) or {}
+        n_centers = cf.get("n_centers", 8)
+        flank_k = cf.get("flank_k", [3, 4])
+        top_m_grid = cf.get("top_m_grid", [5, 10, 20, 50, 100])
+        window = cf.get("flank_window", 10)
+        min_count = cf.get("min_kmer_count", 10)
+
+        seq_col = self.config.get("sequence_column", "Sequence")
+        tgt_col = self.config.get("target_column", "score")
+        if getattr(self, "data", None) is not None and seq_col in getattr(self, "data", {}):
+            seqs = self.data[seq_col].astype(str).values
+            scores = self.data[tgt_col].astype(float).values
+        else:
+            df = pd.read_csv(self.config.get("data_path"))
+            seqs = df[seq_col].astype(str).values
+            scores = df[tgt_col].astype(float).values
+
+        cs0, cs1 = DEFAULT_CENTER_SLICE
+        # --- center set: top centers by mean PBM binding ---------------------
+        cen = np.array([s[cs0:cs1] for s in seqs])
+        cmb = pd.DataFrame({"c": cen, "s": scores}).groupby("c")["s"].agg(["mean", "count"])
+        cmb = cmb[cmb["count"] >= 50].sort_values("mean", ascending=False)
+        center_set = set(cmb.head(n_centers).index)
+        print(f"  [center_flank_kmer] center set (top {n_centers} by PBM binding): {sorted(center_set)}")
+
+        rows, example_rows = [], []
+        n = len(strand_seqs[0]) if strand_seqs else 0
+        for k in flank_k:
+            # rank flank-region k-mers by mean PBM binding
+            sums, counts = {}, {}
+            for s, sc in zip(seqs, scores):
+                flank = s[:cs0] + s[cs1:]
+                for kmer in {flank[i:i + k] for i in range(len(flank) - k + 1)}:
+                    sums[kmer] = sums.get(kmer, 0.0) + sc
+                    counts[kmer] = counts.get(kmer, 0) + 1
+            fk = [(km, sums[km] / counts[km]) for km in sums if counts[km] >= min_count]
+            fk = sorted(fk, key=lambda t: t[1], reverse=True)
+            ranked = [t[0] for t in fk]
+            mb_map = {km: mb for km, mb in fk}
+            for km, mb in fk[:15]:
+                gtf = sum(b in "GT" for b in km) / k
+                example_rows.append({"flank_k": k, "kmer": km,
+                                     "mean_binding": round(mb, 3), "gt_fraction": round(gtf, 2)})
+
+            # per-strand: mean-binding value of the flank k-mer starting at each pos
+            mb_at_pos, center_idx = [], []
+            for s in strand_seqs:
+                arr = np.full(len(s), -np.inf)
+                for i in range(len(s) - k + 1):
+                    v = mb_map.get(s[i:i + k])
+                    if v is not None:
+                        arr[i] = v
+                mb_at_pos.append(arr)
+                center_idx.append(_find_centers(s, center_set))
+
+            for M in top_m_grid:
+                if M > len(ranked):
+                    continue
+                thr = mb_map[ranked[M - 1]]  # mean binding of the M-th flank k-mer
+                gt_sel = np.mean([sum(b in "GT" for b in ranked[j]) / k for j in range(M)])
+                n_either = n_both = 0
+                for s, arr, idx in zip(strand_seqs, mb_at_pos, center_idx):
+                    Ls = len(s)
+                    present = (arr >= thr).astype(np.int64)
+                    P = np.concatenate([[0], np.cumsum(present)])
+                    i = idx[(idx - window >= 0) & (idx + 3 + window <= Ls)]
+                    left = (P[i] - P[i - window]) > 0           # flank k-mer start in [i-W, i-1]
+                    right = (P[i + 3 + window] - P[i + 3]) > 0  # start in [i+3, i+2+W]
+                    n_either += int((left | right).sum())
+                    n_both += int((left & right).sum())
+                rows.append({
+                    "flank_k": k, "top_m_flank_kmers": M,
+                    "flank_threshold_meanbind": round(float(thr), 3),
+                    "selected_flank_gt_fraction": round(float(gt_sel), 2),
+                    "sites_either_side": n_either,
+                    "spacing_either_bp": round(_spacing_from_count(scan_len, n_either), 1),
+                    "sites_both_sides": n_both,
+                    "spacing_both_bp": round(_spacing_from_count(scan_len, n_both), 1),
+                })
+                print(f"    k={k}, top-{M} flank k-mers (GT~{gt_sel:.2f}): "
+                      f"either-side spacing~{_spacing_from_count(scan_len, n_either):.0f} bp, "
+                      f"both-sides spacing~{_spacing_from_count(scan_len, n_both):.0f} bp")
+
+        cf_df = pd.DataFrame(rows)
+        cf_df.to_csv(os.path.join(output_path, "center_flank_kmer_spacing.csv"), index=False)
+        pd.DataFrame(example_rows).to_csv(
+            os.path.join(output_path, "center_flank_kmer_top_flanks.csv"), index=False)
+        pd.DataFrame({"center": sorted(center_set)}).to_csv(
+            os.path.join(output_path, "center_flank_kmer_center_set.csv"), index=False)
+        self._plot_center_flank(cf_df, okazaki_band, output_path)
+        return cf_df
+
+    def _plot_center_flank(self, cf_df, okazaki_band, output_path):
+        """Spacing vs number of flank k-mers, for each flank-k and either/both-side."""
+        if cf_df.empty:
+            return
+        ks = sorted(cf_df["flank_k"].unique())
+        fig, axes = plt.subplots(1, len(ks), figsize=(5.6 * len(ks), 4.8), squeeze=False)
+        for ax, k in zip(axes[0], ks):
+            sub = cf_df[cf_df["flank_k"] == k]
+            ax.axhspan(okazaki_band[0], okazaki_band[1], color="0.85",
+                       label=f"Okazaki ~{okazaki_band[0]}-{okazaki_band[1]} bp")
+            ax.plot(sub["top_m_flank_kmers"], sub["spacing_either_bp"], "-o", ms=4,
+                    color="#1f77b4", label="flank k-mer on either side")
+            ax.plot(sub["top_m_flank_kmers"], sub["spacing_both_bp"], "-s", ms=4,
+                    color="#ff7f0e", label="flank k-mer on both sides")
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlabel("number of top flank k-mers included")
+            ax.set_ylabel("mean inter-site spacing (bp, log)")
+            ax.set_title(f"center triplet + {k}-mer flank")
+            ax.legend(fontsize=8)
+        fig.suptitle("Structured word (representative center + matching flank k-mer) vs Okazaki size",
+                     fontsize=12)
+        fig.tight_layout(rect=[0, 0, 1, 0.95])
+        fig.savefig(os.path.join(output_path, "center_flank_kmer_spacing.png"),
+                    dpi=300, bbox_inches="tight")
+        plt.close(fig)

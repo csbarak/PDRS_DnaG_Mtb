@@ -1,6 +1,7 @@
 # General settings
 data_path: "data/primase_MT_500_train_data.csv"
 val_data_path: "data/primase_MT_500_val_data.csv"
+test_data_path: "data/primase_MT_500_test_data.csv"   # held-out final test split (final_test flow)
 results_path: "results"
 model_path: "models"
 target_column: "score"
@@ -86,3 +87,33 @@ statistical_tests:
   motif_sort_by: "mean"  # Sort motifs by: "mean", "count", or "std"
   alpha: 0.05  # Significance level for statistical tests
   effect_size_threshold: 0.2  # Minimum Cliff's delta for meaningful effect
+
+# Genome recognition-frequency analysis settings
+# Tests whether the RL-derived recognition word (center set + GT-rich flank),
+# learned from PBM binding, occurs in the genome at Okazaki-fragment spacing.
+genome_recognition_frequency:
+  genome_fasta: "data/genomes/MT_H37Rv.fna"             # genome to scan
+  candidates_csv: "data/lab_validation_candidates.csv"  # RL TOP/WORST 30-mers
+  flank_windows: [3, 6, 9]    # half-window sizes (nt each side), reported as sensitivity
+  okazaki_band: [1000, 2000]  # bp reference for bacterial Okazaki fragments (assumption)
+  both_strands: True          # scan forward + reverse-complement template
+  run_fixed_kmer: True        # also run the fixed-word (k-mer) mode
+  fixed_kmer:
+    k_values: [5, 6, 7, 8]      # fixed-word lengths to test
+    min_kmer_count: 10          # min probes containing a k-mer for a stable mean
+    strong_binder_percentile: 90  # PBM probe-score percentile used as the anchor cutoff
+  run_center_flank_kmer: True   # structured word: representative center + flank k-mer
+  center_flank_kmer:
+    n_centers: 8                # top PBM centers (by mean binding) used as the center set
+    flank_k: [3, 4]             # flank k-mer lengths to test
+    top_m_grid: [5, 10, 20, 50, 100]  # how many top flank k-mers to include (swept)
+    flank_window: 10            # nt each side of the center to look for a flank k-mer
+    min_kmer_count: 10          # min probes containing a flank k-mer for a stable mean
+
+# Barak's 3-axis k-mer distribution figure (occurrences x variance x PBM binding)
+kmer_genome_distribution:
+  genome_fasta: "data/genomes/MT_H37Rv.fna"  # genome to profile (falls back to the one above)
+  k_values: [4, 5, 6]         # render one figure + CSV per k
+  window_bp: 10000            # genome window size for the variance axis
+  n_highlight: 8              # number of top-binding k-mers to label (yellow, like Barak's fig)
+  min_probe_count: 10         # min PBM probes containing a k-mer for a stable binding mean

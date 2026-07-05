@@ -15,12 +15,13 @@ def main():
                                "baseline_comp", "baseline_comp_withCV", "enhanced_best", "bio_eda",
                                "quality_features_training","top_k_important_features_training",
                                "assign_val_clusters", "cluster_training", "optuna_tuning", "advanced_eda",
-                               "deep_eda", "robust_centers", "cluster_viz", "synthesis", "shape_eda", "shape_model", "select_tune", "feature_reduction", "model_comparison", "improved_cluster",
+                               "deep_eda", "robust_centers", "cluster_viz", "synthesis", "shape_eda", "shape_model", "select_tune", "feature_reduction", "model_comparison", "final_test", "improved_cluster",
                                "cluster_weighted", "cluster_id_feature", "cluster_diagnostics",
                                "features", "extract", "analyze", "compare", "select", "train",
                                "swaps", "test",'k-mer_window', "residuals", "generate_seq",
                                "center_validation", "feature_ranking", "experimental_validation",
-                               "candidate_comparison", "all"],
+                               "candidate_comparison", "genome_recognition_frequency",
+                               "kmer_genome_distribution", "all"],
                       default= ["eda"],  
                       help="Flow(s) to run (can specify multiple)")
     parser.add_argument("--config", default="config/DNASequenceAnalysisConfiguration.yaml", help="Path to config file")
@@ -30,6 +31,8 @@ def main():
     parser.add_argument("--model-type", choices=["auto", "regression", "classification"], 
                        help="Type of model to use (overrides config)")
     parser.add_argument("--debug", action="store_true", help="Enable debug output")
+    parser.add_argument("--val-only", action="store_true",
+                        help="final_test flow: run train+val sanity only; do NOT load/evaluate the test split")
     parser.add_argument("--experimental-csv", help="Path to experimental oligo CSV (for experimental_validation / candidate_comparison)")
     parser.add_argument("--candidates-csv", help="Path to candidate sequences CSV (for experimental_validation / candidate_comparison)")
     parser.add_argument("--compare-config", help="Path to second primase config YAML (for center_validation cross-comparison)")
@@ -210,6 +213,17 @@ def main():
                     'subsample': 0.785, 'colsample_bytree': 0.758,
                 }
                 result = manager.run_model_comparison(xgb_params=optuna_params)
+            elif flow == "final_test":
+                # FINAL held-out test evaluation (run once) with the LOCKED Optuna params
+                # (same params as model_comparison; trial 25/100 from MT_500 tuning)
+                optuna_params = {
+                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
+                    'min_child_weight': 8, 'gamma': 0.001,
+                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
+                    'subsample': 0.785, 'colsample_bytree': 0.758,
+                }
+                result = manager.run_final_test(xgb_params=optuna_params,
+                                                eval_test=not getattr(args, 'val_only', False))
             elif flow == "improved_cluster":
                 optuna_params = {
                     'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
@@ -330,6 +344,10 @@ def main():
                     candidates_csv=args.candidates_csv,
                     verbose=True
                 )
+            elif flow == "genome_recognition_frequency":
+                result = manager.run_genome_recognition_frequency(verbose=True)
+            elif flow == "kmer_genome_distribution":
+                result = manager.run_kmer_genome_distribution(verbose=True)
             elif flow == "all":
                 print("DEBUG: Running all flows in sequence")
                 result = manager.run_all_flows()
