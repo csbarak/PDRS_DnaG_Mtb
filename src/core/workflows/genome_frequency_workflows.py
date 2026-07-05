@@ -586,6 +586,7 @@ class GenomeFrequencyWorkflowsMixin:
         window_bp = int(cfg.get("window_bp", 10000))
         n_highlight = int(cfg.get("n_highlight", 8))
         min_probe_count = int(cfg.get("min_probe_count", 10))
+        organism = cfg.get("organism_label", "M. tuberculosis")
 
         if not os.path.exists(genome_fasta):
             print(f"ERROR: genome FASTA not found: {genome_fasta}")
@@ -699,7 +700,7 @@ class GenomeFrequencyWorkflowsMixin:
 
             csv_path = os.path.join(output_path, f"kmer_distribution_k{k}.csv")
             df.sort_values("mean_pbm_binding", ascending=False).to_csv(csv_path, index=False)
-            self._plot_kmer_distribution(df, k, anchors, output_path)
+            self._plot_kmer_distribution(df, k, anchors, output_path, organism)
             top_lbl = ", ".join(df.loc[hi_idx, "kmer"].tolist())
             print(f"  {len(df)} k-mers plotted; top binders: {top_lbl}")
             print(f"  -> {csv_path}")
@@ -754,7 +755,7 @@ class GenomeFrequencyWorkflowsMixin:
                 for lf in product("GT", repeat=left)
                 for rf in product("GT", repeat=right)}
 
-    def _plot_kmer_distribution(self, df, k, anchors, output_path):
+    def _plot_kmer_distribution(self, df, k, anchors, output_path, organism="M. tuberculosis"):
         """RadViz-style 3-axis scatter reproducing Barak's k-mer figure."""
         labels = [
             "Mers distribution on the genome\n(number of occurrences)",  # anchor 0
@@ -844,7 +845,7 @@ class GenomeFrequencyWorkflowsMixin:
         ax.set_xlim(-1.45, 1.45)
         ax.set_ylim(-1.35, 1.35)
         ax.axis("off")
-        ax.set_title(f"M. tuberculosis genome: {k}-mer distribution "
+        ax.set_title(f"{organism} genome: {k}-mer distribution "
                      f"(n={len(df)} words)", fontsize=12)
         fig.tight_layout()
         out = os.path.join(output_path, f"kmer_distribution_k{k}.png")

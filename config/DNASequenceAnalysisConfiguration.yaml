@@ -113,7 +113,8 @@ genome_recognition_frequency:
 # Barak's 3-axis k-mer distribution figure (occurrences x variance x PBM binding)
 kmer_genome_distribution:
   genome_fasta: "data/genomes/MT_H37Rv.fna"  # genome to profile (falls back to the one above)
-  k_values: [4, 5, 6]         # render one figure + CSV per k
+  organism_label: "M. tuberculosis"
+  k_values: [4, 5, 6, 7, 8]   # render one figure + CSV per k
   window_bp: 10000            # genome window size for the variance axis
   n_highlight: 8              # number of top-binding k-mers to label (yellow, like Barak's fig)
   min_probe_count: 10         # min PBM probes containing a k-mer for a stable binding mean

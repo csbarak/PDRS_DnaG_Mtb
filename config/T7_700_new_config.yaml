@@ -79,3 +79,12 @@ statistical_tests:
   motif_sort_by: "mean"
   alpha: 0.05
   effect_size_threshold: 0.2
+
+# k-mer genome-distribution figure for the T7 control (Enterobacteria phage T7)
+kmer_genome_distribution:
+  genome_fasta: "data/genomes/T7.fna"  # NC_001604.1, ~40 kb (GC 48.4%)
+  organism_label: "Enterobacteria phage T7"
+  k_values: [4, 5, 6]         # short phage genome -> keep k modest
+  window_bp: 1000             # smaller windows (genome is only ~40 kb)
+  n_highlight: 8
+  min_probe_count: 10
