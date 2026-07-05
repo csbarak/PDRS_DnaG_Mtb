@@ -587,6 +587,7 @@ class GenomeFrequencyWorkflowsMixin:
         n_highlight = int(cfg.get("n_highlight", 8))
         min_probe_count = int(cfg.get("min_probe_count", 10))
         organism = cfg.get("organism_label", "M. tuberculosis")
+        render_3d = bool(cfg.get("render_3d", True))
 
         if not os.path.exists(genome_fasta):
             print(f"ERROR: genome FASTA not found: {genome_fasta}")
@@ -701,6 +702,8 @@ class GenomeFrequencyWorkflowsMixin:
             csv_path = os.path.join(output_path, f"kmer_distribution_k{k}.csv")
             df.sort_values("mean_pbm_binding", ascending=False).to_csv(csv_path, index=False)
             self._plot_kmer_distribution(df, k, anchors, output_path, organism)
+            if render_3d:
+                self._plot_kmer_distribution_3d(df, k, output_path, organism, n_highlight)
             top_lbl = ", ".join(df.loc[hi_idx, "kmer"].tolist())
             print(f"  {len(df)} k-mers plotted; top binders: {top_lbl}")
             print(f"  -> {csv_path}")
@@ -851,6 +854,100 @@ class GenomeFrequencyWorkflowsMixin:
         out = os.path.join(output_path, f"kmer_distribution_k{k}.png")
         fig.savefig(out, dpi=300, bbox_inches="tight")
         plt.close(fig)
+
+    def _plot_kmer_distribution_3d(self, df, k, output_path, organism, n_highlight):
+        """
+        True 3D scatter of the same three quantities (the RadViz 2D squashes them
+        onto a diagonal because occurrences and variance are correlated). Writes a
+        static PNG and, if plotly is available, a self-contained rotatable HTML.
+        Axes: X = variance (log), Y = occurrences (log), Z = PBM mean binding.
+        """
+        from mpl_toolkits.mplot3d import Axes3D  # noqa: F401 (enables 3d projection)
+        x = np.log1p(df["occurrence_variance"].values)
+        y = np.log1p(df["genome_occurrences"].values)
+        z = df["mean_pbm_binding"].values
+        hl = df["is_highlight"].values
+        ts = df["two_signal_ideal"].values & (~hl)
+        base = ~(hl | ts)
+
+        # label only the strongest binders of each series (keeps large k readable)
+        def strongest(mask, n):
+            idx = np.where(mask)[0]
+            return idx[np.argsort(z[idx])[::-1][:n]] if idx.size else idx
+
+        # --- static matplotlib 3D ---
+        fig = plt.figure(figsize=(11, 8.5))
+        ax = fig.add_subplot(111, projection="3d")
+        p = ax.scatter(x[base], y[base], z[base], c=z[base], cmap="viridis",
+                       s=12, alpha=0.45, depthshade=True)
+        ax.scatter(x[hl], y[hl], z[hl], c="olive", edgecolors="k", s=60,
+                   marker="o", label="Top PBM binders (flank only)")
+        ax.scatter(x[ts], y[ts], z[ts], c="red", edgecolors="k", s=70,
+                   marker="D", label="Two-signal ideal (GC + GT/TG flanks)")
+        kmers = df["kmer"].values
+        for i in strongest(hl, n_highlight):
+            ax.text(x[i], y[i], z[i], kmers[i], fontsize=7, color="black")
+        for i in strongest(ts, n_highlight):
+            ax.text(x[i], y[i], z[i], kmers[i], fontsize=7, color="darkred")
+        ax.set_xlabel("variance of occurrences (log)")
+        ax.set_ylabel("number of occurrences (log)")
+        ax.set_zlabel("PBM mean binding")
+        ax.set_title(f"{organism}: {k}-mer distribution (3D, n={len(df)})", fontsize=12)
+        ax.view_init(elev=18, azim=-60)
+        ax.legend(loc="upper left", fontsize=8)
+        fig.colorbar(p, ax=ax, shrink=0.5, pad=0.1, label="PBM binding")
+        fig.tight_layout()
+        fig.savefig(os.path.join(output_path, f"kmer_distribution_k{k}_3d.png"),
+                    dpi=200, bbox_inches="tight")
+        plt.close(fig)
+
+        # --- interactive rotatable HTML (plotly, self-contained) ---
+        try:
+            import plotly.graph_objects as go
+        except ImportError:
+            return
+
+        def trace(mask, name, color, symbol, size, opacity=1.0):
+            sub = df[mask]
+            return go.Scatter3d(
+                x=np.log1p(sub["occurrence_variance"]),
+                y=np.log1p(sub["genome_occurrences"]),
+                z=sub["mean_pbm_binding"], mode="markers", name=name,
+                marker=dict(size=size, color=color, symbol=symbol, opacity=opacity,
+                            line=dict(width=0.5, color="black")),
+                text=sub["kmer"],
+                customdata=np.column_stack([sub["genome_occurrences"],
+                                            sub["occurrence_variance"]]),
+                hovertemplate=("<b>%{text}</b><br>occurrences=%{customdata[0]}"
+                               "<br>variance=%{customdata[1]:.1f}"
+                               "<br>PBM binding=%{z:.3f}<extra></extra>"))
+
+        base_tr = go.Scatter3d(
+            x=np.log1p(df.loc[base, "occurrence_variance"]),
+            y=np.log1p(df.loc[base, "genome_occurrences"]),
+            z=df.loc[base, "mean_pbm_binding"], mode="markers", name="all k-mers",
+            marker=dict(size=3, color=df.loc[base, "mean_pbm_binding"],
+                        colorscale="Viridis", opacity=0.5,
+                        colorbar=dict(title="PBM binding", len=0.6)),
+            text=df.loc[base, "kmer"],
+            customdata=np.column_stack([df.loc[base, "genome_occurrences"],
+                                        df.loc[base, "occurrence_variance"]]),
+            hovertemplate=("<b>%{text}</b><br>occurrences=%{customdata[0]}"
+                           "<br>variance=%{customdata[1]:.1f}"
+                           "<br>PBM binding=%{z:.3f}<extra></extra>"))
+        figp = go.Figure([
+            base_tr,
+            trace(hl, "Top PBM binders (flank only)", "olive", "circle", 5),
+            trace(ts, "Two-signal ideal (GC + GT/TG flanks)", "red", "diamond", 6),
+        ])
+        figp.update_layout(
+            title=f"{organism}: {k}-mer genome distribution (drag to rotate)",
+            scene=dict(xaxis_title="variance of occurrences (log)",
+                       yaxis_title="number of occurrences (log)",
+                       zaxis_title="PBM mean binding"),
+            legend=dict(x=0, y=1))
+        figp.write_html(os.path.join(output_path, f"kmer_distribution_k{k}_3d.html"),
+                        include_plotlyjs="inline")
 
     def _center_flank_kmer_analysis(self, strand_seqs, scan_len, okazaki_band, output_path):
         """
