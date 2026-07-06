@@ -588,6 +588,7 @@ class GenomeFrequencyWorkflowsMixin:
         min_probe_count = int(cfg.get("min_probe_count", 10))
         organism = cfg.get("organism_label", "M. tuberculosis")
         render_3d = bool(cfg.get("render_3d", True))
+        okazaki_band = cfg.get("okazaki_band", [1000, 2000])
 
         if not os.path.exists(genome_fasta):
             print(f"ERROR: genome FASTA not found: {genome_fasta}")
@@ -702,6 +703,7 @@ class GenomeFrequencyWorkflowsMixin:
             csv_path = os.path.join(output_path, f"kmer_distribution_k{k}.csv")
             df.sort_values("mean_pbm_binding", ascending=False).to_csv(csv_path, index=False)
             self._plot_kmer_distribution(df, k, anchors, output_path, organism)
+            self._plot_okazaki_candidates(df, k, output_path, organism, 2 * n, okazaki_band)
             if render_3d:
                 self._plot_kmer_distribution_3d(df, k, output_path, organism, n_highlight)
             top_lbl = ", ".join(df.loc[hi_idx, "kmer"].tolist())
@@ -948,6 +950,64 @@ class GenomeFrequencyWorkflowsMixin:
             legend=dict(x=0, y=1))
         figp.write_html(os.path.join(output_path, f"kmer_distribution_k{k}_3d.html"),
                         include_plotlyjs="inline")
+
+    def _plot_okazaki_candidates(self, df, k, output_path, organism, scan_len, okazaki_band):
+        """
+        The question-driven plot: which k-mers have a genome spacing consistent
+        with Okazaki fragments AND are bound by the primase?
+
+          X = mean genome spacing (bp, log)  = scan_len / occurrences
+          Y = PBM mean binding
+          colour = Fano factor (variance/mean; ~1 uniform-random, >1 clustered)
+
+        The Okazaki band is shaded. A recognition-site candidate sits INSIDE the
+        band (right spacing) and HIGH on Y (primase binds it). Writes the plot plus
+        a CSV of the in-band words ranked by binding.
+        """
+        d = df.copy()
+        d["spacing_bp"] = scan_len / d["genome_occurrences"].replace(0, np.nan)
+        d = d.dropna(subset=["spacing_bp"])
+        lo, hi = okazaki_band
+        in_band = d[(d["spacing_bp"] >= lo) & (d["spacing_bp"] <= hi)]
+        # CSV of candidates: in the Okazaki band, ranked by binding
+        cand = in_band.sort_values("mean_pbm_binding", ascending=False)
+        cand.to_csv(os.path.join(output_path,
+                    f"okazaki_candidates_k{k}.csv"), index=False)
+
+        genome_bind = d["mean_pbm_binding"].mean()
+        fano = np.log10(np.clip(d["fano_factor"].values, 1e-3, None))
+        ts = d["two_signal_ideal"].values
+
+        fig, ax = plt.subplots(figsize=(10, 7))
+        ax.axvspan(lo, hi, color="#c8e6c9", alpha=0.7, zorder=0,
+                   label=f"Okazaki band ({lo}-{hi} bp)")
+        ax.axhline(genome_bind, color="0.6", ls=":", lw=1,
+                   label=f"genome-wide mean binding ({genome_bind:.2f})")
+        sc = ax.scatter(d["spacing_bp"], d["mean_pbm_binding"], c=fano,
+                        cmap="magma_r", s=16, alpha=0.7, zorder=2)
+        # two-signal ideal words on top, with labels for the in-band ones
+        ax.scatter(d.loc[ts, "spacing_bp"], d.loc[ts, "mean_pbm_binding"],
+                   facecolors="none", edgecolors="red", s=90, linewidths=1.4,
+                   zorder=3, label="two-signal ideal (GC + GT/TG flanks)")
+        lab = in_band[in_band["two_signal_ideal"]].sort_values(
+            "mean_pbm_binding", ascending=False).head(6)
+        for _, r in lab.iterrows():
+            ax.annotate(r["kmer"], (r["spacing_bp"], r["mean_pbm_binding"]),
+                        textcoords="offset points", xytext=(5, 4),
+                        fontsize=9, fontweight="bold", color="darkred", zorder=4)
+
+        ax.set_xscale("log")
+        ax.set_xlabel("mean genome spacing (bp, log)  =  scan length / occurrences")
+        ax.set_ylabel("PBM mean binding")
+        ax.set_title(f"{organism}: {k}-mer Okazaki-spacing candidates\n"
+                     f"(sweet spot = inside green band AND high binding)", fontsize=12)
+        ax.invert_xaxis()   # dense (frequent) on the right, rare on the left
+        fig.colorbar(sc, ax=ax, label="log10 Fano (clustering; >0 = clustered)")
+        ax.legend(loc="lower left", fontsize=8, framealpha=0.9)
+        fig.tight_layout()
+        fig.savefig(os.path.join(output_path, f"okazaki_candidates_k{k}.png"),
+                    dpi=250, bbox_inches="tight")
+        plt.close(fig)
 
     def _center_flank_kmer_analysis(self, strand_seqs, scan_len, okazaki_band, output_path):
         """
