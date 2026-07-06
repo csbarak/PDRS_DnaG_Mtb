@@ -590,6 +590,9 @@ class GenomeFrequencyWorkflowsMixin:
         render_3d = bool(cfg.get("render_3d", True))
         okazaki_band = cfg.get("okazaki_band", [1000, 2000])
         extra_center = cfg.get("extra_center")  # e.g. "CAG": mark words with this centred triplet
+        candidates_csv = cfg.get("candidates_csv",
+                                 (self.config.get("genome_recognition_frequency", {}) or {})
+                                 .get("candidates_csv", "data/lab_validation_candidates.csv"))
 
         if not os.path.exists(genome_fasta):
             print(f"ERROR: genome FASTA not found: {genome_fasta}")
@@ -717,6 +720,9 @@ class GenomeFrequencyWorkflowsMixin:
                                           okazaki_band, extra_center)
             self._plot_genome_uniformity(df, k, output_path, organism, 2 * n,
                                          okazaki_band, extra_center)
+            if candidates_csv and os.path.exists(candidates_csv):
+                self._rl_candidate_okazaki_check(df, k, candidates_csv, output_path,
+                                                 organism, 2 * n, okazaki_band)
             if render_3d:
                 self._plot_kmer_distribution_3d(df, k, output_path, organism, n_highlight)
             top_lbl = ", ".join(df.loc[hi_idx, "kmer"].tolist())
@@ -1045,6 +1051,86 @@ class GenomeFrequencyWorkflowsMixin:
         ax.legend(loc="lower left", fontsize=8, framealpha=0.9)
         fig.tight_layout()
         fig.savefig(os.path.join(output_path, f"okazaki_candidates_k{k}.png"),
+                    dpi=250, bbox_inches="tight")
+        plt.close(fig)
+
+    def _rl_candidate_okazaki_check(self, df, k, candidates_csv, output_path,
+                                    organism, scan_len, okazaki_band):
+        """
+        Systematic test of the RL story: for every RL-designed candidate, take the
+        k-mer centred on its recognition triplet (position 15-17 of the 30-mer) and
+        read off its genome behaviour (spacing, Okazaki membership, Fano) and PBM
+        binding. If the TOP candidates land in the Okazaki band with above-average,
+        uniform genomic distribution while the WORST do not, the RL arrangement is
+        picking words that are both bound AND genomically Okazaki-compatible.
+
+        Writes rl_candidate_okazaki_k{k}.csv and a TOP-vs-WORST summary plot.
+        """
+        cs0, cs1 = DEFAULT_CENTER_SLICE                    # (15, 18)
+        start = cs0 - (k - 3) // 2                         # so the triplet is centred
+        cand = pd.read_csv(candidates_csv)
+        lookup = df.set_index("kmer")
+        gbind = df["mean_pbm_binding"].mean()
+        bind_rank = df.set_index("kmer")["mean_pbm_binding"].rank(pct=True) * 100
+        lo, hi = okazaki_band
+
+        rows = []
+        for _, c in cand.iterrows():
+            seq = str(c["Sequence"]).upper()
+            kmer = seq[start:start + k]
+            r = {"Type": c["Type"], "Rank": c.get("Rank"), "Center": c.get("Center"),
+                 "Predicted_Score": c.get("Predicted_Score"),
+                 "RL_Median": c.get("RL_Median"), "centred_kmer": kmer}
+            if kmer in lookup.index and len(kmer) == k:
+                g = lookup.loc[kmer]
+                occ = float(g["genome_occurrences"])
+                sp = scan_len / occ if occ else np.nan
+                r.update({"genome_occurrences": int(occ),
+                          "spacing_bp": round(sp, 1),
+                          "in_okazaki": bool(lo <= sp <= hi),
+                          "mean_pbm_binding": round(float(g["mean_pbm_binding"]), 3),
+                          "binding_pctl": round(float(bind_rank.get(kmer, np.nan)), 0),
+                          "fano_factor": round(float(g["fano_factor"]), 2)})
+            else:
+                r.update({"genome_occurrences": np.nan, "spacing_bp": np.nan,
+                          "in_okazaki": np.nan, "mean_pbm_binding": np.nan,
+                          "binding_pctl": np.nan, "fano_factor": np.nan})
+            rows.append(r)
+        out = pd.DataFrame(rows)
+        out.to_csv(os.path.join(output_path,
+                   f"rl_candidate_okazaki_k{k}.csv"), index=False)
+
+        top = out[out["Type"].str.upper() == "TOP"].dropna(subset=["spacing_bp"])
+        worst = out[out["Type"].str.upper() == "WORST"].dropna(subset=["spacing_bp"])
+        n_top_band = int(top["in_okazaki"].sum())
+        print(f"  [k={k}] RL TOP in Okazaki band: {n_top_band}/{len(top)} "
+              f"(mean binding {top['mean_pbm_binding'].mean():.3f}); "
+              f"WORST in band: {int(worst['in_okazaki'].sum())}/{len(worst)} "
+              f"(mean binding {worst['mean_pbm_binding'].mean():.3f})")
+
+        fig, ax = plt.subplots(figsize=(9.5, 6.5))
+        ax.axvspan(lo, hi, color="#c8e6c9", alpha=0.7, zorder=0,
+                   label=f"Okazaki band ({lo}-{hi} bp)")
+        ax.axhline(gbind, color="0.6", ls=":", lw=1,
+                   label=f"genome-wide mean binding ({gbind:.2f})")
+        for sub, mk, col, lab in [(top, "o", "tab:green", "RL TOP"),
+                                  (worst, "X", "tab:red", "RL WORST")]:
+            if len(sub):
+                ax.scatter(sub["spacing_bp"], sub["mean_pbm_binding"], marker=mk,
+                           c=col, s=90, edgecolors="k", linewidths=0.6, zorder=3,
+                           label=lab)
+                for _, r in sub.iterrows():
+                    ax.annotate(f'{r["Center"]}:{r["centred_kmer"]}',
+                                (r["spacing_bp"], r["mean_pbm_binding"]),
+                                textcoords="offset points", xytext=(5, 4), fontsize=8)
+        ax.set_xscale("log"); ax.invert_xaxis()
+        ax.set_xlabel("mean genome spacing (bp, log)  =  scan length / occurrences")
+        ax.set_ylabel("PBM mean binding of the centred k-mer")
+        ax.set_title(f"{organism}: RL candidates vs genome ({k}-mer centred on each "
+                     f"recognition triplet)", fontsize=11)
+        ax.legend(loc="lower left", fontsize=8, framealpha=0.9)
+        fig.tight_layout()
+        fig.savefig(os.path.join(output_path, f"rl_candidate_okazaki_k{k}.png"),
                     dpi=250, bbox_inches="tight")
         plt.close(fig)
 
