@@ -723,6 +723,8 @@ class GenomeFrequencyWorkflowsMixin:
             if candidates_csv and os.path.exists(candidates_csv):
                 self._rl_candidate_okazaki_check(df, k, candidates_csv, output_path,
                                                  organism, 2 * n, okazaki_band)
+                self._rl_okazaki_gc_control(df, k, candidates_csv, output_path,
+                                            2 * n, okazaki_band)
             if render_3d:
                 self._plot_kmer_distribution_3d(df, k, output_path, organism, n_highlight)
             top_lbl = ", ".join(df.loc[hi_idx, "kmer"].tolist())
@@ -1133,6 +1135,77 @@ class GenomeFrequencyWorkflowsMixin:
         fig.savefig(os.path.join(output_path, f"rl_candidate_okazaki_k{k}.png"),
                     dpi=250, bbox_inches="tight")
         plt.close(fig)
+
+    def _rl_okazaki_gc_control(self, df, k, candidates_csv, output_path,
+                               scan_len, okazaki_band, n_perm=20000):
+        """
+        GC-matched permutation control for the RL-TOP Okazaki/binding effect.
+
+        The confounder: WORST centres are A/T-rich and so intrinsically rare in a
+        GC-rich genome, which by itself pushes their spacing up. To test whether
+        the RL-TOP words are Okazaki-compatible / high-binding BEYOND their base
+        composition, each TOP centred k-mer is compared to random k-mers drawn from
+        the SAME GC-count stratum. Reports permutation p-values for (i) # in the
+        Okazaki band and (ii) mean PBM binding. Writes rl_okazaki_gc_control_k{k}.txt.
+        """
+        cs0, _ = DEFAULT_CENTER_SLICE
+        start = cs0 - (k - 3) // 2
+        cand = pd.read_csv(candidates_csv)
+        top = cand[cand["Type"].str.upper() == "TOP"]
+        lo, hi = okazaki_band
+
+        d = df.dropna(subset=["mean_pbm_binding"]).copy()
+        d["spacing_bp"] = scan_len / d["genome_occurrences"]
+        d["in_band"] = (d["spacing_bp"] >= lo) & (d["spacing_bp"] <= hi)
+        d["gc"] = d["kmer"].apply(lambda s: sum(c in "GC" for c in s))
+        by_gc = {g: sub for g, sub in d.groupby("gc")}
+        lookup = d.set_index("kmer")
+
+        top_words = [str(c["Sequence"]).upper()[start:start + k] for _, c in top.iterrows()]
+        top_words = [w for w in top_words if w in lookup.index]
+        if not top_words:
+            print(f"  [k={k}] GC-matched control: skipped (no TOP centred words survive the probe filter)")
+            return
+        obs_band = int(lookup.loc[top_words, "in_band"].sum())
+        obs_bind = float(lookup.loc[top_words, "mean_pbm_binding"].mean())
+        gcs = [int(lookup.loc[w, "gc"]) for w in top_words]
+
+        rng = np.random.default_rng(0)
+        null_band = np.zeros(n_perm, dtype=int)
+        null_bind = np.zeros(n_perm)
+        for i in range(n_perm):
+            band = 0
+            bsum = 0.0
+            for g in gcs:
+                pool = by_gc[g]
+                j = rng.integers(len(pool))
+                band += int(pool["in_band"].iloc[j])
+                bsum += float(pool["mean_pbm_binding"].iloc[j])
+            null_band[i] = band
+            null_bind[i] = bsum / len(gcs)
+        p_band = (np.sum(null_band >= obs_band) + 1) / (n_perm + 1)
+        p_bind = (np.sum(null_bind >= obs_bind) + 1) / (n_perm + 1)
+
+        lines = [
+            f"GC-matched permutation control (k={k}, n_perm={n_perm})",
+            f"TOP centred words (GC counts): " + ", ".join(f"{w}({g})" for w, g in zip(top_words, gcs)),
+            "",
+            f"Okazaki band membership:  observed TOP = {obs_band}/{len(top_words)}   "
+            f"GC-matched null mean = {null_band.mean():.2f}   p = {p_band:.4f}",
+            f"Mean PBM binding:         observed TOP = {obs_bind:.3f}          "
+            f"GC-matched null mean = {null_bind.mean():.3f}   p = {p_bind:.4f}",
+            "",
+            "Interpretation: p_binding tests whether TOP words bind higher than random",
+            "words of the SAME GC composition (arrangement effect, not composition).",
+            "p_band tests whether TOP words fall in the Okazaki band more than GC-matched",
+            "random words (spacing beyond what composition predicts).",
+        ]
+        txt = "\n".join(lines)
+        with open(os.path.join(output_path, f"rl_okazaki_gc_control_k{k}.txt"), "w") as fh:
+            fh.write(txt + "\n")
+        print(f"  [k={k}] GC-matched control: band p={p_band:.4f} (obs {obs_band} vs "
+              f"null {null_band.mean():.2f}); binding p={p_bind:.4f} "
+              f"(obs {obs_bind:.3f} vs null {null_bind.mean():.3f})")
 
     def _plot_genome_uniformity(self, df, k, output_path, organism, scan_len,
                                 okazaki_band, extra_center=None):
