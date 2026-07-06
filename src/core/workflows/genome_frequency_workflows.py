@@ -865,9 +865,19 @@ class GenomeFrequencyWorkflowsMixin:
         Axes: X = variance (log), Y = occurrences (log), Z = PBM mean binding.
         """
         from mpl_toolkits.mplot3d import Axes3D  # noqa: F401 (enables 3d projection)
-        x = np.log1p(df["occurrence_variance"].values)
-        y = np.log1p(df["genome_occurrences"].values)
-        z = df["mean_pbm_binding"].values
+
+        # normalise every axis to 0-1 so the cube is symmetric and comparable
+        # across organisms. occ/var are log1p'd first (heavy-tailed counts), then
+        # min-max; binding is min-max directly. Raw values are kept for hover.
+        def _norm01(v, log=False):
+            v = np.log1p(np.asarray(v, float)) if log else np.asarray(v, float)
+            lo, hi = np.nanmin(v), np.nanmax(v)
+            return (v - lo) / (hi - lo + 1e-12)
+
+        x = _norm01(df["occurrence_variance"].values, log=True)
+        y = _norm01(df["genome_occurrences"].values, log=True)
+        z = _norm01(df["mean_pbm_binding"].values)
+        cbind = df["mean_pbm_binding"].values          # raw binding for colour
         hl = df["is_highlight"].values
         ts = df["two_signal_ideal"].values & (~hl)
         base = ~(hl | ts)
@@ -880,7 +890,7 @@ class GenomeFrequencyWorkflowsMixin:
         # --- static matplotlib 3D ---
         fig = plt.figure(figsize=(11, 8.5))
         ax = fig.add_subplot(111, projection="3d")
-        p = ax.scatter(x[base], y[base], z[base], c=z[base], cmap="viridis",
+        p = ax.scatter(x[base], y[base], z[base], c=cbind[base], cmap="viridis",
                        s=12, alpha=0.45, depthshade=True)
         ax.scatter(x[hl], y[hl], z[hl], c="olive", edgecolors="k", s=60,
                    marker="o", label="Top PBM binders (flank only)")
@@ -891,9 +901,10 @@ class GenomeFrequencyWorkflowsMixin:
             ax.text(x[i], y[i], z[i], kmers[i], fontsize=7, color="black")
         for i in strongest(ts, n_highlight):
             ax.text(x[i], y[i], z[i], kmers[i], fontsize=7, color="darkred")
-        ax.set_xlabel("variance of occurrences (log)")
-        ax.set_ylabel("number of occurrences (log)")
-        ax.set_zlabel("PBM mean binding")
+        ax.set_xlabel("variance of occurrences (norm 0-1)")
+        ax.set_ylabel("number of occurrences (norm 0-1)")
+        ax.set_zlabel("PBM mean binding (norm 0-1)")
+        ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_zlim(0, 1)
         ax.set_title(f"{organism}: {k}-mer distribution (3D, n={len(df)})", fontsize=12)
         ax.view_init(elev=18, azim=-60)
         ax.legend(loc="upper left", fontsize=8)
@@ -909,34 +920,33 @@ class GenomeFrequencyWorkflowsMixin:
         except ImportError:
             return
 
-        def trace(mask, name, color, symbol, size, opacity=1.0):
-            sub = df[mask]
-            return go.Scatter3d(
-                x=np.log1p(sub["occurrence_variance"]),
-                y=np.log1p(sub["genome_occurrences"]),
-                z=sub["mean_pbm_binding"], mode="markers", name=name,
-                marker=dict(size=size, color=color, symbol=symbol, opacity=opacity,
-                            line=dict(width=0.5, color="black")),
-                text=sub["kmer"],
-                customdata=np.column_stack([sub["genome_occurrences"],
-                                            sub["occurrence_variance"]]),
-                hovertemplate=("<b>%{text}</b><br>occurrences=%{customdata[0]}"
-                               "<br>variance=%{customdata[1]:.1f}"
-                               "<br>PBM binding=%{z:.3f}<extra></extra>"))
+        # normalised coords (0-1, same transform as the static plot) live on dd;
+        # raw values ride along in customdata so hover still shows real numbers
+        dd = df.copy()
+        dd["_nx"], dd["_ny"], dd["_nz"] = x, y, z
+        HT = ("<b>%{text}</b><br>occurrences=%{customdata[0]}"
+              "<br>variance=%{customdata[1]:.1f}"
+              "<br>PBM binding=%{customdata[2]:.3f}<extra></extra>")
 
+        def cdata(sub):
+            return np.column_stack([sub["genome_occurrences"],
+                                    sub["occurrence_variance"],
+                                    sub["mean_pbm_binding"]])
+
+        def trace(mask, name, color, symbol, size):
+            sub = dd[mask]
+            return go.Scatter3d(
+                x=sub["_nx"], y=sub["_ny"], z=sub["_nz"], mode="markers", name=name,
+                marker=dict(size=size, color=color, symbol=symbol,
+                            line=dict(width=0.5, color="black")),
+                text=sub["kmer"], customdata=cdata(sub), hovertemplate=HT)
+
+        b = dd[base]
         base_tr = go.Scatter3d(
-            x=np.log1p(df.loc[base, "occurrence_variance"]),
-            y=np.log1p(df.loc[base, "genome_occurrences"]),
-            z=df.loc[base, "mean_pbm_binding"], mode="markers", name="all k-mers",
-            marker=dict(size=3, color=df.loc[base, "mean_pbm_binding"],
-                        colorscale="Viridis", opacity=0.5,
-                        colorbar=dict(title="PBM binding", len=0.6)),
-            text=df.loc[base, "kmer"],
-            customdata=np.column_stack([df.loc[base, "genome_occurrences"],
-                                        df.loc[base, "occurrence_variance"]]),
-            hovertemplate=("<b>%{text}</b><br>occurrences=%{customdata[0]}"
-                           "<br>variance=%{customdata[1]:.1f}"
-                           "<br>PBM binding=%{z:.3f}<extra></extra>"))
+            x=b["_nx"], y=b["_ny"], z=b["_nz"], mode="markers", name="all k-mers",
+            marker=dict(size=3, color=b["mean_pbm_binding"], colorscale="Viridis",
+                        opacity=0.5, colorbar=dict(title="PBM binding", len=0.6)),
+            text=b["kmer"], customdata=cdata(b), hovertemplate=HT)
         figp = go.Figure([
             base_tr,
             trace(hl, "Top PBM binders (flank only)", "olive", "circle", 5),
@@ -944,9 +954,11 @@ class GenomeFrequencyWorkflowsMixin:
         ])
         figp.update_layout(
             title=f"{organism}: {k}-mer genome distribution (drag to rotate)",
-            scene=dict(xaxis_title="variance of occurrences (log)",
-                       yaxis_title="number of occurrences (log)",
-                       zaxis_title="PBM mean binding"),
+            scene=dict(xaxis_title="variance of occurrences (norm 0-1)",
+                       yaxis_title="number of occurrences (norm 0-1)",
+                       zaxis_title="PBM mean binding (norm 0-1)",
+                       xaxis=dict(range=[0, 1]), yaxis=dict(range=[0, 1]),
+                       zaxis=dict(range=[0, 1])),
             legend=dict(x=0, y=1))
         figp.write_html(os.path.join(output_path, f"kmer_distribution_k{k}_3d.html"),
                         include_plotlyjs="inline")
