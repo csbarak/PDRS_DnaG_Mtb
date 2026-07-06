@@ -118,3 +118,5 @@ kmer_genome_distribution:
   window_bp: 10000            # genome window size for the variance axis
   n_highlight: 8              # number of top-binding k-mers to label (yellow, like Barak's fig)
   min_probe_count: 10         # min PBM probes containing a k-mer for a stable binding mean
+  okazaki_band: [1000, 2000]  # bp reference for the shaded Okazaki band
+  extra_center: "CAG"         # mark words with this centred triplet (wet-lab activation winner)
