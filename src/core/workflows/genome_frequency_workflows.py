@@ -901,7 +901,9 @@ class GenomeFrequencyWorkflowsMixin:
         cbind = df["mean_pbm_binding"].values          # raw binding for colour
         hl = df["is_highlight"].values
         ts = df["two_signal_ideal"].values & (~hl)
-        base = ~(hl | ts)
+        ec = ((df["extra_center_word"].values if "extra_center_word" in df.columns
+               else np.zeros(len(df), dtype=bool)) & (~hl) & (~ts))
+        base = ~(hl | ts | ec)
 
         # label only the strongest binders of each series (keeps large k readable)
         def strongest(mask, n):
@@ -917,6 +919,9 @@ class GenomeFrequencyWorkflowsMixin:
                    marker="o", label="Top PBM binders (flank only)")
         ax.scatter(x[ts], y[ts], z[ts], c="red", edgecolors="k", s=70,
                    marker="D", label="Two-signal ideal (GC + GT/TG flanks)")
+        if ec.any():
+            ax.scatter(x[ec], y[ec], z[ec], c="blue", edgecolors="k", s=42,
+                       marker="^", alpha=0.85, label="CAG-centred")
         kmers = df["kmer"].values
         for i in strongest(hl, n_highlight):
             ax.text(x[i], y[i], z[i], kmers[i], fontsize=7, color="black")
@@ -968,11 +973,12 @@ class GenomeFrequencyWorkflowsMixin:
             marker=dict(size=3, color=b["mean_pbm_binding"], colorscale="Viridis",
                         opacity=0.5, colorbar=dict(title="PBM binding", len=0.6)),
             text=b["kmer"], customdata=cdata(b), hovertemplate=HT)
-        figp = go.Figure([
-            base_tr,
-            trace(hl, "Top PBM binders (flank only)", "olive", "circle", 5),
-            trace(ts, "Two-signal ideal (GC + GT/TG flanks)", "red", "diamond", 6),
-        ])
+        traces = [base_tr,
+                  trace(hl, "Top PBM binders (flank only)", "olive", "circle", 5),
+                  trace(ts, "Two-signal ideal (GC + GT/TG flanks)", "red", "diamond", 6)]
+        if ec.any():
+            traces.append(trace(ec, "CAG-centred", "blue", "square", 5))
+        figp = go.Figure(traces)
         figp.update_layout(
             title=f"{organism}: {k}-mer genome distribution (drag to rotate)",
             scene=dict(xaxis_title="PBM mean binding (norm 0-1)",
