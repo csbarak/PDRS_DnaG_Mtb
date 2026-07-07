@@ -895,9 +895,9 @@ class GenomeFrequencyWorkflowsMixin:
             lo, hi = np.nanmin(v), np.nanmax(v)
             return (v - lo) / (hi - lo + 1e-12)
 
-        x = _norm01(df["occurrence_variance"].values, log=True)
-        y = _norm01(df["genome_occurrences"].values, log=True)
-        z = _norm01(df["mean_pbm_binding"].values)
+        x = _norm01(df["mean_pbm_binding"].values)                  # X = PBM binding
+        y = _norm01(df["occurrence_variance"].values, log=True)     # Y = variance
+        z = _norm01(df["genome_occurrences"].values, log=True)      # Z = occurrences
         cbind = df["mean_pbm_binding"].values          # raw binding for colour
         hl = df["is_highlight"].values
         ts = df["two_signal_ideal"].values & (~hl)
@@ -922,9 +922,9 @@ class GenomeFrequencyWorkflowsMixin:
             ax.text(x[i], y[i], z[i], kmers[i], fontsize=7, color="black")
         for i in strongest(ts, n_highlight):
             ax.text(x[i], y[i], z[i], kmers[i], fontsize=7, color="darkred")
-        ax.set_xlabel("variance of occurrences (norm 0-1)")
-        ax.set_ylabel("number of occurrences (norm 0-1)")
-        ax.set_zlabel("PBM mean binding (norm 0-1)")
+        ax.set_xlabel("PBM mean binding (norm 0-1)")
+        ax.set_ylabel("variance of occurrences (norm 0-1)")
+        ax.set_zlabel("number of occurrences (norm 0-1)")
         ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_zlim(0, 1)
         ax.set_title(f"{organism}: {k}-mer distribution (3D, n={len(df)})", fontsize=12)
         ax.view_init(elev=18, azim=-60)
@@ -975,9 +975,9 @@ class GenomeFrequencyWorkflowsMixin:
         ])
         figp.update_layout(
             title=f"{organism}: {k}-mer genome distribution (drag to rotate)",
-            scene=dict(xaxis_title="variance of occurrences (norm 0-1)",
-                       yaxis_title="number of occurrences (norm 0-1)",
-                       zaxis_title="PBM mean binding (norm 0-1)",
+            scene=dict(xaxis_title="PBM mean binding (norm 0-1)",
+                       yaxis_title="variance of occurrences (norm 0-1)",
+                       zaxis_title="number of occurrences (norm 0-1)",
                        xaxis=dict(range=[0, 1]), yaxis=dict(range=[0, 1]),
                        zaxis=dict(range=[0, 1])),
             legend=dict(x=0, y=1))
