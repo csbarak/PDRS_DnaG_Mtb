@@ -12,6 +12,7 @@
 # Experimental validation data
 !experimental_59_oligos.csv
 !lab_validation_candidates.csv
+!lab_validation_candidates_T7.csv
 
 # Small reference files
 !Filtered_Oligo_Data.csv
