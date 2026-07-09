@@ -2524,6 +2524,162 @@ class ModelWorkflowsMixin:
             return None
 
 
+    def run_final_test(self, xgb_params=None, eval_test=True):
+        """
+        FINAL held-out TEST evaluation - run ONCE.
+
+        Trains the XGBoost regressor with the locked/validated hyperparameters on the
+        TRAIN split, then evaluates on the genuinely untouched TEST split
+        (config key 'test_data_path'). The feature pipeline (structural + statistical
+        features, correlation filters and motif list fit on TRAIN only, applied to val
+        and test) is IDENTICAL to run_model_comparison, so Test R2 is directly
+        comparable to the reported Val/holdout R2 (~0.724).
+
+        If eval_test=False (--val-only), runs the identical train + feature + model
+        pipeline but stops after the Val R2 - a sanity check that the locked model
+        reproduces the reported holdout - WITHOUT ever loading or touching the test split.
+
+        Reports: Train R2, 5-fold CV R2 (train), Val R2, and (full mode) TEST
+        R2 / RMSE / MAE / MAPE / SMAPE. Saves per-probe predictions + a summary.
+        """
+        import numpy as np
+        start_time = time.time()
+        mode = "(VAL SANITY ONLY - test untouched)" if not eval_test else "(FULL: train -> TEST, run once)"
+        print("=" * 80)
+        print(f"=== FINAL TEST PIPELINE {mode} ===")
+        print("=" * 80)
+
+        filter = CorrelationFilter(verbose=False)
+        if self.data is None or self.val_data is None:
+            self.load_data()
+
+        test_df = None
+        if eval_test:
+            test_path = self.config.get("test_data_path")
+            if not test_path or not os.path.exists(test_path):
+                print(f"ERROR: test_data_path not found in config / on disk: {test_path}")
+                return None
+            test_df = pd.read_csv(test_path)
+            print(f"Loaded TEST set: {len(test_df)} probes from {test_path}")
+        else:
+            print("VAL-ONLY mode: the test split will NOT be loaded or evaluated.")
+
+        try:
+            output_path = self._path("final_test")
+            os.makedirs(output_path, exist_ok=True)
+            score_column = self.config.get("score_column", "score")
+            y_train = self.data[score_column].values
+            y_val = self.val_data[score_column].values
+
+            # ===== FEATURE EXTRACTION (identical to run_model_comparison) =====
+            print("\n--- Extracting combined features (filters + motifs fit on TRAIN) ---")
+            X_train_struct = self.extract_structural_features_from_id(self.data)
+            X_val_struct = self.extract_structural_features_from_id(self.val_data)
+            fs = filter.remove_correlated_features(
+                X_train_struct, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False)
+            X_train_struct_f = fs['X_filtered']
+            X_val_struct_f = X_val_struct[fs['kept_features']]
+
+            X_train_stats, train_motifs = self.extract_statistical_features(
+                self.data, is_training=True, motif_list=None)
+            X_val_stats, _ = self.extract_statistical_features(
+                self.val_data, is_training=False, motif_list=train_motifs)
+            ft = filter.remove_correlated_features(
+                X_train_stats, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False)
+            X_train_stats_f = ft['X_filtered']
+            X_val_stats_f = X_val_stats[ft['kept_features']]
+
+            X_train_all = pd.concat([X_train_struct_f, X_train_stats_f], axis=1)
+            X_val_all = pd.concat([X_val_struct_f, X_val_stats_f], axis=1)
+            fc = filter.remove_correlated_features(
+                X_train_all, threshold=0.90, keep_strategy='variance',
+                output_dir=output_path, save_plots=False)
+            X_train_all = fc['X_filtered']
+            X_val_all = X_val_all[fc['kept_features']]
+            feature_names = list(X_train_all.columns)
+
+            # test features use the SAME train-fitted filters + motif list (no leakage)
+            X_te = None; y_test = None
+            if eval_test:
+                y_test = test_df[score_column].values
+                X_test_struct = self.extract_structural_features_from_id(test_df)
+                X_test_struct_f = X_test_struct[fs['kept_features']]
+                X_test_stats, _ = self.extract_statistical_features(
+                    test_df, is_training=False, motif_list=train_motifs)
+                X_test_stats_f = X_test_stats[ft['kept_features']]
+                X_test_all = pd.concat([X_test_struct_f, X_test_stats_f], axis=1)
+                X_test_all = X_test_all[fc['kept_features']]
+                X_te = X_test_all.values
+            print(f"Total features: {len(feature_names)}")
+
+            X_tr, X_va = X_train_all.values, X_val_all.values
+
+            # ===== Train with LOCKED hyperparameters on TRAIN =====
+            if xgb_params is None:
+                xgb_params = self._default_xgb_params()
+                xgb_params.pop('early_stopping_rounds', None)
+            tuned = {**xgb_params, 'random_state': 42}
+            print("\n--- Training XGBoost (locked params) on TRAIN ---")
+            print(f"    params: {tuned}")
+            model = xgb.XGBRegressor(**tuned)
+            cv = self._cv_splitter()
+            cv_scores = cross_validate(model, X_tr, y_train, cv=cv, scoring='r2', n_jobs=-1)
+            model.fit(X_tr, y_train)
+            val_pred = model.predict(X_va)
+
+            def _metrics(y, p):
+                eps = 1e-8
+                return (
+                    float(r2_score(y, p)),
+                    float(np.sqrt(mean_squared_error(y, p))),
+                    float(np.mean(np.abs(y - p))),
+                    float(np.mean(np.abs((y - p) / np.maximum(np.abs(y), eps))) * 100),
+                    float(np.mean(2 * np.abs(y - p) / (np.abs(y) + np.abs(p) + eps)) * 100),
+                )
+
+            cv_r2 = float(cv_scores['test_score'].mean()); cv_std = float(cv_scores['test_score'].std())
+            train_r2 = float(r2_score(y_train, model.predict(X_tr)))
+            v = _metrics(y_val, val_pred)
+
+            print("\n" + "=" * 60)
+            print("RESULTS")
+            print("=" * 60)
+            print(f"  Train R2        : {train_r2:.4f}")
+            print(f"  CV R2 (5-fold)  : {cv_r2:.4f} +/- {cv_std:.4f}")
+            print(f"  Val  R2         : {v[0]:.4f}   <- should reproduce reported holdout (~0.724)")
+            print(f"  Val  RMSE       : {v[1]:.4f}")
+            row = {'train_r2': train_r2, 'cv_r2': cv_r2, 'cv_r2_std': cv_std,
+                   'val_r2': v[0], 'val_rmse': v[1], 'n_train': len(y_train),
+                   'n_val': len(y_val), 'n_features': len(feature_names), 'xgb_params': str(tuned)}
+            if eval_test:
+                test_pred = model.predict(X_te)
+                t = _metrics(y_test, test_pred)
+                print(f"  TEST R2         : {t[0]:.4f}   <- FINAL UNBIASED ESTIMATE")
+                print(f"  TEST RMSE       : {t[1]:.4f}")
+                print(f"  TEST MAE        : {t[2]:.4f}")
+                print(f"  TEST MAPE       : {t[3]:.2f}%")
+                print(f"  TEST SMAPE      : {t[4]:.2f}%")
+                row.update({'test_r2': t[0], 'test_rmse': t[1], 'test_mae': t[2],
+                            'test_mape': t[3], 'test_smape': t[4], 'n_test': len(y_test)})
+                pd.DataFrame({'y_true': y_test, 'y_pred': test_pred}).to_csv(
+                    os.path.join(output_path, "pred_test_final.csv"), index=False)
+            tail = f"  n_test={len(y_test)}" if eval_test else "  (test untouched)"
+            print(f"  n_train={len(y_train)}  n_val={len(y_val)}{tail}  n_features={len(feature_names)}")
+            print("=" * 60)
+
+            summ_name = "final_test_summary.csv" if eval_test else "val_sanity_summary.csv"
+            pd.DataFrame([row]).to_csv(os.path.join(output_path, summ_name), index=False)
+            print(f"\nSaved to: {output_path}")
+            print(f"Done in {time.time() - start_time:.1f}s")
+            return pd.DataFrame([row])
+
+        except Exception as e:
+            print(f"ERROR: {e}")
+            traceback.print_exc()
+            return None
+
     def run_quality_filtered_model(self, quality_threshold=4, compare_to_best=True):
         """
         Train model using only high-quality features based on EDA quality scores.

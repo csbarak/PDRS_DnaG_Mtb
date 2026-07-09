@@ -686,7 +686,7 @@ class GenomeFrequencyWorkflowsMixin:
             f_occ = _nrm(np.log1p(df["genome_occurrences"].values))
             f_var = _nrm(np.log1p(df["occurrence_variance"].values))
             f_bind = _nrm(df["mean_pbm_binding"].values)
-            angles = np.deg2rad([120.0, 0.0, 240.0])          # occ / var / binding
+            angles = np.deg2rad([120.0, 240.0, 0.0])          # occ(up-left) / var(down-left) / binding(right)
             anchors = np.column_stack([np.cos(angles), np.sin(angles)])
             W = np.vstack([f_occ, f_var, f_bind])              # 3 x N
             denom = W.sum(axis=0) + 1e-12
@@ -788,10 +788,10 @@ class GenomeFrequencyWorkflowsMixin:
             "Mers distribution on the genome\n(variance of occurrences)",  # anchor 1
             "PBM mean binding",                                            # anchor 2 (was attention)
         ]
-        ha = ["right", "left", "right"]
-        va = ["bottom", "center", "top"]
+        ha = ["right", "right", "left"]
+        va = ["bottom", "top", "center"]
 
-        fig, ax = plt.subplots(figsize=(9.5, 7.5))
+        fig, ax = plt.subplots(figsize=(10.5, 7.5))
         x, y = df["radviz_x"].values, df["radviz_y"].values
         c = df["mean_pbm_binding"].values
         hl = df["is_highlight"].values
@@ -801,52 +801,54 @@ class GenomeFrequencyWorkflowsMixin:
         ax.scatter(x[~hl], y[~hl], s=42, facecolors="none",
                    edgecolors=plt.cm.winter((c[~hl] - c.min()) / crange),
                    linewidths=1.1, zorder=2)
-        # highlighted strong binders: filled markers + a spread-out label column
-        # (staggered with leader lines so the words never overlap, as in Barak's fig)
+        # PBM binding is now the right (X-like) anchor, so both highlight groups sit
+        # on the right. Labels go in two right-hand columns (top PBM lower, two-signal
+        # upper) with leader lines; CAG-centred words are shown as blue triangles.
+        RCOL = 1.55
         hx, hy = x[hl], y[hl]
         hk = df.loc[hl, "kmer"].tolist()
         ax.scatter(hx, hy, s=55, c="olive", edgecolors="k", linewidths=0.6, zorder=4)
-        m = len(hk)
-        order_y = np.argsort(hy)                      # bottom-to-top by position
-        lab_x = hx.min() - 0.60                       # label column to the left
-        y_lo, y_hi = hy.min() - 0.08, hy.max() + 0.30
-        lab_y = np.linspace(y_lo, y_hi, m)
+        order_y = np.argsort(hy)
+        lab_y = np.linspace(-1.15, -0.10, len(hk))
         for rank, idx in enumerate(order_y):
-            lx, ly = lab_x, lab_y[rank]
-            ax.annotate(hk[idx], xy=(hx[idx], hy[idx]), xytext=(lx, ly),
-                        fontsize=10, fontweight="bold", ha="right", va="center",
-                        bbox=dict(boxstyle="round,pad=0.18", fc="yellow",
+            ax.annotate(hk[idx], xy=(hx[idx], hy[idx]), xytext=(RCOL, lab_y[rank]),
+                        fontsize=9, fontweight="bold", ha="left", va="center",
+                        bbox=dict(boxstyle="round,pad=0.16", fc="yellow",
                                   ec="none", alpha=0.9),
-                        arrowprops=dict(arrowstyle="-", color="0.5", lw=0.7,
+                        arrowprops=dict(arrowstyle="-", color="0.5", lw=0.6,
                                         shrinkA=2, shrinkB=2), zorder=5)
 
-        # two-signal ideal words (GC centre + GT/TG flanks): red diamonds, labels
-        # in a column to the right so they never collide with the yellow column
-        ts = df["two_signal_ideal"].values & (~hl)
+        # CAG-centred words: blue triangles (markers only; too many to label)
+        ec = ((df["extra_center_word"].values if "extra_center_word" in df.columns
+               else np.zeros(len(df), dtype=bool)) & (~hl))
+        if ec.any():
+            ax.scatter(x[ec], y[ec], s=48, marker="^", facecolors="none",
+                       edgecolors="blue", linewidths=1.0, zorder=3)
+
+        # two-signal ideal words: red diamonds, labels in the upper right column
+        ts = df["two_signal_ideal"].values & (~hl) & (~ec)
         if ts.any():
             tx, ty = x[ts], y[ts]
             tb = df.loc[ts, "mean_pbm_binding"].values
             tk = df.loc[ts, "kmer"].tolist()
             ax.scatter(tx, ty, s=80, marker="D", c="red", edgecolors="k",
-                       linewidths=0.6, zorder=6)                     # mark every ideal word
-            # label only the strongest binders among them (keeps k=6's 16 words readable)
+                       linewidths=0.6, zorder=6)
             lbl_cap = min(8, len(tk))
             sel = np.argsort(tb)[::-1][:lbl_cap]
             sx, sy = tx[sel], ty[sel]
             sk = [tk[i] for i in sel]
             by_y = np.argsort(sy)
-            lab_x2 = tx.max() + 0.55
-            lab_y2 = np.linspace(sy.min() - 0.10, sy.max() + 0.30, lbl_cap)
+            lab_y2 = np.linspace(0.10, 1.15, lbl_cap)
             for rank, idx in enumerate(by_y):
-                ax.annotate(sk[idx], xy=(sx[idx], sy[idx]), xytext=(lab_x2, lab_y2[rank]),
-                            fontsize=10, fontweight="bold", ha="left", va="center",
+                ax.annotate(sk[idx], xy=(sx[idx], sy[idx]), xytext=(RCOL, lab_y2[rank]),
+                            fontsize=9, fontweight="bold", ha="left", va="center",
                             color="white",
-                            bbox=dict(boxstyle="round,pad=0.18", fc="red",
+                            bbox=dict(boxstyle="round,pad=0.16", fc="red",
                                       ec="none", alpha=0.9),
-                            arrowprops=dict(arrowstyle="-", color="red", lw=0.7,
+                            arrowprops=dict(arrowstyle="-", color="red", lw=0.6,
                                             shrinkA=2, shrinkB=2), zorder=6)
 
-        # legend explaining the two highlight series
+        # legend explaining the highlight series
         from matplotlib.lines import Line2D
         legend_items = [
             Line2D([0], [0], marker="o", color="w", markerfacecolor="olive",
@@ -855,8 +857,10 @@ class GenomeFrequencyWorkflowsMixin:
             Line2D([0], [0], marker="D", color="w", markerfacecolor="red",
                    markeredgecolor="k", markersize=9,
                    label="Two-signal ideal (GC centre + GT/TG flanks)"),
+            Line2D([0], [0], marker="^", color="w", markerfacecolor="none",
+                   markeredgecolor="blue", markersize=9, label="CAG-centred"),
         ]
-        ax.legend(handles=legend_items, loc="lower right", fontsize=9,
+        ax.legend(handles=legend_items, loc="lower left", fontsize=9,
                   frameon=True, framealpha=0.9)
 
         # three anchor arrows from the origin
@@ -1245,10 +1249,21 @@ class GenomeFrequencyWorkflowsMixin:
                        zorder=3, label=f"{extra_center}-centred (activation winner)")
             exb = ex[(ex["spacing_bp"] >= lo) & (ex["spacing_bp"] <= hi)].sort_values(
                 "fano_factor").head(4)   # most uniform in-band
-            for _, r in exb.iterrows():
-                ax.annotate(r["kmer"], (r["spacing_bp"], r["fano_factor"]),
-                            textcoords="offset points", xytext=(5, 3),
-                            fontsize=9, fontweight="bold", color="blue", zorder=4)
+            # pull the labels out into a stacked column with leader lines so the
+            # k-mer names are readable instead of sitting on top of the points
+            if len(exb):
+                fano_top = d["fano_factor"].max()
+                lab_y = np.geomspace(fano_top * 1.15, fano_top * 3.0, len(exb))
+                lab_x = hi * 0.80   # just left of the band (axis is inverted)
+                for (_, r), ly in zip(exb.iterrows(), lab_y):
+                    ax.annotate(r["kmer"], xy=(r["spacing_bp"], r["fano_factor"]),
+                                xytext=(lab_x, ly), fontsize=9, fontweight="bold",
+                                color="blue", ha="center", va="bottom",
+                                bbox=dict(boxstyle="round,pad=0.15", fc="white",
+                                          ec="blue", lw=0.8, alpha=0.9),
+                                arrowprops=dict(arrowstyle="-", color="blue",
+                                                lw=0.7, shrinkA=2, shrinkB=3),
+                                zorder=5)
 
         ax.set_xscale("log"); ax.set_yscale("log")
         ax.invert_xaxis()

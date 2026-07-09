@@ -54,6 +54,7 @@ from src.core.workflows.feature_workflows import FeatureWorkflowsMixin
 from src.core.workflows.model_workflows import ModelWorkflowsMixin
 from src.core.workflows.sequence_workflows import SequenceWorkflowsMixin
 from src.core.workflows.validation_workflows import ValidationWorkflowsMixin
+from src.core.workflows.genome_frequency_workflows import GenomeFrequencyWorkflowsMixin
 
 # Apply journal-quality plot style globally (Arial, no bold, A4-fit)
 configure_journal_style()
@@ -65,6 +66,7 @@ class SequenceAnalysisManager(
     ModelWorkflowsMixin,
     SequenceWorkflowsMixin,
     ValidationWorkflowsMixin,
+    GenomeFrequencyWorkflowsMixin,
 ):
     """
     Manager class for coordinating DNA sequence analysis workflows.
