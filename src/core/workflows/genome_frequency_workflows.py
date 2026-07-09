@@ -589,6 +589,9 @@ class GenomeFrequencyWorkflowsMixin:
         organism = cfg.get("organism_label", "M. tuberculosis")
         render_3d = bool(cfg.get("render_3d", True))
         okazaki_band = cfg.get("okazaki_band", [1000, 2000])
+        # what to call the shaded band; defaults to the bacterial Okazaki reference,
+        # but e.g. T7 (a 40 kb phage) sets its own primase-site-spacing band instead.
+        band_label = cfg.get("band_label", "Okazaki band")
         extra_center = cfg.get("extra_center")  # e.g. "CAG": mark words with this centred triplet
         candidates_csv = cfg.get("candidates_csv",
                                  (self.config.get("genome_recognition_frequency", {}) or {})
@@ -717,12 +720,12 @@ class GenomeFrequencyWorkflowsMixin:
             df.sort_values("mean_pbm_binding", ascending=False).to_csv(csv_path, index=False)
             self._plot_kmer_distribution(df, k, anchors, output_path, organism)
             self._plot_okazaki_candidates(df, k, output_path, organism, 2 * n,
-                                          okazaki_band, extra_center)
+                                          okazaki_band, extra_center, band_label)
             self._plot_genome_uniformity(df, k, output_path, organism, 2 * n,
-                                         okazaki_band, extra_center)
+                                         okazaki_band, extra_center, band_label)
             if candidates_csv and os.path.exists(candidates_csv):
                 self._rl_candidate_okazaki_check(df, k, candidates_csv, output_path,
-                                                 organism, 2 * n, okazaki_band)
+                                                 organism, 2 * n, okazaki_band, band_label)
                 self._rl_okazaki_gc_control(df, k, candidates_csv, output_path,
                                             2 * n, okazaki_band)
             if render_3d:
@@ -995,7 +998,8 @@ class GenomeFrequencyWorkflowsMixin:
                         include_plotlyjs="inline")
 
     def _plot_okazaki_candidates(self, df, k, output_path, organism, scan_len,
-                                 okazaki_band, extra_center=None):
+                                 okazaki_band, extra_center=None,
+                                 band_label="Okazaki band"):
         """
         The question-driven plot: which k-mers have a genome spacing consistent
         with Okazaki fragments AND are bound by the primase?
@@ -1024,7 +1028,7 @@ class GenomeFrequencyWorkflowsMixin:
 
         fig, ax = plt.subplots(figsize=(10, 7))
         ax.axvspan(lo, hi, color="#c8e6c9", alpha=0.7, zorder=0,
-                   label=f"Okazaki band ({lo}-{hi} bp)")
+                   label=f"{band_label} ({lo}-{hi} bp)")
         ax.axhline(genome_bind, color="0.6", ls=":", lw=1,
                    label=f"genome-wide mean binding ({genome_bind:.2f})")
         sc = ax.scatter(d["spacing_bp"], d["mean_pbm_binding"], c=fano,
@@ -1056,7 +1060,7 @@ class GenomeFrequencyWorkflowsMixin:
         ax.set_xscale("log")
         ax.set_xlabel("mean genome spacing (bp, log)  =  scan length / occurrences")
         ax.set_ylabel("PBM mean binding")
-        ax.set_title(f"{organism}: {k}-mer Okazaki-spacing candidates\n"
+        ax.set_title(f"{organism}: {k}-mer spacing candidates ({band_label})\n"
                      f"(sweet spot = inside green band AND high binding)", fontsize=12)
         ax.invert_xaxis()   # dense (frequent) on the right, rare on the left
         fig.colorbar(sc, ax=ax, label="log10 Fano (clustering; >0 = clustered)")
@@ -1067,7 +1071,8 @@ class GenomeFrequencyWorkflowsMixin:
         plt.close(fig)
 
     def _rl_candidate_okazaki_check(self, df, k, candidates_csv, output_path,
-                                    organism, scan_len, okazaki_band):
+                                    organism, scan_len, okazaki_band,
+                                    band_label="Okazaki band"):
         """
         Systematic test of the RL story: for every RL-designed candidate, take the
         k-mer centred on its recognition triplet (position 15-17 of the 30-mer) and
@@ -1115,14 +1120,14 @@ class GenomeFrequencyWorkflowsMixin:
         top = out[out["Type"].str.upper() == "TOP"].dropna(subset=["spacing_bp"])
         worst = out[out["Type"].str.upper() == "WORST"].dropna(subset=["spacing_bp"])
         n_top_band = int(top["in_okazaki"].sum())
-        print(f"  [k={k}] RL TOP in Okazaki band: {n_top_band}/{len(top)} "
+        print(f"  [k={k}] RL TOP in {band_label}: {n_top_band}/{len(top)} "
               f"(mean binding {top['mean_pbm_binding'].mean():.3f}); "
               f"WORST in band: {int(worst['in_okazaki'].sum())}/{len(worst)} "
               f"(mean binding {worst['mean_pbm_binding'].mean():.3f})")
 
         fig, ax = plt.subplots(figsize=(9.5, 6.5))
         ax.axvspan(lo, hi, color="#c8e6c9", alpha=0.7, zorder=0,
-                   label=f"Okazaki band ({lo}-{hi} bp)")
+                   label=f"{band_label} ({lo}-{hi} bp)")
         ax.axhline(gbind, color="0.6", ls=":", lw=1,
                    label=f"genome-wide mean binding ({gbind:.2f})")
         for sub, mk, col, lab in [(top, "o", "tab:green", "RL TOP"),
@@ -1131,10 +1136,12 @@ class GenomeFrequencyWorkflowsMixin:
                 ax.scatter(sub["spacing_bp"], sub["mean_pbm_binding"], marker=mk,
                            c=col, s=90, edgecolors="k", linewidths=0.6, zorder=3,
                            label=lab)
-                for _, r in sub.iterrows():
+                # stagger labels vertically so near-coincident points stay readable
+                for j, (_, r) in enumerate(sub.sort_values("spacing_bp").iterrows()):
+                    dy = 6 if j % 2 == 0 else -13
                     ax.annotate(f'{r["Center"]}:{r["centred_kmer"]}',
                                 (r["spacing_bp"], r["mean_pbm_binding"]),
-                                textcoords="offset points", xytext=(5, 4), fontsize=8)
+                                textcoords="offset points", xytext=(6, dy), fontsize=8)
         ax.set_xscale("log"); ax.invert_xaxis()
         ax.set_xlabel("mean genome spacing (bp, log)  =  scan length / occurrences")
         ax.set_ylabel("PBM mean binding of the centred k-mer")
@@ -1218,7 +1225,8 @@ class GenomeFrequencyWorkflowsMixin:
               f"(obs {obs_bind:.3f} vs null {null_bind.mean():.3f})")
 
     def _plot_genome_uniformity(self, df, k, output_path, organism, scan_len,
-                                okazaki_band, extra_center=None):
+                                okazaki_band, extra_center=None,
+                                band_label="Okazaki band"):
         """
         Genome-only view (no PBM): does a word sit at Okazaki spacing AND spread
         evenly? X = mean spacing (bp, log, inverted) with the Okazaki band shaded,
@@ -1233,7 +1241,7 @@ class GenomeFrequencyWorkflowsMixin:
 
         fig, ax = plt.subplots(figsize=(10, 7))
         ax.axvspan(lo, hi, color="#c8e6c9", alpha=0.7, zorder=0,
-                   label=f"Okazaki band ({lo}-{hi} bp)")
+                   label=f"{band_label} ({lo}-{hi} bp)")
         ax.axhline(1.0, color="0.5", ls="--", lw=1,
                    label="Fano = 1 (random-uniform)")
         ax.scatter(d["spacing_bp"], d["fano_factor"], s=10, color="0.7",

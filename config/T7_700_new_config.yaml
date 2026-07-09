@@ -88,3 +88,13 @@ kmer_genome_distribution:
   window_bp: 1000             # smaller windows (genome is only ~40 kb)
   n_highlight: 8
   min_probe_count: 10
+  # T7's OWN RL candidates on the T7 genome (not MTB's) -> shows the flow
+  # recovers each organism's own recognition preferences.
+  candidates_csv: "data/lab_validation_candidates_T7.csv"
+  # T7 is a 40 kb phage: the bacterial 1-2 kb Okazaki band does NOT apply, and a
+  # blind genome-size proportion (1-2 kb x 40kb/4.41Mb = ~9-18 bp) is meaningless.
+  # Instead use T7's OWN primase-site spacing: the functional recognition set
+  # 5'-GGGTC/GTGTC/TGGTC recurs every ~250 bp, the canonical GGGTC every ~850 bp,
+  # so the natural priming interval is ~200-900 bp.
+  okazaki_band: [200, 900]
+  band_label: "T7 primase-site band"
