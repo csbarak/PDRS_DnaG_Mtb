@@ -592,7 +592,15 @@ class GenomeFrequencyWorkflowsMixin:
         # what to call the shaded band; defaults to the bacterial Okazaki reference,
         # but e.g. T7 (a 40 kb phage) sets its own primase-site-spacing band instead.
         band_label = cfg.get("band_label", "Okazaki band")
+        # recognition-ideal core motif + flanks (organism-specific): GC step for
+        # M. tuberculosis, the GTC recognition triplet for T7. The red "ideal" series
+        # is built from this, so the figure fits each organism's own biology.
+        ideal_center = str(cfg.get("ideal_center", "GC")).upper()
+        ideal_flanks = str(cfg.get("ideal_flanks", "GT")).upper()
+        flank_pretty = "/".join(sorted(set(ideal_flanks)))
+        self._ideal_label = f"{ideal_center} centre + {flank_pretty} flanks"
         extra_center = cfg.get("extra_center")  # e.g. "CAG": mark words with this centred triplet
+        self._extra_center_label = str(extra_center).upper() if extra_center else "extra-centre"
         candidates_csv = cfg.get("candidates_csv",
                                  (self.config.get("genome_recognition_frequency", {}) or {})
                                  .get("candidates_csv", "data/lab_validation_candidates.csv"))
@@ -701,10 +709,11 @@ class GenomeFrequencyWorkflowsMixin:
             df["is_highlight"] = False
             df.loc[hi_idx, "is_highlight"] = True
 
-            # two-signal ideal words: GC step centred + GT/TG flanks (our model's
+            # recognition-ideal words: a centred core motif + flanks (our model's
             # target word). Shown alongside the empirical top binders so the figure
-            # contrasts the flank-only signal with the full two-signal word.
-            ideal_set = self._two_signal_ideal_kmers(k)
+            # contrasts the flank-only signal with the full two-signal word. The core
+            # is organism-specific: GC step for M. tuberculosis, GTC for T7.
+            ideal_set = self._two_signal_ideal_kmers(k, ideal_center, ideal_flanks)
             df["two_signal_ideal"] = df["kmer"].isin(ideal_set)
 
             # optional comparison series: words carrying a given centred triplet
@@ -769,20 +778,25 @@ class GenomeFrequencyWorkflowsMixin:
         return "".join(reversed(out))
 
     @staticmethod
-    def _two_signal_ideal_kmers(k):
+    def _two_signal_ideal_kmers(k, centre="GC", flanks="GT"):
         """
-        Two-signal ideal words: a centred GC step (revcomp-symmetric) with every
-        flanking position G or T. GC start = (k-1)//2 keeps the step centred, e.g.
-        k=4 -> [GT]GC[GT] (GGCG/GGCT/TGCG/TGCT); k=5 -> [GT][GT]GC[GT] (8 words).
+        Recognition-ideal words: a centred core motif with every flanking position
+        drawn from `flanks`. The core is placed centrally via start=(k-m+1)//2, which
+        for the default GC step reproduces the original M. tuberculosis behaviour
+        (k=4 -> [GT]GC[GT]; k=5 -> [GT][GT]GC[GT]). Set a different core per organism,
+        e.g. T7's recognition triplet centre="GTC" gives k=5 -> [GT]GTC[GT].
         """
         from itertools import product
-        if k < 3:
+        m = len(centre)
+        if k < m:
             return set()
-        gc_start = (k - 1) // 2
-        left, right = gc_start, k - 2 - gc_start
-        return {"".join(lf) + "GC" + "".join(rf)
-                for lf in product("GT", repeat=left)
-                for rf in product("GT", repeat=right)}
+        start = (k - m + 1) // 2
+        left, right = start, k - m - start
+        if left < 0 or right < 0:
+            return set()
+        return {"".join(lf) + centre + "".join(rf)
+                for lf in product(flanks, repeat=left)
+                for rf in product(flanks, repeat=right)}
 
     def _plot_kmer_distribution(self, df, k, anchors, output_path, organism="M. tuberculosis"):
         """RadViz-style 3-axis scatter reproducing Barak's k-mer figure."""
@@ -859,10 +873,14 @@ class GenomeFrequencyWorkflowsMixin:
                    label="Top PBM binders (flank signal only)"),
             Line2D([0], [0], marker="D", color="w", markerfacecolor="red",
                    markeredgecolor="k", markersize=9,
-                   label="Two-signal ideal (GC centre + GT/TG flanks)"),
-            Line2D([0], [0], marker="^", color="w", markerfacecolor="none",
-                   markeredgecolor="blue", markersize=9, label="CAG-centred"),
+                   label=f"Two-signal ideal ({getattr(self, '_ideal_label', 'GC centre + GT/TG flanks')})"),
         ]
+        # only advertise the extra-centre series when it actually has points
+        if ec.any():
+            ec_lab = getattr(self, "_extra_center_label", "extra-centre")
+            legend_items.append(
+                Line2D([0], [0], marker="^", color="w", markerfacecolor="none",
+                       markeredgecolor="blue", markersize=9, label=f"{ec_lab}-centred"))
         ax.legend(handles=legend_items, loc="lower left", fontsize=9,
                   frameon=True, framealpha=0.9)
 
@@ -925,7 +943,7 @@ class GenomeFrequencyWorkflowsMixin:
         ax.scatter(x[hl], y[hl], z[hl], c="olive", edgecolors="k", s=60,
                    marker="o", label="Top PBM binders (flank only)")
         ax.scatter(x[ts], y[ts], z[ts], c="red", edgecolors="k", s=70,
-                   marker="D", label="Two-signal ideal (GC + GT/TG flanks)")
+                   marker="D", label=f"Two-signal ideal ({getattr(self, '_ideal_label', 'GC + GT/TG flanks')})")
         if ec.any():
             ax.scatter(x[ec], y[ec], z[ec], c="blue", edgecolors="k", s=42,
                        marker="^", alpha=0.85, label="CAG-centred")
@@ -982,7 +1000,7 @@ class GenomeFrequencyWorkflowsMixin:
             text=b["kmer"], customdata=cdata(b), hovertemplate=HT)
         traces = [base_tr,
                   trace(hl, "Top PBM binders (flank only)", "olive", "circle", 5),
-                  trace(ts, "Two-signal ideal (GC + GT/TG flanks)", "red", "diamond", 6)]
+                  trace(ts, f"Two-signal ideal ({getattr(self, '_ideal_label', 'GC + GT/TG flanks')})", "red", "diamond", 6)]
         if ec.any():
             traces.append(trace(ec, "CAG-centred", "blue", "square", 5))
         figp = go.Figure(traces)
@@ -1036,7 +1054,7 @@ class GenomeFrequencyWorkflowsMixin:
         # two-signal ideal words on top, with labels for the in-band ones
         ax.scatter(d.loc[ts, "spacing_bp"], d.loc[ts, "mean_pbm_binding"],
                    facecolors="none", edgecolors="red", s=90, linewidths=1.4,
-                   zorder=3, label="two-signal ideal (GC + GT/TG flanks)")
+                   zorder=3, label=f"two-signal ideal ({getattr(self, '_ideal_label', 'GC + GT/TG flanks')})")
         lab = in_band[in_band["two_signal_ideal"]].sort_values(
             "mean_pbm_binding", ascending=False).head(6)
         for _, r in lab.iterrows():
@@ -1249,7 +1267,7 @@ class GenomeFrequencyWorkflowsMixin:
         gc = d[d["two_signal_ideal"]]
         ax.scatter(gc["spacing_bp"], gc["fano_factor"], facecolors="none",
                    edgecolors="red", s=80, linewidths=1.3, zorder=3,
-                   label="two-signal ideal (GC + GT/TG)")
+                   label=f"two-signal ideal ({getattr(self, '_ideal_label', 'GC + GT/TG')})")
         if extra_center and d.get("extra_center_word", pd.Series(dtype=bool)).any():
             ex = d[d["extra_center_word"]]
             ax.scatter(ex["spacing_bp"], ex["fano_factor"], marker="^",

@@ -98,3 +98,7 @@ kmer_genome_distribution:
   # so the natural priming interval is ~200-900 bp.
   okazaki_band: [200, 900]
   band_label: "T7 primase-site band"
+  # T7's recognition ideal is NOT the M. tuberculosis GC-step: T7 primase reads
+  # 5'-GTC (canonical 5'-GGGTC). So the red "ideal" series = GTC centre + G/T flanks.
+  ideal_center: "GTC"
+  ideal_flanks: "GT"
