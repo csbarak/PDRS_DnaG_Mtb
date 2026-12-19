@@ -5,6 +5,7 @@ Methods related to model training, evaluation, and clustering.
 """
 
 import os
+from src.utils import without_early_stopping
 import re
 import time
 import json
@@ -1463,9 +1464,20 @@ class ModelWorkflowsMixin:
                 
                 # ===== CROSS-VALIDATION =====
                 print("\n📊 Running 5-Fold Cross-Validation...")
-                
+
+                # cross_validate() passes no eval_set, and xgboost >= 2 raises
+                # "Must have at least 1 validation dataset for early stopping" when
+                # early_stopping_rounds is set (it comes from _default_xgb_params).
+                # CV folds therefore train the full n_estimators; the holdout fit
+                # below keeps early stopping on the validation set as before.
+                cv_estimator = model
+                if isinstance(model, xgb.XGBRegressor) and \
+                        model.get_params().get('early_stopping_rounds') is not None:
+                    from sklearn.base import clone
+                    cv_estimator = clone(model).set_params(early_stopping_rounds=None)
+
                 cv_scores = cross_validate(
-                    estimator=model,
+                    estimator=cv_estimator,
                     X=X_train,
                     y=y_train,
                     cv=cv,
@@ -1811,9 +1823,16 @@ class ModelWorkflowsMixin:
             
             for idx, (model_name, feature_type, model, X_train, _) in enumerate(models_config):
                 ax = axes[idx]
-                
+
+                # Same as above: no early stopping inside cross_validate (no eval_set).
+                fold_estimator = model
+                if isinstance(model, xgb.XGBRegressor) and \
+                        model.get_params().get('early_stopping_rounds') is not None:
+                    from sklearn.base import clone
+                    fold_estimator = clone(model).set_params(early_stopping_rounds=None)
+
                 fold_scores = cross_validate(
-                    model, X_train, y_train,
+                    fold_estimator, X_train, y_train,
                     cv=cv,
                     scoring={'r2': 'r2'},
                     return_train_score=True
@@ -2083,7 +2102,7 @@ class ModelWorkflowsMixin:
             pred_df.to_csv(os.path.join(output_path, "predictions_optuna.csv"), index=False)
 
             # Feature importance
-            importance = self._extract_feature_importance(best_model, X_train_sel)
+            importance = self._extract_feature_importance(best_model, X_train_sel.columns)
             if importance is not None:
                 importance.to_csv(os.path.join(output_path, "feature_importance_optuna.csv"), index=False)
 
@@ -2351,9 +2370,11 @@ class ModelWorkflowsMixin:
                 m = ExplainableBoostingRegressor(**ebm_params)
                 scores = cross_validate(m, X_train_all, y_train, cv=cv,
                                        scoring='r2', return_train_score=False, n_jobs=1)
+                trial.set_user_attr('cv_r2_std', float(scores['test_score'].std()))
                 return scores['test_score'].mean()
 
-            study_ebm = optuna.create_study(direction='maximize')
+            from src.utils import make_optuna_sampler
+            study_ebm = optuna.create_study(direction='maximize', sampler=make_optuna_sampler())
             study_ebm.optimize(ebm_objective, n_trials=50, show_progress_bar=True)
 
             ebm_best_params = study_ebm.best_params
@@ -2371,7 +2392,8 @@ class ModelWorkflowsMixin:
             train_r2_ebm_tuned = r2_score(y_train, model_ebm_final.predict(X_train_all))
             results.append({
                 'model': 'EBM (Optuna)', 'cv_r2': ebm_best_cv,
-                'cv_r2_std': 0, 'val_r2': val_r2_ebm_tuned,
+                'cv_r2_std': study_ebm.best_trial.user_attrs.get('cv_r2_std', np.nan),
+                'val_r2': val_r2_ebm_tuned,
                 'val_rmse': np.sqrt(mean_squared_error(y_val, y_pred_ebm_tuned)),
                 'train_r2': train_r2_ebm_tuned, 'overfit_gap': train_r2_ebm_tuned - val_r2_ebm_tuned,
                 'n_params': str(ebm_best_params),
@@ -2887,7 +2909,7 @@ class ModelWorkflowsMixin:
             print(f"\nRunning 5-Fold CV with {len(available_features)} quality features...")
             
             cv_scores = cross_validate(
-                model, X_train_quality, y_train,
+                without_early_stopping(model), X_train_quality, y_train,
                 cv=cv,
                 scoring=scoring,
                 return_train_score=True,
@@ -3192,8 +3214,53 @@ class ModelWorkflowsMixin:
         # Check if already done
         cluster_output = self._path("cluster_analysis")
         val_cluster_file = os.path.join(cluster_output, "validation_cluster_assignments.csv")
-        
+
+        # The cached file is only valid if it was derived from the CURRENT train
+        # clustering: it must be at least as new as cluster_assignments.csv and every
+        # saved artifact used to assign validation probes (encoding method, K-means
+        # model, scaler, PCA, k-mer structure). pca_clustering never refreshes this
+        # file, so an older cache belongs to a different clustering.
+        cache_ok = False
         if os.path.exists(val_cluster_file):
+            cache_reason = None
+            cache_deps = [os.path.join(cluster_output, "cluster_assignments.csv"),
+                          os.path.join(cluster_output, 'encoding_method.pkl'),
+                          os.path.join(self._path("pca_analysis"), 'kmer_results.pkl')]
+            try:
+                with open(cache_deps[1], 'rb') as f:
+                    _cached_method = pickle.load(f)
+                cache_deps.append(os.path.join(cluster_output, f'kmeans_{_cached_method}_model.pkl'))
+                for _opt in (f'clustering_scaler_{_cached_method}.pkl',
+                             f'clustering_pca_{_cached_method}.pkl'):
+                    if os.path.exists(os.path.join(cluster_output, _opt)):
+                        cache_deps.append(os.path.join(cluster_output, _opt))
+            except Exception as e:
+                cache_reason = f"cannot read encoding_method.pkl ({e})"
+            if cache_reason is None:
+                cache_mtime = os.path.getmtime(val_cluster_file)
+                for dep in cache_deps:
+                    if not os.path.exists(dep):
+                        cache_reason = f"{os.path.basename(dep)} is missing"
+                        break
+                    if os.path.getmtime(dep) > cache_mtime:
+                        cache_reason = f"it is older than {os.path.basename(dep)}"
+                        break
+            if cache_reason is None and getattr(self, 'val_data', None) is not None:
+                with open(val_cluster_file, 'r') as f:
+                    n_cached = sum(1 for _ in f) - 1
+                if n_cached != len(self.val_data):
+                    cache_reason = (f"it has {n_cached} rows but the validation set has "
+                                    f"{len(self.val_data)}")
+            if cache_reason is None:
+                cache_ok = True
+                print("VALIDATION CLUSTER CACHE: REUSED "
+                      "(validation_cluster_assignments.csv is newer than the train clustering)")
+            else:
+                print(f"VALIDATION CLUSTER CACHE: RECOMPUTED (stale cache ignored: {cache_reason})")
+        else:
+            print("VALIDATION CLUSTER CACHE: RECOMPUTED (no cached validation_cluster_assignments.csv)")
+
+        if cache_ok:
             print(f"✓ Loading existing validation cluster assignments:")
             print(f"  {val_cluster_file}")
             val_cluster_df = pd.read_csv(val_cluster_file)
@@ -4091,7 +4158,8 @@ class ModelWorkflowsMixin:
             }
 
         try:
-            output_dir = self._path("cluster_id_feature_training")
+            # one sub-folder per encoding, so the onehot and ordinal runs do not overwrite each other
+            output_dir = self._path("cluster_id_feature_training", str(encoding))
             os.makedirs(output_dir, exist_ok=True)
 
             # ------------------------------------------------------------------
@@ -4542,11 +4610,11 @@ class ModelWorkflowsMixin:
             print(f"  Hardest 3 clusters by R^2: {hard_clusters}")
 
             def _centers_from(seqs_arr):
-                # 30-mer probes, center trinucleotide at positions 14:17 (0-indexed)
+                # 30-mer probes, center trinucleotide at positions 15:18 (0-indexed)
                 out = []
                 for s in seqs_arr:
-                    if isinstance(s, str) and len(s) >= 17:
-                        out.append(s[14:17])
+                    if isinstance(s, str) and len(s) >= 18:
+                        out.append(s[15:18])
                 return out
 
             comp_train = {}

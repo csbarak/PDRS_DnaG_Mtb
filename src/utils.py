@@ -139,3 +139,21 @@ def locked_xgb_params(config=None, explicit_runtime=False):
     if explicit_runtime:
         params.update(_XGB_EXPLICIT_RUNTIME)
     return params
+
+
+def without_early_stopping(model):
+    """Return an estimator safe to pass to sklearn's cross_validate().
+
+    cross_validate() gives the estimator no eval_set, and xgboost >= 2 raises
+    "Must have at least 1 validation dataset for early stopping" when
+    early_stopping_rounds is set (it is, in _default_xgb_params). The returned
+    clone has early stopping switched off; the original model, and therefore the
+    holdout fit that does have a validation set, is left untouched.
+    """
+    try:
+        if model.get_params().get('early_stopping_rounds') is not None:
+            from sklearn.base import clone
+            return clone(model).set_params(early_stopping_rounds=None)
+    except Exception:
+        pass
+    return model

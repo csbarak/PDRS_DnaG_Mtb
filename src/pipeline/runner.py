@@ -46,9 +46,14 @@ def _select(stage_names: Optional[List[str]], start: Optional[str], until: Optio
     return [BY_NAME[n] for n in names if n in chosen]      # always in pipeline order
 
 
-def _outputs_state(stage: Stage, base: str, since: Optional[float]) -> Dict[str, List[str]]:
+def _outputs_state(stage: Stage, base: str, since: Optional[float],
+                   inputs: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
     missing, stale = [], []
-    for rel in stage.outputs:
+    expected = list(stage.outputs)
+    for key, extra in stage.outputs_with_input.items():
+        if (inputs or {}).get(key) and os.path.exists(str(inputs[key])):
+            expected += extra
+    for rel in expected:
         path = os.path.join(base, rel)
         if not os.path.exists(path):
             missing.append(rel)
@@ -188,7 +193,8 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
             proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
         rec["seconds"] = round(time.time() - t0, 1)
         rec["exit_code"] = proc.returncode
-        state = _outputs_state(stage, base, t0)
+        state = _outputs_state(stage, base, t0,
+                               dict(profile.get("inputs") or {}, compare_config=compare_cfg))
         problems = _scan_log(log_path)
         if proc.returncode != 0:
             rec.update(status=FAILED, reason=f"process exited with code {proc.returncode}")

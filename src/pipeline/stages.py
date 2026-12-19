@@ -12,7 +12,7 @@ Why "outputs" matter: most flows catch their own exceptions and return None, so
 listed outputs exist and were written during this run.
 """
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -26,6 +26,8 @@ class Stage:
     needs_inputs: List[str] = field(default_factory=list)  # profile `inputs:` keys that must point to files
     needs_files: List[str] = field(default_factory=list)   # effective-config keys (dotted) that must point to files
     outputs: List[str] = field(default_factory=list)     # relative to results/<run_tag>/
+    # extra outputs expected only when the profile provides that `inputs:` key
+    outputs_with_input: Dict[str, List[str]] = field(default_factory=dict)
     slow: bool = False              # skipped by --skip-slow
     est_minutes: float = 1.0        # rough runtime on the M. tuberculosis dataset
     thesis: str = ""                # thesis figures / tables this stage feeds
@@ -162,6 +164,38 @@ STAGES: List[Stage] = [
         outputs=["cluster_diagnostics/per_cluster_stats.csv"],
         est_minutes=1, thesis="Fig 17",
     ),
+    Stage(
+        name="improved_cluster", flow="improved_cluster",
+        title="Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix",
+        requires=["enhanced_best", "pca_clustering"],
+        outputs=["improved_cluster_training/full_metrics_comparison.csv"],
+        slow=True, est_minutes=60, thesis="Fig 16a, Table 2 (XGBoost_Cluster row)",
+        randomness="seed 42",
+    ),
+    Stage(
+        name="cluster_weighted", flow="cluster_weighted",
+        title="Intervention: up-weight the two extreme clusters 2x",
+        requires=["enhanced_best", "pca_clustering"],
+        outputs=["cluster_weighted_training/metrics_comparison.csv"],
+        est_minutes=2, thesis="Delta R2 = +0.0006",
+        randomness="seed 42",
+    ),
+    Stage(
+        name="cluster_id_onehot", flow="cluster_id_feature", flow_args=["--cluster-encoding", "onehot"],
+        title="Intervention: add the cluster id as one-hot features",
+        requires=["enhanced_best", "pca_clustering"],
+        outputs=["cluster_id_feature_training/onehot/metrics_comparison.csv"],
+        est_minutes=2, thesis="Delta R2 = -0.0090",
+        randomness="seed 42",
+    ),
+    Stage(
+        name="cluster_id_ordinal", flow="cluster_id_feature", flow_args=["--cluster-encoding", "ordinal"],
+        title="Intervention: add the cluster rank as one ordinal feature",
+        requires=["enhanced_best", "pca_clustering"],
+        outputs=["cluster_id_feature_training/ordinal/metrics_comparison.csv"],
+        est_minutes=2, thesis="Delta R2 = -0.0888",
+        randomness="seed 42",
+    ),
     # ------------------------------------------------------------ two signals
     Stage(
         name="synthesis", flow="synthesis",
@@ -175,16 +209,20 @@ STAGES: List[Stage] = [
         name="generate_seq", flow="generate_seq",
         title="Greedy RL sequence design per center (maximisers and minimisers)",
         requires=["eda"],
-        outputs=["sequence_generation/validation_candidates.csv"],
-        slow=True, est_minutes=105, thesis="Table 4, Fig 26b",
+        outputs=["sequence_generation/validation_candidates.csv",
+                 "sequence_generation/median_center_composition.csv"],
+        slow=True, est_minutes=105, thesis="Table 4, Fig 5c, Fig 26b",
         randomness="depends on the global random stream and on GPU vs CPU prediction",
     ),
     Stage(
         name="center_validation", flow="center_validation",
         title="Top centers, enrichment vs robustness, all-64 center ranking, cross-primase comparison",
-        requires=["eda"],
+        requires=["eda", "deep_eda", "robust_centers"],
         outputs=["center_validation/center_validation_summary.csv",
-                 "center_validation/top10_binding_and_enrichment.png"],
+                 "center_validation/top10_binding_and_enrichment.png",
+                 "center_validation/all_centers_ranked64.csv",
+                 "center_validation/center_trinuc_all64.png"],
+        outputs_with_input={"compare_config": ["center_validation/cross_primase_comparison.png"]},
         est_minutes=1, thesis="Fig 5a, 5b, 11, 12, 24b, 33",
         passes=["compare_config"],
     ),
@@ -194,7 +232,8 @@ STAGES: List[Stage] = [
         title="59 genomic oligos: candidate-center density vs measured binding and activity",
         requires=["eda"],
         needs_inputs=["experimental_csv", "candidates_csv"],
-        outputs=["experimental_validation/per_center_enrichment.csv"],
+        outputs=["experimental_validation/per_center_enrichment.csv",
+                 "experimental_validation/rl_top8_per_motif.csv"],
         est_minutes=1, thesis="Fig 28, 29",
         passes=["experimental_csv", "candidates_csv"],
     ),
@@ -204,6 +243,9 @@ STAGES: List[Stage] = [
         requires=["eda"],
         needs_inputs=["experimental_csv", "candidates_csv"],
         outputs=["candidate_comparison/comparison_summary.csv"],
+        outputs_with_input={"gel_densitometry_csv": [
+            "candidate_comparison/rl_template_validation_stats.csv",
+            "candidate_comparison/eda_vs_rl_rerank.csv"]},
         est_minutes=1, thesis="Fig 31, 32, Table 5",
         passes=["experimental_csv", "candidates_csv"],
     ),

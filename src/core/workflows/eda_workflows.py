@@ -2304,6 +2304,220 @@ class EdaWorkflowsMixin:
         return stats_df
 
 
+    def _gc_step_three_group_statistics(self, sequences, scores, output_path):
+        """
+        Headline "Signal 1" statistic: binding of probes whose central trinucleotide
+        contains a 5'-GC-3' step, against a CG-only internal control and against
+        probes with neither step.
+
+        Same computation as scripts/make_gc_center_signal_figure.py (the script that
+        produced thesis figure fig_s_gc_center_signal.png); kept here so the pipeline
+        reproduces the number without any stand-alone script.
+
+        Groups (strict definition, centre = Sequence[15:18], 0-based):
+            gc_step : centre contains "GC"                    (8 trinucleotides)
+            cg_only : centre contains "CG" and not "GC"       (6 trinucleotides)
+            neither : every other centre                      (50 trinucleotides)
+        CGC and GCG contain "GC" and therefore belong to gc_step.
+
+        Test: TWO-SIDED Mann-Whitney U (scipy default continuity correction), each of
+        gc_step and cg_only against NEITHER. Effect size: Cohen's d with pooled
+        sample SD (ddof=1).
+
+        The p-value depends on the variant. On the 15,102 M. tuberculosis training
+        probes (scipy 1.15.3):
+            two-sided, GC vs neither              p = 5.16e-24   <- used here (thesis: 5.2e-24)
+            one-sided (greater), GC vs neither    p = 2.58e-24
+            two-sided, GC vs all other (incl. CG) p = 2.46e-24
+            one-sided (greater), GC vs all other  p = 1.23e-24   <- legacy test of PLOT 1 panel C
+        The continuity correction changes only the 5th significant digit.
+
+        Writes gc_step_statistics.csv and gc_center_signal.{png,svg} into output_path.
+        Raises on failure (it is the headline number; it must not be skipped silently).
+        """
+        CENTER_START, CENTER_END = 15, 18
+        TEST_NAME = "two-sided Mann-Whitney U"  # comparator is in the compared_to column
+
+        sequences = np.asarray(sequences, dtype=str)
+        scores = np.asarray(scores, dtype=float)
+        if len(sequences) == 0:
+            raise ValueError("GC-step statistic: no sequences in the data set")
+        if min(len(s) for s in sequences) < CENTER_END:
+            raise ValueError(
+                f"GC-step statistic: sequences shorter than {CENTER_END} nt, "
+                f"centre [{CENTER_START}:{CENTER_END}] is undefined")
+        if np.isnan(scores).any():
+            raise ValueError("GC-step statistic: NaN binding scores in the data set")
+
+        centers = np.array([s[CENTER_START:CENTER_END] for s in sequences])
+        has_gc = np.array(['GC' in c for c in centers])
+        has_cg = np.array(['CG' in c for c in centers]) & ~has_gc
+        neither = ~has_gc & ~has_cg
+
+        order = ['gc_step', 'cg_only', 'neither']
+        masks = {'gc_step': has_gc, 'cg_only': has_cg, 'neither': neither}
+        definitions = {
+            'gc_step': "centre contains 5'-GC-3'",
+            'cg_only': "centre contains 5'-CG-3' and not 5'-GC-3' (internal control)",
+            'neither': "centre contains neither GC nor CG (comparator)",
+        }
+        groups = {k: scores[m] for k, m in masks.items()}
+        trinuc = {k: sorted(set(centers[m])) for k, m in masks.items()}
+
+        def cohens_d(a, b):
+            pooled_sd = np.sqrt(((len(a) - 1) * a.var(ddof=1) + (len(b) - 1) * b.var(ddof=1))
+                                / (len(a) + len(b) - 2))
+            return (a.mean() - b.mean()) / pooled_sd
+
+        ref = groups['neither']
+        rows = []
+        cmp_stats = {}
+        for k in order:
+            g = groups[k]
+            row = {
+                'group': k,
+                'definition': definitions[k],
+                'n': len(g),
+                'n_trinucleotides': len(trinuc[k]),
+                'trinucleotides': ' '.join(trinuc[k]),
+                'mean': g.mean() if len(g) else np.nan,
+                'median': np.median(g) if len(g) else np.nan,
+                'sd': g.std(ddof=1) if len(g) > 1 else np.nan,
+                'compared_to': '',
+                'delta_mean_vs_neither': np.nan,
+                'delta_pct_vs_neither': np.nan,
+                'mannwhitney_U': np.nan,
+                'p_value': np.nan,
+                'cohens_d': np.nan,
+                'test': '',
+            }
+            if k != 'neither' and len(g) >= 2 and len(ref) >= 2:
+                u_stat, p_val = mannwhitneyu(g, ref, alternative='two-sided')
+                delta = g.mean() - ref.mean()
+                row.update({
+                    'compared_to': 'neither',
+                    'delta_mean_vs_neither': delta,
+                    'delta_pct_vs_neither': 100 * delta / ref.mean(),
+                    'mannwhitney_U': u_stat,
+                    'p_value': p_val,
+                    'cohens_d': cohens_d(g, ref),
+                    'test': TEST_NAME,
+                })
+                cmp_stats[k] = row
+            rows.append(row)
+
+        stats_df = pd.DataFrame(rows)
+        csv_file = os.path.join(output_path, 'gc_step_statistics.csv')
+        # No float_format on purpose: a fixed '%.5f' would print p = 5e-24 as 0.00000.
+        stats_df.to_csv(csv_file, index=False)
+
+        print("  Three-group GC-step statistic (HEADLINE number; "
+              "two-sided Mann-Whitney U, each group vs NEITHER):")
+        for r in rows:
+            print(f"    {r['group']:8s}: n={r['n']:6,}  mean={r['mean']:.4f}  "
+                  f"median={r['median']:.4f}  sd={r['sd']:.4f}  "
+                  f"{r['n_trinucleotides']} trinucleotides")
+        for k, label in [('gc_step', 'GC step vs neither'), ('cg_only', 'CG only vs neither')]:
+            if k in cmp_stats:
+                r = cmp_stats[k]
+                print(f"    {label}: delta={r['delta_mean_vs_neither']:+.4f} "
+                      f"({r['delta_pct_vs_neither']:+.1f}%)  U={r['mannwhitney_U']:.0f}  "
+                      f"p={r['p_value']:.3e}  Cohen's d={r['cohens_d']:.3f}")
+            else:
+                print(f"    {label}: not computed (a group has fewer than 2 probes)")
+        print(f"  Saved: {csv_file}")
+
+        # ----- figure: violin + box per group, mean marker, significance brackets -----
+        if any(len(groups[k]) < 2 for k in order):
+            print("  WARNING: gc_center_signal figure not drawn, a group has fewer than 2 probes")
+            return stats_df
+
+        BLUE, ORANGE, GRAY, DARK = "#9ecae1", "#fdae6b", "#c9c9c9", "#8c2d04"
+        data = [groups[k] for k in order]
+
+        fig, ax = plt.subplots(figsize=(7.4, 5.4), dpi=180)
+        try:
+            parts = ax.violinplot(data, positions=[1, 2, 3], widths=0.82,
+                                  showmeans=False, showmedians=False, showextrema=False)
+            for body, c in zip(parts["bodies"], [BLUE, ORANGE, GRAY]):
+                body.set_facecolor(c)
+                body.set_edgecolor("#4a4a4a")
+                body.set_alpha(0.75)
+                body.set_linewidth(0.8)
+
+            bp = ax.boxplot(data, positions=[1, 2, 3], widths=0.17, patch_artist=True,
+                            showfliers=False, zorder=3)
+            for patch in bp["boxes"]:
+                patch.set_facecolor("white")
+                patch.set_edgecolor("black")
+                patch.set_linewidth(1.0)
+            for med in bp["medians"]:
+                med.set_color("black")
+                med.set_linewidth(1.4)
+
+            for i, k in enumerate(order, start=1):
+                ax.plot(i, groups[k].mean(), marker="D", color=DARK, markersize=7,
+                        markeredgecolor="black", markeredgewidth=0.5, zorder=5,
+                        label="Mean" if i == 1 else None)
+
+            def p_text(p, d=None):
+                if p >= 0.05:
+                    return f"n.s. ($p$ = {p:.2f})"
+                txt = f"$p$ = {p:.1e}"
+                return txt if d is None else f"{txt}   $d$ = {d:.2f}"
+
+            def bracket(x1, x2, y, text):
+                ax.plot([x1, x1, x2, x2], [y, y + 0.015, y + 0.015, y], color="black", lw=1.0)
+                ax.text((x1 + x2) / 2, y + 0.02, text, ha="center", va="bottom", fontsize=9)
+
+            gc_r, cg_r = cmp_stats['gc_step'], cmp_stats['cg_only']
+            # brackets sit above the data (PBM scores are normalised to at most ~1.0)
+            top = max(1.0, float(scores.max()))
+            bracket(2, 3, top + 0.035, p_text(cg_r['p_value'], cg_r['cohens_d']))
+            bracket(1, 3, top + 0.105, p_text(gc_r['p_value'], gc_r['cohens_d']))
+
+            ax.set_xticks([1, 2, 3])
+            ax.set_xticklabels([
+                f"GC step at centre\n(n = {len(groups['gc_step']):,})\n"
+                f"{len(trinuc['gc_step'])} trinucleotides",
+                f"CG step only\n(n = {len(groups['cg_only']):,})\n"
+                f"{len(trinuc['cg_only'])} trinucleotides",
+                f"Neither\n(n = {len(groups['neither']):,})\n"
+                f"{len(trinuc['neither'])} trinucleotides",
+            ], fontsize=9.5)
+            ax.set_ylabel("PBM binding score", fontsize=11)
+            ax.set_ylim(min(-0.03, float(scores.min()) - 0.03), top + 0.20)
+            ax.set_title("Direct GC-centre signal: 5'-GC-3' step vs CG-step control vs neither\n"
+                         f"({self._run_tag()}, {len(scores):,} probes)", fontsize=11.5)
+
+            def delta_line(label, r):
+                ns = ", n.s." if r['p_value'] >= 0.05 else ""
+                return (f"{label} vs neither:  $\\Delta$ = {r['delta_mean_vs_neither']:+.3f} "
+                        f"({r['delta_pct_vs_neither']:+.1f}%){ns}")
+
+            txt = (delta_line("GC step", gc_r) + "\n" + delta_line("CG step", cg_r) + "\n"
+                   "GC and CG: same base composition, different stacking geometry")
+            ax.text(0.975, 0.035, txt, transform=ax.transAxes, fontsize=8.6,
+                    va="bottom", ha="right",
+                    bbox=dict(boxstyle="round", facecolor="#fffbe6", edgecolor="#d9c98a"))
+
+            ax.legend(loc="upper left", frameon=True, fontsize=9)
+            ax.grid(axis="y", alpha=0.25)
+            ax.set_axisbelow(True)
+            for sp in ("top", "right"):
+                ax.spines[sp].set_visible(False)
+
+            fig.tight_layout()
+            for ext in ['png', 'svg']:
+                fig.savefig(os.path.join(output_path, f'gc_center_signal.{ext}'),
+                            facecolor='white', bbox_inches='tight')
+        finally:
+            plt.close(fig)
+        print("  Saved: gc_center_signal")
+
+        return stats_df
+
+
     def run_synthesis_analysis(self, verbose=True):
         """
         Cross-reference all findings: center trinucleotides, flanking GT, clusters,
@@ -2343,6 +2557,14 @@ class EdaWorkflowsMixin:
 
         # Does center contain GC dinucleotide step?
         has_gc_step = np.array(['GC' in s[15:18] for s in sequences])
+
+        # ================================================================
+        # HEADLINE STATISTIC: GC step vs CG-only control vs neither
+        # (thesis "Signal 1": +11.3%, two-sided MWU p=5.2e-24, d=0.26)
+        # Not wrapped in try/except on purpose: a failure here must stop the flow.
+        # ================================================================
+        print("\nHEADLINE STATISTIC: three-group GC-step test (GC step / CG only / neither)")
+        gc_step_stats = self._gc_step_three_group_statistics(sequences, scores, output_path)
 
         # Load cluster assignments
         cluster_labels = None
@@ -2427,11 +2649,20 @@ class EdaWorkflowsMixin:
         axes[2].set_ylabel('Binding Score', fontsize=11)
         axes[2].set_title('GC Step at Center (15-17) vs Binding', fontsize=12)
 
+        # LEGACY two-group test, kept because this panel is used as a figure.
+        # It is NOT the headline statistic: the comparator here is ALL other centers
+        # (CG-only centers included) and the test is ONE-sided. The headline number
+        # (GC step vs NEITHER, two-sided, with Cohen's d) is in gc_step_statistics.csv.
         stat, pval = mannwhitneyu(gc_scores, no_gc_scores, alternative='greater')
+        print(f"  Two-group test (NOT the headline statistic): GC-step centers vs ALL other "
+              f"centers incl. CG-only, one-sided Mann-Whitney U (greater): "
+              f"n={has_gc_step.sum()} vs {(~has_gc_step).sum()}, "
+              f"delta mean={gc_scores.mean() - no_gc_scores.mean():.4f}, p={pval:.3e}")
         axes[2].text(0.5, 0.95,
+                    f'GC step vs all other centers\n'
                     f'n={has_gc_step.sum()} vs {(~has_gc_step).sum()}\n'
                     f'$\\Delta$ mean = {gc_scores.mean() - no_gc_scores.mean():.4f}\n'
-                    f'p = {pval:.2e}',
+                    f'one-sided MWU p = {pval:.2e}',
                     transform=axes[2].transAxes, va='top', ha='center', fontsize=10,
                     bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
 
@@ -2705,8 +2936,18 @@ class EdaWorkflowsMixin:
             ax.set_ylim(lims)
 
             # Label top outliers (biggest shift between GC and non-GC)
+            # A feature that is constant inside one group (e.g. a center one-hot that is
+            # all-zero among GC-step probes) has an undefined (NaN) correlation.
+            # np.argsort puts NaN LAST, so the old `argsort(diff)[-10:]` picked exactly
+            # those NaN features and every label was placed at a NaN coordinate, i.e.
+            # nothing was drawn. Rank only the features with a finite shift.
             diff_feat = np.abs(corr_gc - corr_no_gc)
-            top_diff_idx = np.argsort(diff_feat)[-10:]
+            finite_idx = np.flatnonzero(np.isfinite(diff_feat))
+            n_undefined = len(diff_feat) - len(finite_idx)
+            if n_undefined:
+                print(f"  Note: {n_undefined} of {len(diff_feat)} features are constant within "
+                      f"the GC or non-GC group (correlation undefined); not plotted or labelled")
+            top_diff_idx = finite_idx[np.argsort(diff_feat[finite_idx])[-10:]]
             for idx in top_diff_idx:
                 ax.annotate(feat_names[idx], (corr_no_gc[idx], corr_gc[idx]),
                            fontsize=7, alpha=0.8,
@@ -2957,8 +3198,10 @@ class EdaWorkflowsMixin:
 
         gc_mean = scores[has_gc_step].mean()
         no_gc_mean = scores[~has_gc_step].mean()
-        print(f"\nGC step at center (15-17): mean={gc_mean:.4f} (n={has_gc_step.sum()})")
-        print(f"No GC step:                mean={no_gc_mean:.4f} (n={(~has_gc_step).sum()})")
+        print("\nTwo-group view (GC-step centers vs ALL other centers, CG-only included; "
+              "the headline three-group statistic is in gc_step_statistics.csv):")
+        print(f"GC step at center (15-17): mean={gc_mean:.4f} (n={has_gc_step.sum()})")
+        print(f"All other centers:         mean={no_gc_mean:.4f} (n={(~has_gc_step).sum()})")
         print(f"Difference:                {gc_mean - no_gc_mean:.4f} "
               f"({(gc_mean / no_gc_mean - 1) * 100:.1f}% higher)")
 

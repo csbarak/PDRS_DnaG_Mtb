@@ -1445,7 +1445,7 @@ class SequenceWorkflowsMixin:
 
     def run_sequence_generation(self, xgb_params=None, n_episodes=50,
                                  top_centers=None, worst_centers=None,
-                                 use_gpu=True, seed=42):
+                                 use_gpu=True, seed=None):
         """
         Generate candidate sequences using 4 complementary methods and compare.
 
@@ -1464,7 +1464,8 @@ class SequenceWorkflowsMixin:
             top_centers: List of 8 centers to maximize (auto-detected if None)
             worst_centers: List of 4 centers to minimize (auto-detected if None)
             use_gpu: Use GPU for XGBoost training and prediction
-            seed: Random seed for reproducible RL candidate generation
+            seed: Random seed for reproducible RL candidate generation.
+                  None (default) -> the config's `random_state` (42 if absent).
         """
         import xgboost as xgb
         from src.preprocessing.features_from_pipeline import create_features_from_sequence
@@ -1472,6 +1473,8 @@ class SequenceWorkflowsMixin:
         import numpy as np
         # Reproducibility: re-seed numpy at the top of the RL entry so output
         # depends only on the seed, not on which flows ran beforehand.
+        if seed is None:
+            seed = int(self.config.get("random_state", 42))
         np.random.seed(seed)
 
         print("=" * 80)
@@ -2410,6 +2413,10 @@ class SequenceWorkflowsMixin:
         # Save summary
         summary_df.to_csv(os.path.join(output_dir, "method_summary.csv"), index=False)
 
+        # Median A/C/G/T composition per center per method (thesis Fig 5c).
+        # Pure post-processing of all_generation_results.csv written above.
+        self.plot_median_center_composition(output_dir)
+
         print(f"\n{'=' * 80}")
         print(f"SEQUENCE GENERATION COMPLETE")
         print(f"Results: {output_dir}")
@@ -2687,6 +2694,14 @@ class SequenceWorkflowsMixin:
         summary_df.to_csv(os.path.join(output_path, 'comparison_summary.csv'), index=False)
         print("  Saved: comparison_summary.png")
 
+        # ===== BENCH VALIDATION OF THE RL TEMPLATES (optional, needs gel data) =====
+        # Separate from the 59-oligo analysis above: these two steps use the gel
+        # densitometry of the synthesized candidate templates themselves.
+        # Skipped (with a message) when the config has no `gel_densitometry_csv`.
+        bench_df = self._rl_template_validation(cand_df, output_path, primase_label)
+        if bench_df is not None:
+            self._eda_vs_rl_rerank(bench_df, output_path, primase_label)
+
         elapsed = time.time() - start_time
         print(f"\n{'=' * 80}")
         print(f"CANDIDATE COMPARISON completed in {elapsed:.1f}s")
@@ -2698,6 +2713,479 @@ class SequenceWorkflowsMixin:
             'top_rho': rho_top, 'top_p': p_top,
             'worst_rho': rho_worst, 'worst_p': p_worst,
         }
+
+    # ================================================================
+    # POST-PROCESSING STEPS ADDED 2026-12 (thesis Fig 5c, Fig 31/Table 5, Fig 32)
+    # ================================================================
+
+    def plot_median_center_composition(self, results_folder, stat="median",
+                                       centers="maximize", order="final_score"):
+        """
+        Median A/C/G/T composition of the generated sequences, one stacked bar
+        per center per generation method (thesis Fig 5c). Ported from
+        scripts/plot_median_center_composition.py.
+
+        Reads : <results_folder>/all_generation_results.csv
+                (columns used: method, center, type, sequence, and `order`)
+        Writes: <results_folder>/median_center_composition.csv
+                <results_folder>/median_center_composition.png
+
+        The median of each nucleotide is taken independently across the
+        sequences of a (method, center), so the four medians need not sum to
+        exactly 100; they are renormalized to 100 for the stacked bars. The CSV
+        keeps both the raw and the renormalized values.
+
+        Args:
+            results_folder: a `sequence_generation` output folder.
+            stat:    "median" (default) or "mean".
+            centers: "maximize" (default), "minimize" or "all" - which rows are drawn.
+                     The CSV always contains every type.
+            order:   column whose per-center median orders the bars (descending).
+                     Default final_score (score after flank optimization) is the
+                     order of the printed thesis panel; the stand-alone script
+                     defaults to initial_score (intrinsic center strength). Only
+                     the bar order differs, the bars are the same. Any other
+                     value (e.g. "alpha") sorts alphabetically.
+        """
+        from matplotlib.patches import Patch
+
+        csv_path = os.path.join(results_folder, "all_generation_results.csv")
+        if not os.path.exists(csv_path):
+            raise FileNotFoundError(f"median center composition: {csv_path} not found")
+        df = pd.read_csv(csv_path)
+        missing = [c for c in ("method", "center", "sequence") if c not in df.columns]
+        if missing:
+            raise ValueError(f"median center composition: {csv_path} lacks columns {missing}")
+        if stat not in ("median", "mean"):
+            raise ValueError(f"stat must be 'median' or 'mean', got {stat!r}")
+        if "type" not in df.columns:
+            df["type"] = "all"
+        df["type"] = df["type"].astype(str).str.lower()
+
+        nucs = ["A", "C", "G", "T"]
+        seqs = df["sequence"].astype(str).str.upper()
+        counts = pd.DataFrame({n: seqs.str.count(n) for n in nucs}, index=df.index)
+        total = counts.sum(axis=1)
+        comp = counts.div(total.where(total > 0), axis=0).fillna(0.0) * 100.0
+        comp[["type", "method", "center"]] = df[["type", "method", "center"]]
+
+        grouped = comp.groupby(["type", "method", "center"])
+        raw = grouped[nucs].agg(stat)
+        norm = raw.div(raw.sum(axis=1), axis=0) * 100.0
+        agg = norm.join(raw.add_suffix(f"_{stat}_raw")).join(grouped.size().rename("n_sequences"))
+        if order in df.columns:
+            agg = agg.join(df.groupby(["type", "method", "center"])[order].median()
+                           .rename(f"median_{order}"))
+        agg = agg.reset_index()
+        agg.insert(3, "stat", stat)
+        out_csv = os.path.join(results_folder, "median_center_composition.csv")
+        agg.to_csv(out_csv, index=False)
+
+        # ---- figure ----
+        shown = df if centers == "all" else df[df["type"] == centers]
+        agg_shown = agg if centers == "all" else agg[agg["type"] == centers]
+        if centers == "all":
+            # one bar per (method, center): aggregate across types for the drawing
+            g = comp.groupby(["method", "center"])[nucs].agg(stat)
+            agg_shown = (g.div(g.sum(axis=1), axis=0) * 100.0).reset_index()
+        if shown.empty:
+            raise ValueError(f"median center composition: no rows with type={centers!r} in {csv_path}")
+
+        if order in shown.columns:
+            center_order = list(shown.groupby("center")[order].median()
+                                .sort_values(ascending=False).index)
+        else:
+            center_order = sorted(agg_shown["center"].unique())
+
+        method_order = ["greedy_rl", "boltzmann_rl", "genetic_algorithm", "knowledge_based"]
+        method_labels = {"greedy_rl": "Greedy", "boltzmann_rl": "Boltzmann",
+                         "genetic_algorithm": "Genetic", "knowledge_based": "Knowledge"}
+        present_methods = list(agg_shown["method"].unique())
+        methods = [m for m in method_order if m in present_methods]
+        methods += sorted(m for m in present_methods if m not in method_order)
+        nuc_colors = {"A": "#E53935", "C": "#1E88E5", "G": "#43A047", "T": "#FDD835"}
+
+        # 13 in wide for up to ~40 bars (the T7 panel: 4 methods x 8 centers);
+        # wider, with vertical tick labels, when there are more (MT: 4 x 20).
+        n_bars = len(agg_shown)
+        fig, ax = plt.subplots(figsize=(max(13, 0.22 * n_bars), 6))
+        x, gap = 0.0, 1.2
+        xticks, xlabels, block_spans = [], [], []
+        for method in methods:
+            sub = agg_shown[agg_shown["method"] == method].set_index("center")
+            x_start = x
+            for c in [c for c in center_order if c in sub.index]:
+                bottom = 0.0
+                for nuc in nucs:
+                    ax.bar(x, sub.loc[c, nuc], bottom=bottom, width=0.8,
+                           color=nuc_colors[nuc], edgecolor="white", linewidth=0.3)
+                    bottom += sub.loc[c, nuc]
+                xticks.append(x)
+                xlabels.append(c)
+                x += 1.0
+            block_spans.append((method, x_start, x - 1.0))
+            x += gap
+        for mi, (method, xs, xe) in enumerate(block_spans):
+            if mi > 0:
+                ax.axvline(xs - gap / 2.0, color="0.6", linestyle="--", linewidth=1.0)
+            ax.text((xs + xe) / 2.0, 106, method_labels.get(method, method),
+                    ha="center", va="bottom", fontsize=13, fontweight="bold")
+        ax.set_xticks(xticks)
+        ax.set_xticklabels(xlabels, fontsize=9, rotation=90 if n_bars > 40 else 0)
+        ax.set_ylabel("Nucleotide %", fontsize=12)
+        ax.set_ylim(0, 114)
+        ax.set_yticks(range(0, 101, 20))
+        ax.set_xlim(-1, x)
+        for spine in ("top", "right"):
+            ax.spines[spine].set_visible(False)
+        ax.legend(handles=[Patch(facecolor=nuc_colors[n], label=n) for n in nucs],
+                  title="Nucleotide", loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False)
+        plt.tight_layout()
+        out_png = os.path.join(results_folder, "median_center_composition.png")
+        fig.savefig(out_png, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+        print(f"  Saved: median_center_composition.csv / .png "
+              f"({stat} per center, {len(methods)} methods, {len(center_order)} {centers} centers)")
+        return agg
+
+    def _rl_template_validation(self, cand_df, output_path, primase_label):
+        """
+        Bench validation of the RL-designed templates (thesis Fig 32). Ported
+        from scripts/make_validation_figure.py.
+
+        Inputs (config keys, both optional):
+            gel_densitometry_csv : per-lane densitometry, columns `label`, `long_au`
+                                   (long-product intensity, arbitrary units).
+            gel_panel_image      : pre-labelled gel picture, drawn as panel (a).
+        plus the candidates table already loaded by run_candidate_comparison
+        (Type, Rank, Center, RL_Median / Predicted_Score).
+
+        Lane matching is BY LABEL, not by row position. Convention of the
+        densitometry file: maximizers are labelled Top<Rank>; minimizers continue
+        the numbering, Worst<n_top + Rank> (Top1..Top8, Worst9..Worst12). Every
+        template must have exactly one lane and every Top*/Worst* lane must
+        belong to a template, otherwise this raises.
+
+        Predicted score per template = RL_Median when the candidates file has
+        it, else Predicted_Score (the minimizers have no RL_Median).
+
+        Writes rl_template_validation.csv, rl_template_validation_stats.csv and
+        rl_template_validation.png. Returns the per-template table, or None when
+        no densitometry file is configured.
+        """
+        dens_path = self.config.get("gel_densitometry_csv")
+        if not dens_path:
+            print("\n--- RL-template bench validation: skipped "
+                  "(no `gel_densitometry_csv` in the config for this primase) ---")
+            return None
+        print("\n--- RL-template bench validation (gel densitometry) ---")
+        if not os.path.exists(str(dens_path)):
+            raise FileNotFoundError(f"gel_densitometry_csv is configured but missing: {dens_path}")
+        dens = pd.read_csv(dens_path)
+        au_col = "long_au"
+        for col in ("label", au_col):
+            if col not in dens.columns:
+                raise ValueError(f"{dens_path} has no `{col}` column (found {list(dens.columns)})")
+        dens["label"] = dens["label"].astype(str).str.strip()
+        if dens["label"].duplicated().any():
+            raise ValueError(f"{dens_path}: duplicated lane labels "
+                             f"{sorted(dens.loc[dens['label'].duplicated(), 'label'])}")
+        au_by_label = dens.set_index("label")[au_col].astype(float)
+
+        cols = {c.lower(): c for c in cand_df.columns}
+        for needed in ("type", "rank", "center"):
+            if needed not in cols:
+                raise ValueError(f"candidates table has no `{needed}` column; "
+                                 f"cannot match templates to gel lanes")
+        c = pd.DataFrame({
+            "type": cand_df[cols["type"]].astype(str).str.upper(),
+            "rank_in_group": cand_df[cols["rank"]].astype(int),
+            "center": cand_df[cols["center"]].astype(str).str.upper(),
+        })
+        if "sequence" in cols:
+            c["sequence"] = cand_df[cols["sequence"]].values
+        nan = pd.Series(np.nan, index=cand_df.index)
+        rl_med = pd.to_numeric(cand_df[cols["rl_median"]], errors="coerce") if "rl_median" in cols else nan
+        pred = pd.to_numeric(cand_df[cols["predicted_score"]], errors="coerce") if "predicted_score" in cols else nan
+        c["predicted_rl_median"] = rl_med.where(rl_med.notna(), pred).values
+        c["predicted_source"] = np.where(rl_med.notna().values, "RL_Median", "Predicted_Score")
+        if c["predicted_rl_median"].isna().any():
+            raise ValueError("candidates table: a template has neither RL_Median nor Predicted_Score")
+
+        c["group"] = np.where(c["type"].isin(["TOP", "MAXIMIZE"]), "top",
+                     np.where(c["type"].isin(["WORST", "BOTTOM", "MINIMIZE"]), "worst", "other"))
+        c = c[c["group"] != "other"].copy()
+        for g in ("top", "worst"):
+            if c.loc[c["group"] == g, "rank_in_group"].duplicated().any():
+                raise ValueError(f"candidates table: duplicated Rank among {g.upper()} templates "
+                                 f"(one row per synthesized template is required)")
+        c = c.sort_values(["group", "rank_in_group"]).reset_index(drop=True)
+        n_top = int((c["group"] == "top").sum())
+        n_worst = int((c["group"] == "worst").sum())
+        c["lane_label"] = np.where(c["group"] == "top",
+                                   "Top" + c["rank_in_group"].astype(str),
+                                   "Worst" + (c["rank_in_group"] + n_top).astype(str))
+        absent = [l for l in c["lane_label"] if l not in au_by_label.index]
+        if absent:
+            raise ValueError(f"{dens_path}: no lane labelled {absent} "
+                             f"(labels present: {list(au_by_label.index)})")
+        template_like = [l for l in au_by_label.index if re.fullmatch(r"(Top|Worst)\d+", l)]
+        unmatched = sorted(set(template_like) - set(c["lane_label"]))
+        if unmatched:
+            raise ValueError(f"{dens_path}: lanes {unmatched} match no template in the candidates table")
+        c["measured_long_au"] = au_by_label.reindex(c["lane_label"]).values
+        c["template"] = c["lane_label"]
+        out_cols = ["template", "center", "group", "rank_in_group", "predicted_rl_median",
+                    "predicted_source", "measured_long_au"] + (["sequence"] if "sequence" in c.columns else [])
+        table = c[out_cols].copy()
+        table.to_csv(os.path.join(output_path, "rl_template_validation.csv"), index=False)
+
+        # ---- statistics (all computed, nothing typed in) ----
+        top = table.loc[table["group"] == "top", "measured_long_au"].to_numpy(float)
+        worst = table.loc[table["group"] == "worst", "measured_long_au"].to_numpy(float)
+        if len(top) < 2 or len(worst) < 2:
+            raise ValueError(f"need >=2 top and >=2 worst templates, got {len(top)} and {len(worst)}")
+        top_mean, worst_mean = float(top.mean()), float(worst.mean())
+        ratio = top_mean / worst_mean
+        # One-sided: the directional hypothesis is predicted-top > predicted-worst
+        # (this is the p reported in the thesis). The two-sided p is saved too.
+        u_stat, p_greater = mannwhitneyu(top, worst, alternative="greater")
+        _, p_two = mannwhitneyu(top, worst, alternative="two-sided")
+        rho, p_rho = spearmanr(table["predicted_rl_median"], table["measured_long_au"])
+        stats_rows = [
+            ("n_top", n_top, "templates in the predicted-top group"),
+            ("n_worst", n_worst, "templates in the predicted-worst group"),
+            ("top_mean_long_au", top_mean, "mean long-product intensity, AU"),
+            ("worst_mean_long_au", worst_mean, "mean long-product intensity, AU"),
+            ("top_over_worst_ratio", ratio, "top_mean / worst_mean"),
+            ("mwu_U", float(u_stat), "Mann-Whitney U statistic of the top group"),
+            ("mwu_p_one_sided_greater", float(p_greater), "alternative: top > worst"),
+            ("mwu_p_two_sided", float(p_two), "alternative: top != worst"),
+            ("spearman_rho", float(rho), "predicted RL median vs measured long AU, all templates"),
+            ("spearman_p_two_sided", float(p_rho), ""),
+            ("spearman_n", int(len(table)), ""),
+        ]
+        # dtype=object keeps the counts as integers and the floats at full precision
+        pd.DataFrame(stats_rows, columns=["metric", "value", "note"], dtype=object).to_csv(
+            os.path.join(output_path, "rl_template_validation_stats.csv"), index=False)
+        print(f"  Top {n_top} mean = {top_mean:,.0f} AU | Worst {n_worst} mean = {worst_mean:,.0f} AU | "
+              f"ratio = {ratio:.2f}x")
+        print(f"  Mann-Whitney U = {u_stat:.1f}, p = {p_greater:.4g} (one-sided, top > worst); "
+              f"p = {p_two:.4g} (two-sided)")
+        print(f"  Spearman rho = {rho:+.3f}, p = {p_rho:.4g} (n = {len(table)})")
+
+        # ---- figure: (a) gel image if available, (b) AU per lane, (c) predicted vs measured ----
+        from matplotlib.patches import Patch
+        GRAY, TEAL, ORANGE, INK, GRID = "#888888", "#2E86AA", "#E67F22", "#162032", "#DDDDDD"
+        image_path = self.config.get("gel_panel_image")
+        gel = None
+        if image_path and os.path.exists(str(image_path)):
+            gel = plt.imread(str(image_path))
+        elif image_path:
+            print(f"  NOTE: gel_panel_image not found at {image_path}; drawing panels (b) and (c) only")
+        if gel is not None:
+            fig = plt.figure(figsize=(16, 6.05))
+            gs = fig.add_gridspec(1, 3, width_ratios=[0.72, 1.1, 1.1], wspace=0.26,
+                                  left=0.02, right=0.99, top=0.90, bottom=0.13)
+            ax_a = fig.add_subplot(gs[0])
+            ax_a.imshow(gel, aspect="auto")
+            ax_a.axis("off")
+            ax_b, ax_c = fig.add_subplot(gs[1]), fig.add_subplot(gs[2])
+        else:
+            fig, (ax_b, ax_c) = plt.subplots(1, 2, figsize=(12.5, 6.05))
+            fig.subplots_adjust(left=0.07, right=0.99, top=0.90, bottom=0.13, wspace=0.24)
+
+        # panel (b): every lane of the densitometry file, in file order
+        short = {l: ("T" if g == "top" else "W") + re.sub(r"\D", "", l)
+                 for l, g in zip(table["template"], table["group"])}
+        group_of = dict(zip(table["template"], table["group"]))
+        lane_labels = list(au_by_label.index)
+        lane_k = au_by_label.to_numpy(float) / 1000.0
+        colours = [TEAL if group_of.get(l) == "top" else ORANGE if group_of.get(l) == "worst" else GRAY
+                   for l in lane_labels]
+        xpos = np.arange(len(lane_labels))
+        ax_b.bar(xpos, lane_k, color=colours, edgecolor="#1c1c1c", linewidth=0.8, width=0.72)
+        ax_b.set_xticks(xpos)
+        ax_b.set_xticklabels([short.get(l, l) for l in lane_labels], fontsize=10)
+        ax_b.set_ylim(0, lane_k.max() * 1.32)
+        ax_b.set_xlabel("Template (gel lane)", fontsize=12)
+        ax_b.set_ylabel("Long-product intensity (k a.u.)", fontsize=12)
+        ax_b.set_title("Per-template long-product synthesis", fontsize=13, fontweight="bold", color=INK)
+        ax_b.yaxis.grid(True, color=GRID, linewidth=0.8)
+        ax_b.set_axisbelow(True)
+        for g, colour, mean_au in (("top", TEAL, top_mean), ("worst", ORANGE, worst_mean)):
+            idx = [i for i, l in enumerate(lane_labels) if group_of.get(l) == g]
+            ax_b.hlines(mean_au / 1000.0, min(idx) - 0.5, max(idx) + 0.5, color=colour, ls="--", lw=2.2)
+        ax_b.text(0.5, 0.95, f"{ratio:.1f}x higher in Top {n_top}", transform=ax_b.transAxes,
+                  ha="center", va="top", fontsize=15, fontweight="bold", color=INK)
+        ax_b.text(0.5, 0.875, f"Mann-Whitney U, one-sided p = {p_greater:.3f}", transform=ax_b.transAxes,
+                  ha="center", va="top", fontsize=11, color=INK)
+        ax_b.legend(handles=[
+            Patch(fc=GRAY, ec="#1c1c1c", label="Controls"),
+            Patch(fc=TEAL, ec="#1c1c1c", label=f"Top {n_top} (mean {top_mean / 1000:.0f}k)"),
+            Patch(fc=ORANGE, ec="#1c1c1c", label=f"Worst {n_worst} (mean {worst_mean / 1000:.0f}k)"),
+        ], loc="upper right", bbox_to_anchor=(1.0, 0.80), fontsize=9.5, framealpha=0.95)
+
+        # panel (c): predicted score vs measured intensity
+        for g, colour, lab in (("top", TEAL, f"Top {n_top}"), ("worst", ORANGE, f"Worst {n_worst}")):
+            sub = table[table["group"] == g]
+            ax_c.scatter(sub["predicted_rl_median"], sub["measured_long_au"] / 1000.0, s=130,
+                         color=colour, edgecolor="#123", zorder=3, label=lab)
+            # templates of a group sit close together: stagger the labels around the points
+            offsets = [(8, 5), (-9, 5), (8, -11), (-9, -11)]
+            for i, (_, r) in enumerate(sub.sort_values("measured_long_au").iterrows()):
+                dx, dy = offsets[i % len(offsets)]
+                ax_c.annotate(f"{short[r['template']]} {r['center']}",
+                              (r["predicted_rl_median"], r["measured_long_au"] / 1000.0),
+                              textcoords="offset points", xytext=(dx, dy), fontsize=8.5,
+                              color=colour, ha="left" if dx > 0 else "right")
+        xs_all = table["predicted_rl_median"].to_numpy(float)
+        ys_all = table["measured_long_au"].to_numpy(float) / 1000.0
+        slope, intercept = np.polyfit(xs_all, ys_all, 1)
+        pad = 0.08 * (xs_all.max() - xs_all.min())
+        x_line = np.linspace(xs_all.min() - pad, xs_all.max() + pad, 50)
+        ax_c.plot(x_line, slope * x_line + intercept, "--", color="#999999", lw=1.6, zorder=1)
+        ax_c.set_xlabel("Predicted RL median binding score", fontsize=12)
+        ax_c.set_ylabel("Long-product intensity (k a.u.)", fontsize=12)
+        ax_c.set_title("Model prediction vs gel quantification", fontsize=13, fontweight="bold", color=INK)
+        ax_c.grid(True, color=GRID, linewidth=0.8)
+        ax_c.set_axisbelow(True)
+        ax_c.text(0.30, 0.62, f"Spearman rho = {rho:+.3f}\np = {p_rho:.3f}  (n = {len(table)})",
+                  transform=ax_c.transAxes, fontsize=11, fontweight="bold", color=INK,
+                  bbox=dict(boxstyle="round,pad=0.4", fc="#FFFDE7", ec="#D4C97A"))
+        ax_c.legend(loc="upper left", fontsize=10, framealpha=0.95)
+        panel_axes = [ax_b, ax_c]
+        for ax, tag in zip(panel_axes, ("(B)", "(C)")):   # the gel image carries its own "(A)"
+            for s in ("top", "right"):
+                ax.spines[s].set_visible(False)
+            ax.text(-0.07, 1.02, tag, transform=ax.transAxes, fontsize=16, fontweight="bold",
+                    color=INK, ha="left", va="bottom")
+        fig.savefig(os.path.join(output_path, "rl_template_validation.png"), dpi=200)
+        plt.close(fig)
+        print("  Saved: rl_template_validation.csv, rl_template_validation_stats.csv, "
+              "rl_template_validation.png" + ("" if gel is not None else " (no gel panel)"))
+        return table
+
+    def _eda_vs_rl_rerank(self, bench_df, output_path, primase_label, center_slice=(15, 18),
+                          robust_max_abs_delta=5):
+        """
+        EDA rank vs RL outcome for the synthesized maximizer templates
+        (thesis Table 5 and Fig 31).
+
+        Computed from data only:
+            EDA rank  - rank (1 = best) of the central trinucleotide by MEAN
+                        binding score over all training probes with that center,
+                        among every center present in the training data.
+            RL rank   - rank (1 = best) of the template's predicted RL median
+                        among the synthesized top templates.
+            delta     - EDA rank minus RL rank (positive = moved up under RL).
+            measured  - long-product AU from the gel densitometry.
+            gc_step   - center contains the strict 5'-GC-3' dinucleotide.
+            class     - thesis Table 5 caption rule: |delta| <= 5 -> robust,
+                        |delta| >= 6 -> flanking-rescuable
+                        (`robust_max_abs_delta` is that cutoff).
+
+        `bench_df` is the table returned by _rl_template_validation.
+        Writes eda_vs_rl_rerank.csv and eda_vs_rl_rerank.png.
+        """
+        from matplotlib.lines import Line2D
+
+        print("\n--- EDA rank vs RL outcome for the synthesized templates ---")
+        cs, ce = center_slice
+        centers = self.data["Sequence"].astype(str).str.upper().str[cs:ce]
+        eda = (self.data.groupby(centers.values)["score"].agg(["mean", "size"])
+               .sort_values("mean", ascending=False))
+        eda["eda_rank"] = np.arange(1, len(eda) + 1)
+
+        top = bench_df[bench_df["group"] == "top"].copy()
+        if top["center"].duplicated().any():
+            raise ValueError("EDA-vs-RL re-rank needs one synthesized top template per center")
+        unknown = [c for c in top["center"] if c not in eda.index]
+        if unknown:
+            raise ValueError(f"centers {unknown} of the synthesized templates do not occur at "
+                             f"positions {cs}:{ce} of the training probes")
+        top["rl_rank"] = top["predicted_rl_median"].rank(ascending=False, method="first").astype(int)
+        top["eda_rank"] = eda["eda_rank"].reindex(top["center"]).values
+        top["eda_mean_binding"] = eda["mean"].reindex(top["center"]).values
+        top["eda_n_probes"] = eda["size"].reindex(top["center"]).values
+        top["delta_rank"] = top["eda_rank"] - top["rl_rank"]
+        top["gc_step"] = top["center"].str.contains("GC")
+        top["measured_kau"] = top["measured_long_au"] / 1000.0
+        top["class"] = np.where(top["delta_rank"].abs() <= robust_max_abs_delta,
+                                "robust", "flanking-rescuable")
+        top = top.sort_values("rl_rank").reset_index(drop=True)
+        table = top[["rl_rank", "template", "center", "gc_step", "eda_rank", "eda_mean_binding",
+                     "eda_n_probes", "predicted_rl_median", "delta_rank", "measured_long_au",
+                     "measured_kau", "class"]].rename(columns={"predicted_rl_median": "rl_median"})
+        table.to_csv(os.path.join(output_path, "eda_vs_rl_rerank.csv"), index=False)
+        for _, r in table.iterrows():
+            print(f"  RL #{r['rl_rank']} {r['center']}: EDA #{r['eda_rank']} "
+                  f"(mean {r['eda_mean_binding']:.4f}), delta {r['delta_rank']:+d}, "
+                  f"{r['measured_kau']:.0f} kAU, {r['class']}")
+
+        # ---- slopegraph ----
+        NAVY, SLATE, FADE = "#162032", "#5B6B82", "#C8CFD8"
+        class_colour = {"robust": "#2E86AA", "flanking-rescuable": "#27AE60"}
+        FLAG = "#C0392B"
+        n_show = int(table["eda_rank"].max())          # left column runs down to the lowest tested center
+        eda_shown = list(eda.index[:n_show])
+        tested = table.set_index("center")
+        flagship = table.loc[table["measured_long_au"].idxmax(), "center"]   # highest measured AU
+
+        fig, ax = plt.subplots(figsize=(11.0, max(5.6, 0.29 * n_show)))
+        ax.set_xlim(0, 1)
+        ax.set_ylim(-n_show - 1.2, 1.9)
+        ax.axis("off")
+        left_x, right_x = 0.055, 0.60
+        y_left = {c: -(i + 1) for i, c in enumerate(eda_shown)}
+        # same vertical scale on both sides, so a rising line = a rank gained under RL
+        y_right = {r["center"]: -int(r["rl_rank"]) for _, r in table.iterrows()}
+
+        ax.text(left_x, 1.0, "EDA rank", fontsize=13, fontweight="bold", color=NAVY, ha="left")
+        ax.text(left_x, 0.15, "by mean PBM binding of the center", fontsize=10.5, color=SLATE, ha="left")
+        ax.text(right_x, 1.0, "Lab outcome", fontsize=13, fontweight="bold", color=NAVY, ha="left")
+        ax.text(right_x, 0.15, "RL median rank, measured long-product AU", fontsize=10.5,
+                color=SLATE, ha="left")
+
+        def colour_of(center):
+            return FLAG if center == flagship else class_colour[tested.loc[center, "class"]]
+
+        for center, y in y_left.items():
+            chosen = center in tested.index
+            ax.text(left_x + 0.075, y, f"#{eda_shown.index(center) + 1:<2d} {center}", fontsize=11.5,
+                    va="center", ha="right", color=colour_of(center) if chosen else SLATE,
+                    fontweight="bold" if center == flagship else "normal")
+            if not chosen:
+                ax.plot([left_x + 0.085, left_x + 0.155], [y, y], color=FADE, lw=0.9, ls=":", zorder=1)
+        for _, r in table.iterrows():
+            center = r["center"]
+            is_flag = center == flagship
+            ax.plot([left_x + 0.085, right_x - 0.012], [y_left[center], y_right[center]],
+                    color=colour_of(center), lw=3.4 if is_flag else 1.8, zorder=3 if is_flag else 2,
+                    solid_capstyle="round")
+            ax.text(right_x, y_right[center],
+                    f"{center}  ->  #{r['rl_rank']},  {r['measured_kau']:.0f}k AU  ({r['delta_rank']:+d})",
+                    fontsize=11.5, va="center", ha="left", color=colour_of(center),
+                    fontweight="bold" if is_flag else "normal")
+
+        flag_row = tested.loc[flagship]
+        handles = [
+            Line2D([], [], color=FLAG, lw=3.4,
+                   label=f"{flagship}: highest measured AU (EDA #{flag_row['eda_rank']}, RL #{flag_row['rl_rank']})"),
+            Line2D([], [], color=class_colour["robust"], lw=1.8,
+                   label=f"Robust (|rank change| <= {robust_max_abs_delta})"),
+            Line2D([], [], color=class_colour["flanking-rescuable"], lw=1.8,
+                   label=f"Flanking-rescuable (|rank change| > {robust_max_abs_delta})"),
+            Line2D([], [], color=FADE, lw=0.9, ls=":",
+                   label=f"{n_show - len(table)} centers not synthesized"),
+        ]
+        ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.09), ncol=2,
+                  frameon=False, fontsize=10, handlelength=2.4, columnspacing=1.8, labelcolor=SLATE)
+        fig.savefig(os.path.join(output_path, "eda_vs_rl_rerank.png"), dpi=200,
+                    bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        print("  Saved: eda_vs_rl_rerank.csv, eda_vs_rl_rerank.png")
+        return table
 
     # Update the run_all_flows method to include the missing flows
 

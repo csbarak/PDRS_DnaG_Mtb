@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import re
+import yaml
 from sklearn.pipeline import Pipeline
 from scipy.stats import mannwhitneyu, spearmanr
 from scipy import stats
@@ -27,6 +28,219 @@ from scipy import stats
 
 class ValidationWorkflowsMixin:
     """Mixin providing validation workflow methods for SequenceAnalysisManager."""
+
+    # Position of the central k-mer inside a probe. Must stay identical to
+    # `mid_pos` in src/analysis/MidSequenceKmerAnalysis.py (the `eda` flow).
+    _CENTER_START = 15
+
+    def _plot_all_centers_heatmap(self, output_path, primase_label):
+        """
+        Thesis SI figure "all 64 central trinucleotides ranked by mean binding".
+
+        Computes the per-center table (mean, sd, n) directly from the loaded
+        training data and writes:
+          - all_centers_ranked64.csv
+          - center_trinuc_all64.png
+
+        "GC step" uses the STRICT definition: the center contains a 5'-GC-3'
+        dinucleotide (8 of the 64 trinucleotides). CG-containing centers are
+        NOT starred.
+
+        Returns the table (DataFrame) or None if it could not be built.
+        """
+        data = getattr(self, "data", None)
+        seq_col = self.config.get("sequence_column", "Sequence")
+        score_col = "score"
+        if data is None or seq_col not in data.columns or score_col not in data.columns:
+            cols = None if data is None else list(data.columns)
+            print(f"ERROR: all-centers heatmap needs training data with '{seq_col}' and "
+                  f"'{score_col}' columns (found: {cols}). Skipping center_trinuc_all64.png.")
+            return None
+
+        k = int((self.config.get("eda") or {}).get("mid_kmer_size", 3))
+        start = self._CENTER_START
+        seqs = data[seq_col].astype(str).str.upper()
+        long_enough = seqs.str.len() >= start + k
+        if not long_enough.any():
+            print(f"ERROR: all-centers heatmap: no sequence is long enough for a center at "
+                  f"[{start}:{start + k}]. Skipping center_trinuc_all64.png.")
+            return None
+        if not long_enough.all():
+            print(f"  WARNING: {int((~long_enough).sum())} sequences shorter than {start + k} nt "
+                  f"were left out of the all-centers table")
+
+        work = pd.DataFrame({
+            'center': seqs[long_enough].str[start:start + k],
+            'score': pd.to_numeric(data.loc[long_enough, score_col], errors='coerce'),
+        }).dropna(subset=['score'])
+        table = (work.groupby('center')['score']
+                 .agg(mean='mean', sd='std', n='count')
+                 .sort_values('mean', ascending=False, kind='mergesort')
+                 .reset_index())
+        if len(table) == 0:
+            print("ERROR: all-centers heatmap: no usable rows. Skipping center_trinuc_all64.png.")
+            return None
+        table.insert(0, 'rank', range(1, len(table) + 1))
+        table['gc_step'] = table['center'].str.contains('GC')
+        table.to_csv(os.path.join(output_path, 'all_centers_ranked64.csv'), index=False)
+
+        n_rows = len(table)
+        vals = table['mean'].values.reshape(-1, 1)
+        fig, ax = plt.subplots(figsize=(6.2, 0.22 * n_rows + 0.8))
+        im = ax.imshow(vals, cmap='RdBu_r', aspect='auto', vmin=vals.min(), vmax=vals.max())
+        ax.set_yticks(range(n_rows))
+        ax.set_yticklabels([f"{c}{'*' if g else ''}" for c, g in zip(table['center'], table['gc_step'])],
+                           fontsize=7, fontfamily='monospace')
+        ax.set_xticks([])
+        ax.grid(False)
+        # White text on the saturated ends of the colormap, black in the pale middle.
+        mid = (vals.min() + vals.max()) / 2.0
+        half = max((vals.max() - vals.min()) / 2.0, 1e-12)
+        for i, row in enumerate(table.itertuples(index=False)):
+            sd_txt = 'nan' if pd.isna(row.sd) else f"{row.sd:.2f}"
+            ax.text(0.0, i, f"{row.mean:.3f}   sd {sd_txt}   n {int(row.n)}",
+                    ha='center', va='center', fontsize=6,
+                    color='white' if abs(row.mean - mid) / half > 0.6 else 'black')
+        n_gc = int(table['gc_step'].sum())
+        ax.set_title(f"{primase_label}: all {n_rows} central trinucleotides ranked by mean binding\n"
+                     f"(* = center contains a 5'-GC-3' step, {n_gc} centers)", fontsize=9)
+        cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+        cbar.set_label('Mean binding score', fontsize=8)
+        cbar.ax.tick_params(labelsize=7)
+        fig.tight_layout()
+        fig.savefig(os.path.join(output_path, 'center_trinuc_all64.png'), dpi=200, bbox_inches='tight')
+        plt.close(fig)
+
+        gc_ranks = table.loc[table['gc_step'], 'rank'].tolist()
+        print(f"  Saved: all_centers_ranked64.csv, center_trinuc_all64.png "
+              f"({n_rows} centers; top 5: {', '.join(table['center'].head(5))}; "
+              f"ranks of the {n_gc} GC-step centers: {gc_ranks})")
+        return table
+
+    def _plot_rl_centers_per_motif(self, exp_df, centers, output_path, primase_label):
+        """
+        Thesis SI figure "per-motif PBM and activity for the RL top centers".
+
+        For every candidate center (given in candidate-rank order) take the
+        experimental oligos that contain it as a substring ANYWHERE in the
+        sequence, and show their binding (left) and activity (right, if the
+        experimental file has an activity column) as box + strip plots.
+        Reference lines are the mean and median over ALL experimental oligos.
+
+        Centers are shown in two groups: those containing a strict 5'-GC-3'
+        step first, the rest after, each group in candidate-rank order.
+
+        Writes rl_top8_per_motif.csv (one row per motif plus an "ALL" row) and
+        rl_top8_per_motif.png. Returns the summary DataFrame, or None.
+        """
+        from matplotlib.patches import Patch
+
+        if not centers:
+            print("  WARNING: no candidate centers; per-motif figure not produced")
+            return None
+
+        seqs = exp_df['sequence'].astype(str).str.upper()
+        has_activity = 'activity' in exp_df.columns
+        binding = exp_df['binding']
+        activity = pd.to_numeric(exp_df['activity'], errors='coerce') if has_activity else None
+
+        def n_occurrences(seq, motif):
+            return sum(1 for i in range(len(seq) - len(motif) + 1) if seq[i:i + len(motif)] == motif)
+
+        ordered = [c for c in centers if 'GC' in c] + [c for c in centers if 'GC' not in c]
+        n_total = len(exp_df)
+        rows, masks = [], {}
+        for motif in ordered:
+            mask = seqs.apply(lambda s: motif in s)
+            masks[motif] = mask
+            row = {
+                'motif': motif,
+                'group': 'GC-step' if 'GC' in motif else 'no GC step',
+                'n_oligos': int(mask.sum()),
+                'k_occurrences': int(seqs.apply(lambda s: n_occurrences(s, motif)).sum()),
+                'fraction_of_oligos': mask.sum() / n_total,
+                'pbm_mean': binding[mask].mean(),
+                'pbm_median': binding[mask].median(),
+            }
+            if has_activity:
+                row['au_mean'] = activity[mask].mean()
+                row['au_median'] = activity[mask].median()
+            rows.append(row)
+        all_row = {
+            'motif': 'ALL', 'group': 'all oligos', 'n_oligos': n_total,
+            'k_occurrences': np.nan, 'fraction_of_oligos': 1.0,
+            'pbm_mean': binding.mean(), 'pbm_median': binding.median(),
+        }
+        if has_activity:
+            all_row['au_mean'] = activity.mean()
+            all_row['au_median'] = activity.median()
+        summary = pd.DataFrame(rows + [all_row])
+        summary.to_csv(os.path.join(output_path, 'rl_top8_per_motif.csv'), index=False)
+
+        panels = [('PBM binding score', binding, 'PBM binding distribution (per candidate center motif)')]
+        if has_activity:
+            panels.append(('Activity (AU)', activity, 'Activity distribution (per candidate center motif)'))
+
+        color_gc, color_other = '#6FA8C7', '#F0A868'
+        dot_gc, dot_other = '#2E86AB', '#E67E22'
+        rng = np.random.default_rng(0)  # local generator: jitter only, global RNG untouched
+
+        fig, axes = plt.subplots(1, len(panels), figsize=(7.5 * len(panels), 6.2), squeeze=False)
+        for ax, (ylabel, values, title) in zip(axes[0], panels):
+            for pos, motif in enumerate(ordered):
+                vals = values[masks[motif]].dropna().values
+                is_gc = 'GC' in motif
+                if len(vals) > 0:
+                    bp = ax.boxplot([vals], positions=[pos], widths=0.55, patch_artist=True,
+                                    showfliers=False, medianprops=dict(color='black', linewidth=1.6))
+                    for box in bp['boxes']:
+                        box.set_facecolor(color_gc if is_gc else color_other)
+                        box.set_alpha(0.65)
+                    ax.scatter(pos + rng.uniform(-0.16, 0.16, size=len(vals)), vals, s=22, zorder=3,
+                               color=dot_gc if is_gc else dot_other, edgecolors='black', linewidths=0.4)
+            ax.axhline(values.median(), color='gray', linestyle='--', linewidth=1.2,
+                       label=f'All-{n_total} median = {values.median():.0f}')
+            ax.axhline(values.mean(), color='#C0392B', linestyle='-', linewidth=1.4,
+                       label=f'All-{n_total} mean = {values.mean():.0f}')
+            ax.set_xticks(range(len(ordered)))
+            ax.set_xticklabels([f"{m}\nn={int(masks[m].sum())}\nk={int(r['k_occurrences'])}"
+                                for m, r in zip(ordered, rows)], fontsize=9)
+            ax.set_xlim(-0.6, len(ordered) - 0.4)
+            ax.set_ylabel(ylabel, fontsize=11)
+            ax.set_title(title, fontsize=12)
+            ax.grid(axis='y', alpha=0.3)
+            ax.grid(axis='x', visible=False)
+            ax.legend(fontsize=9, framealpha=0.9)
+
+        gc_list = [m for m in ordered if 'GC' in m]
+        other_list = [m for m in ordered if 'GC' not in m]
+        handles = []
+        if gc_list:
+            handles.append(Patch(facecolor=color_gc, alpha=0.65,
+                                 label=f"Center with a 5'-GC-3' step ({', '.join(gc_list)})"))
+        if other_list:
+            handles.append(Patch(facecolor=color_other, alpha=0.65,
+                                 label=f"Center without a GC step ({', '.join(other_list)})"))
+        fig.suptitle(f"{primase_label}: top-{len(ordered)} candidate centers in the {n_total} "
+                     f"experimental oligos, binding and activity per motif", fontsize=13)
+        fig.legend(handles=handles, loc='upper center', ncol=2, frameon=False, fontsize=10,
+                   bbox_to_anchor=(0.5, 0.95))
+        fig.text(0.5, 0.005, f"n = oligos containing the motif (anywhere); k = total occurrences "
+                             f"across the {n_total}-oligo set.",
+                 ha='center', fontsize=9, style='italic', color='dimgray')
+        fig.tight_layout(rect=(0, 0.03, 1, 0.90))
+        fig.savefig(os.path.join(output_path, 'rl_top8_per_motif.png'), dpi=300, bbox_inches='tight')
+        plt.close(fig)
+
+        best = summary.iloc[:-1].sort_values('pbm_mean', ascending=False).iloc[0]
+        msg = (f"  Saved: rl_top8_per_motif.csv, rl_top8_per_motif.png | all-{n_total} PBM "
+               f"mean={binding.mean():,.1f} median={binding.median():,.1f}")
+        if has_activity:
+            msg += f" | AU mean={activity.mean():.1f} median={activity.median():.1f}"
+        msg += (f" | highest mean PBM: {best['motif']} ({best['pbm_mean']:,.1f}, n={int(best['n_oligos'])})"
+                f" | min share of oligos per motif: {summary['fraction_of_oligos'].iloc[:-1].min():.1%}")
+        print(msg)
+        return summary
 
     def run_center_validation(self, compare_config=None, verbose=True):
         """
@@ -125,6 +339,16 @@ class ValidationWorkflowsMixin:
         plt.savefig(os.path.join(output_path, 'all_centers_ranked.png'), dpi=300, bbox_inches='tight')
         plt.close()
         print(f"  Saved: all_centers_ranked.png — Top: {top_center['mid_kmer']} ({top_center['mean']:.3f}), gap={gap_pct:.1f}%")
+
+        # ===== PLOT 1B: ALL CENTERS HEATMAP WITH MEAN / SD / N (from training data) =====
+        # Plot 1 above is a bar chart of the means only; this one is the annotated
+        # ranked heatmap (mean, sd, n per row, GC-step rows starred).
+        print("\n--- Plot 1B: All Centers Ranked Heatmap (mean, sd, n) ---")
+        try:
+            self._plot_all_centers_heatmap(output_path, primase_label)
+        except Exception as e:
+            plt.close('all')
+            print(f"ERROR: all-centers heatmap failed: {type(e).__name__}: {e}")
 
         # ===== PLOT 2: TOP-10 CENTERS WITH ENRICHMENT =====
         print("\n--- Plot 2: Top-10 Centers with Enrichment ---")
@@ -304,13 +528,25 @@ class ValidationWorkflowsMixin:
                     plt.close()
                     print("  Saved: cross_primase_comparison.png/svg")
                 else:
-                    print(f"  WARNING: Comparison center stats not found at {compare_center_path}")
+                    print(f"ERROR: cross-primase comparison not produced: comparison center stats "
+                          f"not found at {compare_center_path} (run --flow eda for that primase first)")
             except Exception as e:
-                print(f"  ERROR loading comparison primase: {e}")
+                plt.close('all')
+                print(f"ERROR: cross-primase comparison not produced: {type(e).__name__}: {e}")
         else:
             print("\n--- Plot 4: Cross-Primase Comparison (skipped — no compare_config) ---")
 
         # ===== PLOT 5: RL SEQUENCE COMPOSITION =====
+        if rl_df is not None:
+            missing_rl_cols = [c for c in ('group', 'sequence') if c not in rl_df.columns]
+            if missing_rl_cols:
+                print(f"ERROR: RL composition plot not produced: {rl_path} lacks column(s) "
+                      f"{missing_rl_cols} ('group' may also be named 'type'). "
+                      f"Found: {list(rl_df.columns)}")
+                rl_df = None
+            elif len(rl_df) == 0:
+                print(f"  WARNING: {rl_path} has no rows. Skipping composition plot.")
+                rl_df = None
         if rl_df is not None:
             print("\n--- Plot 5: RL Sequence Composition ---")
             top_rl = rl_df[rl_df['group'].str.upper() == 'TOP'].copy()
@@ -449,14 +685,46 @@ class ValidationWorkflowsMixin:
             cand_df = cand_df.rename(columns={'type': 'Type'})
         if 'center' in cand_df.columns and 'Center' not in cand_df.columns:
             cand_df = cand_df.rename(columns={'center': 'Center'})
+        # Also accept 'group'/'Group' as the type column (as run_center_validation does)
+        if 'Type' not in cand_df.columns:
+            for alt in ('group', 'Group', 'TYPE'):
+                if alt in cand_df.columns:
+                    cand_df = cand_df.rename(columns={alt: 'Type'})
+                    break
         print(f"Loaded candidates: {len(cand_df)} sequences")
 
+        if 'Center' not in cand_df.columns:
+            print(f"ERROR: Candidates CSV must have a 'Center' (or 'center') column. "
+                  f"Found: {list(cand_df.columns)}")
+            return None
+        if len(cand_df) == 0:
+            print(f"ERROR: Candidates CSV has no rows: {candidates_csv}")
+            return None
+
+        # Experimental rows must have a sequence and a numeric binding value
+        exp_df['binding'] = pd.to_numeric(exp_df['binding'], errors='coerce')
+        usable = exp_df['sequence'].notna() & exp_df['binding'].notna()
+        if not usable.all():
+            print(f"  WARNING: dropping {int((~usable).sum())} experimental rows with missing "
+                  f"sequence or non-numeric binding")
+            exp_df = exp_df[usable].reset_index(drop=True)
+        if len(exp_df) == 0:
+            print(f"ERROR: Experimental CSV has no usable rows (sequence + numeric binding): {experimental_csv}")
+            return None
+
         # Get TOP candidate centers
-        top_mask = cand_df['Type'].str.upper().isin(['TOP', 'MAXIMIZE'])
+        if 'Type' in cand_df.columns:
+            top_mask = cand_df['Type'].astype(str).str.upper().isin(['TOP', 'MAXIMIZE'])
+        else:
+            print("  WARNING: candidates file has no 'Type'/'group' column; using ALL candidates as TOP")
+            top_mask = pd.Series(True, index=cand_df.index)
         if top_mask.sum() == 0:
-            top_mask = pd.Series([True] * len(cand_df))  # use all if no type column
+            top_mask = pd.Series(True, index=cand_df.index)  # use all if no TOP/MAXIMIZE rows
         top_centers = sorted(cand_df.loc[top_mask, 'Center'].unique())
         print(f"TOP candidate centers: {top_centers}")
+        # Same centers in candidate-file (rank) order, for the per-motif figure
+        top_centers_ranked = list(dict.fromkeys(
+            str(c).strip().upper() for c in cand_df.loc[top_mask, 'Center'] if pd.notna(c)))
 
         primase_label = self._run_tag().replace("primase_", "").replace("_train_data", "").upper().replace("_", " ")
 
@@ -486,8 +754,22 @@ class ValidationWorkflowsMixin:
 
         # ===== PLOT 1: DENSITY ACROSS BINDING QUARTILES =====
         print("\n--- Plot 1: Center Density vs Binding Quartiles ---")
-        exp_df['binding_quartile'] = pd.qcut(exp_df['binding'], 4, labels=['Q1\n(Low)', 'Q2', 'Q3', 'Q4\n(High)'])
+        quartile_labels = ['Q1\n(Low)', 'Q2', 'Q3', 'Q4\n(High)']
+        try:
+            exp_df['binding_quartile'] = pd.qcut(exp_df['binding'], 4, labels=quartile_labels)
+        except ValueError as e:
+            # Tied binding values can make the quartile edges non-unique; rank first to break ties.
+            print(f"  WARNING: binding quartiles not unique ({e}); falling back to rank-based quartiles")
+            try:
+                exp_df['binding_quartile'] = pd.qcut(exp_df['binding'].rank(method='first'), 4,
+                                                     labels=quartile_labels)
+            except ValueError as e2:
+                print(f"ERROR: cannot split {len(exp_df)} experimental oligos into binding quartiles: {e2}")
+                return None
         quartile_means = exp_df.groupby('binding_quartile', observed=True)['top_density'].mean()
+        if len(quartile_means) != 4:
+            # Too few oligos to fill every quartile: keep 4 bars, empty ones as NaN
+            quartile_means = quartile_means.reindex(quartile_labels)
 
         # Mann-Whitney: Q4 vs Q1
         q4 = exp_df[exp_df['binding_quartile'] == 'Q4\n(High)']['top_density']
@@ -536,8 +818,14 @@ class ValidationWorkflowsMixin:
                     'center': center, 'mean_with': mean_with, 'mean_without': mean_without,
                     'fold': fold, 'p_value': p, 'n_with': has_center.sum()
                 })
-        enrich_df = pd.DataFrame(center_enrichment).sort_values('fold', ascending=False)
+        enrich_df = pd.DataFrame(
+            center_enrichment,
+            columns=['center', 'mean_with', 'mean_without', 'fold', 'p_value', 'n_with'],
+        ).sort_values('fold', ascending=False)
 
+        if len(enrich_df) == 0:
+            print("  WARNING: no TOP candidate center occurs in >= 3 experimental oligos; "
+                  "per_center_binding_enrichment.png not produced")
         if len(enrich_df) > 0:
             fig, ax = plt.subplots(figsize=(10, 6))
             colors_enr = ['#D32F2F' if p < 0.05 else '#1976D2' for p in enrich_df['p_value']]
@@ -573,9 +861,12 @@ class ValidationWorkflowsMixin:
                             fontsize=9, xytext=(5, 5), textcoords='offset points')
 
         # Trend line
-        z = np.polyfit(exp_df['top_density'], exp_df['binding'], 1)
-        x_line = np.linspace(exp_df['top_density'].min(), exp_df['top_density'].max(), 100)
-        ax.plot(x_line, np.polyval(z, x_line), 'r--', alpha=0.7, linewidth=2)
+        if exp_df['top_density'].nunique() > 1:
+            z = np.polyfit(exp_df['top_density'], exp_df['binding'], 1)
+            x_line = np.linspace(exp_df['top_density'].min(), exp_df['top_density'].max(), 100)
+            ax.plot(x_line, np.polyval(z, x_line), 'r--', alpha=0.7, linewidth=2)
+        else:
+            print("  WARNING: candidate-center density is the same for every oligo; no trend line drawn")
 
         ax.set_xlabel('Number of TOP Candidate Centers in Sequence', fontsize=12)
         ax.set_ylabel('Experimental Binding', fontsize=12)
@@ -671,6 +962,14 @@ class ValidationWorkflowsMixin:
         plt.savefig(os.path.join(output_path, 'validation_summary_table.png'), dpi=300, bbox_inches='tight')
         plt.close()
         print("  Saved: validation_summary_table.png")
+
+        # ===== PLOT 6: PER-MOTIF BINDING AND ACTIVITY FOR THE TOP CANDIDATE CENTERS =====
+        print("\n--- Plot 6: Per-Motif Binding and Activity (TOP candidate centers) ---")
+        try:
+            self._plot_rl_centers_per_motif(exp_df, top_centers_ranked, output_path, primase_label)
+        except Exception as e:
+            plt.close('all')
+            print(f"ERROR: per-motif figure (rl_top8_per_motif) failed: {type(e).__name__}: {e}")
 
         # Save detailed results
         exp_df.to_csv(os.path.join(output_path, 'experimental_oligos_with_density.csv'), index=False)

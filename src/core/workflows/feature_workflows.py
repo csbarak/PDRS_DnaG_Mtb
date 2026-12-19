@@ -5,6 +5,7 @@ Methods related to feature engineering and selection.
 """
 
 import os
+from src.utils import without_early_stopping
 import re
 import time
 import json
@@ -914,7 +915,7 @@ class FeatureWorkflowsMixin:
             
             # Cross-validation
             cv_scores = cross_validate(
-                model, X_train_combined, y_train,
+                without_early_stopping(model), X_train_combined, y_train,
                 cv=cv,
                 scoring=scoring,
                 return_train_score=True,
@@ -1611,7 +1612,7 @@ class FeatureWorkflowsMixin:
             print(f"\nRunning 5-Fold CV with {len(available_features)} features...")
             
             cv_scores = cross_validate(
-                model, X_train_topk, y_train,
+                without_early_stopping(model), X_train_topk, y_train,
                 cv=cv,
                 scoring=scoring,
                 return_train_score=True,

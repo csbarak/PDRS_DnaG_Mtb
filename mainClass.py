@@ -206,7 +206,11 @@ def main():
             elif flow == "feature_reduction":
                 # Optuna best params from MT_500 tuning (trial 25/100)
                 optuna_params = locked_xgb_params(manager.config)
-                result = manager.run_feature_reduction_experiment(xgb_params=optuna_params)
+                # Feature counts to test; override with `feature_reduction: {top_n_values: [...]}`.
+                fr_cfg = manager.config.get("feature_reduction") or {}
+                result = manager.run_feature_reduction_experiment(
+                    xgb_params=optuna_params,
+                    top_n_values=fr_cfg.get("top_n_values"))
             elif flow == "model_comparison":
                 # Optuna best params from MT_500 tuning (trial 25/100)
                 optuna_params = locked_xgb_params(manager.config)

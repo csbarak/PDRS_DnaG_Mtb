@@ -278,7 +278,7 @@ class PCAAnalyzer:
         
         # Step 1: Fit PCA with ALL components to analyze variance
         n_features = self.X_scaled.shape[1]
-        pca_full = PCA(n_components=n_features)
+        pca_full = PCA(n_components=n_features, random_state=42)
         pca_full.fit(self.X_scaled)
         
         explained_var_full = pca_full.explained_variance_ratio_
@@ -307,7 +307,7 @@ class PCAAnalyzer:
         self.optimal_n_components = optimal_n
         
         # Step 3: Refit PCA with optimal number of components
-        self.pca = PCA(n_components=optimal_n)
+        self.pca = PCA(n_components=optimal_n, random_state=42)
         self.X_pca = self.pca.fit_transform(self.X_scaled)
         
         explained_var_selected = self.pca.explained_variance_ratio_

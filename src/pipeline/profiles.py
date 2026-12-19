@@ -85,6 +85,10 @@ def build_effective_config(profile: Dict[str, Any], results_dir: str) -> Dict[st
     inputs = profile.get("inputs") or {}
     if inputs.get("experimental_csv"):
         cfg["experimental_data_path"] = inputs["experimental_csv"]
+    # Bench files that flows read from the config (no CLI argument exists for them).
+    for key in ("gel_densitometry_csv", "gel_panel_image"):
+        if inputs.get(key):
+            cfg[key] = inputs[key]
     cfg = _deep_merge(cfg, profile.get("overrides") or {})
     # Deliberately NOT setting primase_name / run_tag / dataset_name: those keys
     # would rename the results folder away from results/<dataset>_train_data.

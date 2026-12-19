@@ -46,6 +46,8 @@ compare_with: T7
 overrides:
   kmer_genome_distribution:
     k_values: [5, 6, 8]        # k=8 is the Okazaki-band result shown in the defense talk
+  feature_reduction:
+    top_n_values: [20, 30, 50, 70, 100]   # the thesis figure reports k = 20, 50, 70, 100, 330
   rl:
     n_episodes: 20
     use_gpu: true
