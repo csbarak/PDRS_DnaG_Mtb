@@ -249,3 +249,5 @@ desktop.ini
 # Feature catalog: machine-readable feature table referenced by the paper (Methods / Data and Code Availability)
 !docs/feature_catalog.csv
 *.zip
+# Isolated pipeline runs (run_pipeline.py --results-dir runs/...)
+runs/

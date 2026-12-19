@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""
+One command for the whole analysis of one primase.
+
+    python run_pipeline.py --primase MT
+
+runs every stage in order, from the raw array file to the genome analysis:
+QC, split, EDA, statistics, features, clustering, models, stacking features,
+two-signal analysis, RL sequence design, bench validation, genome analysis.
+
+    python run_pipeline.py --list                       # stages and primases
+    python run_pipeline.py --primase MT --dry-run       # show the commands only
+    python run_pipeline.py --primase MT --skip-slow     # leave out the two long stages
+    python run_pipeline.py --primase MT --stages eda stats synthesis
+    python run_pipeline.py --primase MT --from model_comparison
+    python run_pipeline.py --primase T7 --results-dir runs/check
+
+Adding a primase: copy config/primases/MT.yaml, edit the paths, run with its name.
+
+The held-out test set is never evaluated by this command. The stage
+`final_test_val` runs the locked model on train + validation only.
+
+Exit code is 0 only if no stage failed. The per-stage report is written to
+<results-dir>/<dataset>_train_data/_pipeline/RUN_REPORT.md.
+"""
+import argparse
+import os
+import sys
+
+
+def main(argv=None):
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))     # all paths in the repo are relative to its root
+    from src.pipeline import profiles, runner
+    from src.pipeline.stages import STAGES
+
+    parser = argparse.ArgumentParser(description="Run the full primase analysis pipeline for one primase",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    parser.add_argument("--primase", help="profile name under config/primases/ (e.g. MT, T7)")
+    parser.add_argument("--results-dir", default="results", help="where results are written (default: results)")
+    parser.add_argument("--stages", nargs="+", help="run only these stages")
+    parser.add_argument("--from", dest="start", help="start at this stage")
+    parser.add_argument("--until", help="stop after this stage")
+    parser.add_argument("--skip", nargs="+", default=[], help="stages to leave out")
+    parser.add_argument("--skip-slow", action="store_true", help="leave out the long stages (model_comparison, generate_seq)")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--dry-run", action="store_true", help="print the commands without running them")
+    parser.add_argument("--stop-on-fail", action="store_true", help="stop at the first failed stage")
+    parser.add_argument("--list", action="store_true", help="list primases and stages, then exit")
+    args = parser.parse_args(argv)
+
+    if args.list:
+        print("Primases:", ", ".join(profiles.available_profiles()) or "(none)")
+        print("\nStages, in run order:")
+        for i, s in enumerate(STAGES, 1):
+            slow = "  [slow]" if s.slow else ""
+            print(f"  {i:>2}. {s.name:<28} ~{s.est_minutes:>4.0f} min{slow}  {s.title}")
+        total = sum(s.est_minutes for s in STAGES)
+        print(f"\nEstimated total for M. tuberculosis: about {total / 60:.1f} h "
+              f"({sum(s.est_minutes for s in STAGES if not s.slow):.0f} min with --skip-slow)")
+        return 0
+    if not args.primase:
+        parser.error("--primase is required (or use --list)")
+    try:
+        return runner.run(primase=args.primase, results_dir=args.results_dir, stage_names=args.stages,
+                          start=args.start, until=args.until, skip=args.skip, skip_slow=args.skip_slow,
+                          seed=args.seed, dry_run=args.dry_run, stop_on_fail=args.stop_on_fail)
+    except profiles.ProfileError as exc:
+        print(f"ERROR: {exc}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

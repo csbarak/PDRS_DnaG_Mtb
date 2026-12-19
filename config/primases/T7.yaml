@@ -1,0 +1,42 @@
+# Primase profile: bacteriophage T7 primase (pipeline-validation control)
+#
+# Used by:  python run_pipeline.py --primase T7
+# T7's recognition site (5'-GTC) is known, so recovering it checks the pipeline.
+
+primase: T7
+label: "T7 primase"
+analysis_config: config/T7_700_new_config.yaml
+
+dataset: primase_T7_700_new
+
+preprocessing:
+  gpr_file: "data/T7_gpr_files/20250821_T7_Ms_Ec_Yp_5uMprotein_488_700_70_results_1-4.gpr"
+  qc_primase_name: T7          # exact name 'T7' keeps only the T7 half of the slide
+  gain: 700
+  sequence_map: "data/me and Shankar Data from weitzman/258773010001/Agilent_data/087730_1755763858190/SequenceList/087730_D_SequenceList_20250429.txt"
+  median_percentile: 95
+  std_percentile: 90
+  max_saturation_percent: 25
+  defects:
+    enabled: false
+    file: null
+  frozen_split: true
+  reference_qc_csv: data/Primase_QC/T7/T7_700_processed.csv
+
+inputs:
+  experimental_csv: null       # no bench data for T7
+  candidates_csv: data/lab_validation_candidates_T7.csv
+
+compare_with: null
+
+# Stages that need MT-only inputs or MT-specific biology.
+skip_stages:
+  - experimental_validation
+  - candidate_comparison
+  - genome_recognition_frequency   # T7 config has no section for it; it would silently fall back to the MT genome
+
+overrides:
+  test_data_path: data/primase_T7_700_new_test_data.csv
+  rl:
+    n_episodes: 20
+    use_gpu: true

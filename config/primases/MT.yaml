@@ -1,0 +1,51 @@
+# Primase profile: Mycobacterium tuberculosis DnaG (the thesis / manuscript dataset)
+#
+# Used by:  python run_pipeline.py --primase MT
+# A profile says WHICH data a primase uses. The analysis settings themselves stay
+# in `analysis_config`; the keys under `overrides` are merged on top of it.
+
+primase: MT
+label: "M. tuberculosis DnaG"
+analysis_config: config/DNASequenceAnalysisConfiguration.yaml
+
+# Split files are data/<dataset>_{train,val,test}_data.csv
+dataset: primase_MT_500
+
+preprocessing:
+  gpr_file: "data/MT_gpr_files/20250820_Mt_Sa_Ft_Ba_5uMprotein_488_500_50_results_1-4- Mt.gpr"
+  qc_primase_name: MT          # the QC code special-cases the exact name 'T7'
+  gain: 500
+  sequence_map: "data/me and Shankar Data from weitzman/258773010001/Agilent_data/087730_1755763858190/SequenceList/087730_D_SequenceList_20250429.txt"
+  median_percentile: 95
+  std_percentile: 90
+  max_saturation_percent: 25
+  # Slide-defect filtering. The thesis split was built on 2025-11-26, before the
+  # defect mask existed, so it is OFF here. Turning it on changes the probe count
+  # (25,169 -> 25,170) and therefore every train/val/test assignment.
+  defects:
+    enabled: false
+    file: data-pipelines/protected-datasets/Mt-defective.json
+  # The committed split is the reference for every published number and contains
+  # the sealed held-out test set. Preprocessing is re-run into the results folder
+  # and COMPARED with it; the committed files are never rewritten.
+  frozen_split: true
+  # QC output the split was originally built from (used only for comparison).
+  reference_qc_csv: data/Primase_QC/MT/MT_500_processed.csv
+
+inputs:
+  experimental_csv: data/experimental_59_oligos.csv      # 59 genomic oligos, PBM + activity
+  candidates_csv: data/lab_validation_candidates.csv     # the 12 RL templates tested at the bench
+  gel_densitometry_csv: data/lab_gel_quantification/densitometry_750nM_refined.csv
+  gel_panel_image: data/lab_gel_quantification/panelA_gel_labeled.png
+
+# Second primase for the cross-primase comparison figure (needs its `eda` stage
+# to have run into the same results folder).
+compare_with: T7
+
+# Merged over analysis_config when the effective config is written.
+overrides:
+  kmer_genome_distribution:
+    k_values: [5, 6, 8]        # k=8 is the Okazaki-band result shown in the defense talk
+  rl:
+    n_episodes: 20
+    use_gpu: true

@@ -156,6 +156,7 @@ class FlowPreprocessor:
         df: pd.DataFrame,
         base_name: Optional[str],
         out_dir: str = "data",
+        overwrite: bool = False,
     ) -> dict:
         """
         Split df into train/val/test by index % 5 and save as CSVs with names:
@@ -175,6 +176,15 @@ class FlowPreprocessor:
             "val": out_path / f"{name}_val_data.csv",
             "test": out_path / f"{name}_test_data.csv",
         }
+        # Never silently replace an existing split: a changed QC step shifts the
+        # modulo assignment and would mix a held-out test set into train/val.
+        existing = [str(f) for f in files.values() if f.exists()]
+        if existing and not overwrite:
+            raise FileExistsError(
+                "Refusing to overwrite existing split file(s): "
+                + ", ".join(existing)
+                + ". Write to another directory (split_out_dir) or pass overwrite=True."
+            )
         train_df.to_csv(files["train"], index=False, float_format="%.5f")
         val_df.to_csv(files["val"], index=False, float_format="%.5f")
         test_df.to_csv(files["test"], index=False, float_format="%.5f")
@@ -235,7 +245,9 @@ class FlowPreprocessor:
         input_csv: str, 
         seq_csv_path: str,  # ✅ Added: path to sequence mapping
         output_csv: Optional[str] = None, 
-        dataset_name: Optional[str] = None
+        dataset_name: Optional[str] = None,
+        split_out_dir: str = "data",
+        overwrite_splits: bool = False,
     ) -> pd.DataFrame:
         """
         Process CSV: attach sequences, validate, normalize, and split into train/val/test.
@@ -302,7 +314,8 @@ class FlowPreprocessor:
             df.sort_values(by="score", ascending=False, kind="stable").reset_index(drop=True)
             if "score" in df.columns else df.reset_index(drop=True)
         )
-        self._split_by_modulo_and_save(out_for_split, base_name=base_name, out_dir="data")
+        self._split_by_modulo_and_save(out_for_split, base_name=base_name,
+                                       out_dir=split_out_dir, overwrite=overwrite_splits)
         return df
 
 

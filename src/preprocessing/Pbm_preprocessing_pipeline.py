@@ -617,7 +617,8 @@ def check_saturation(df, max_saturation_percent=30, create_plot=True, output_pre
     
     if len(target_seqs) == 0:
         print("⚠️ No target sequences found")
-        return True
+        # The caller unpacks (passed, stats); a bare True raised TypeError here.
+        return True, {}
     
     # Count saturated measurements (F488 Median = 65535)
     saturated_count = (target_seqs['F488 Median'] == 65535).sum()

@@ -1,9 +1,15 @@
 import argparse
 import os
+import sys
+
+# Headless backend: flows must never open a window or block an unattended run.
+import matplotlib
+matplotlib.use("Agg")
+
 import xgboost as xgb
 from src.core.PrimaseDataWorkflow import SequenceAnalysisManager
 from src.core.TestingClass import DNASequenceTester
-from src.utils import set_global_seeds, DEFAULT_SEED
+from src.utils import set_global_seeds, DEFAULT_SEED, locked_xgb_params
 
 def main():
     parser = argparse.ArgumentParser(description="DNA Sequence Analysis Manager")
@@ -86,7 +92,7 @@ def main():
         print("SUCCESS: SequenceAnalysisManager initialized")
     except Exception as e:
         print(f"ERROR: Failed to initialize SequenceAnalysisManager: {e}")
-        return
+        return 2
     
     # Override model type if specified
     if args.model_type:
@@ -121,10 +127,15 @@ def main():
             manager.load_data(data_path=args.data, val_path=args.val)
         else:
             manager.load_data()
+        # load_data() reports problems by printing and returning None, so check
+        # the result itself rather than trusting the absence of an exception.
+        if getattr(manager, "data", None) is None or len(manager.data) == 0:
+            print("ERROR: Data loading failed: no training data was loaded")
+            return 2
         print("SUCCESS: Data loading completed")
     except Exception as e:
         print(f"ERROR: Data loading failed: {e}")
-        return
+        return 2
     
     # Normalize flows to list
     flows_to_run = args.flow if isinstance(args.flow, list) else [args.flow]
@@ -133,6 +144,8 @@ def main():
     print(f"DEBUG: Will run {len(flows_to_run)} flow(s): {', '.join(flows_to_run)}")
     print(f"{'='*80}\n")
     
+    failed_flows = []
+
     # Run flows in sequence
     for idx, flow in enumerate(flows_to_run, 1):
         print(f"\n{'='*80}")
@@ -182,12 +195,7 @@ def main():
                 result = manager.run_shape_feature_eda()
             elif flow == "shape_model":
                 # Optuna best params from MT_500 tuning (trial 25/100)
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                }
+                optuna_params = locked_xgb_params(manager.config)
                 result = manager.run_shape_augmented_model(xgb_params=optuna_params)
             elif flow == "select_tune":
                 result = manager.run_feature_selection_with_tuning(
@@ -197,54 +205,27 @@ def main():
                 )
             elif flow == "feature_reduction":
                 # Optuna best params from MT_500 tuning (trial 25/100)
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                }
+                optuna_params = locked_xgb_params(manager.config)
                 result = manager.run_feature_reduction_experiment(xgb_params=optuna_params)
             elif flow == "model_comparison":
                 # Optuna best params from MT_500 tuning (trial 25/100)
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                }
+                optuna_params = locked_xgb_params(manager.config)
                 result = manager.run_model_comparison(xgb_params=optuna_params)
             elif flow == "final_test":
                 # FINAL held-out test evaluation (run once) with the LOCKED Optuna params
                 # (same params as model_comparison; trial 25/100 from MT_500 tuning)
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                }
+                optuna_params = locked_xgb_params(manager.config)
                 result = manager.run_final_test(xgb_params=optuna_params,
                                                 eval_test=not getattr(args, 'val_only', False))
             elif flow == "improved_cluster":
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                }
+                optuna_params = locked_xgb_params(manager.config)
                 result = manager.run_improved_cluster_training(
                     xgb_params=optuna_params,
                     top_n_values=[50, 70, 100]
                 )
             elif flow == "cluster_weighted":
                 # Optuna best params (R^2=0.723 baseline)
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                    'objective': 'reg:squarederror', 'tree_method': 'hist',
-                    'random_state': 42, 'n_jobs': -1,
-                }
+                optuna_params = locked_xgb_params(manager.config, explicit_runtime=True)
                 # Extreme-cluster up-weighting: weight=2.0 on top-1 and bottom-1
                 # clusters by mean binding (i.e., C4 and C0 in the paper).
                 # Override --extreme-weight / --n-extreme-per-side from args if provided.
@@ -257,14 +238,7 @@ def main():
                     verbose=True,
                 )
             elif flow == "cluster_id_feature":
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                    'objective': 'reg:squarederror', 'tree_method': 'hist',
-                    'random_state': 42, 'n_jobs': -1,
-                }
+                optuna_params = locked_xgb_params(manager.config, explicit_runtime=True)
                 encoding = getattr(args, "cluster_encoding", None) or "onehot"
                 result = manager.run_cluster_id_feature_training(
                     xgb_params=optuna_params,
@@ -272,14 +246,7 @@ def main():
                     verbose=True,
                 )
             elif flow == "cluster_diagnostics":
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                    'objective': 'reg:squarederror', 'tree_method': 'hist',
-                    'random_state': 42, 'n_jobs': -1,
-                }
+                optuna_params = locked_xgb_params(manager.config, explicit_runtime=True)
                 result = manager.run_cluster_diagnostics(
                     xgb_params=optuna_params,
                     verbose=True,
@@ -310,16 +277,14 @@ def main():
                 )
 
             elif flow == "generate_seq":
-                optuna_params = {
-                    'n_estimators': 463, 'max_depth': 8, 'learning_rate': 0.067,
-                    'min_child_weight': 8, 'gamma': 0.001,
-                    'reg_alpha': 0.703, 'reg_lambda': 2.02,
-                    'subsample': 0.785, 'colsample_bytree': 0.758,
-                }
+                # RL settings come from the config's `rl:` section; the defaults
+                # (20 episodes, GPU if available) are the historical behaviour.
+                rl_cfg = manager.config.get("rl") or {}
+                optuna_params = locked_xgb_params(manager.config)
                 result = manager.run_sequence_generation(
                     xgb_params=optuna_params,
-                    n_episodes=20,
-                    use_gpu=True
+                    n_episodes=int(rl_cfg.get("n_episodes", 20)),
+                    use_gpu=bool(rl_cfg.get("use_gpu", True))
                 )
 
             elif flow == "center_validation":
@@ -352,7 +317,8 @@ def main():
                 print("DEBUG: Running all flows in sequence")
                 result = manager.run_all_flows()
             else:
-                print(f"WARNING: Unknown flow '{flow}', skipping...")
+                print(f"ERROR: Flow '{flow}' is accepted on the command line but has no implementation")
+                failed_flows.append(flow)
                 continue
             
             print(f"\n✅ SUCCESS: Flow '{flow}' completed successfully ({idx}/{len(flows_to_run)})")
@@ -362,10 +328,17 @@ def main():
             print(f"\n❌ ERROR: Flow '{flow}' failed: {e}")
             print(f"TRACEBACK: {traceback.format_exc()}")
             print(f"\nContinuing with remaining flows...")
+            failed_flows.append(flow)
     
     print(f"\n{'='*80}")
-    print(f"🎉 ALL FLOWS COMPLETED: {len(flows_to_run)} flow(s) processed")
+    if failed_flows:
+        print(f"FLOWS FINISHED WITH FAILURES: {len(failed_flows)} of {len(flows_to_run)} "
+              f"failed: {', '.join(failed_flows)}")
+    else:
+        print(f"🎉 ALL FLOWS COMPLETED: {len(flows_to_run)} flow(s) processed")
     print(f"{'='*80}")
-    
+    return 1 if failed_flows else 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)
