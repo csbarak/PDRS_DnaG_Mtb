@@ -96,8 +96,25 @@ kmer_genome_distribution:
   # Instead use T7's OWN primase-site spacing: the functional recognition set
   # 5'-GGGTC/GTGTC/TGGTC recurs every ~250 bp, the canonical GGGTC every ~850 bp,
   # so the natural priming interval is ~200-900 bp.
+  # NOTE: this interval is T7's own primase-SITE spacing, NOT an Okazaki-fragment
+  # length. T7's real Okazaki fragments average ~3 kb (range ~1-6 kb), i.e. LONGER
+  # than the bacterial 1-2 kb figure despite a genome 110x smaller - fragment length
+  # does not scale with genome size.
   okazaki_band: [200, 900]
-  band_label: "T7 primase-site band"
+  band_label: "T7 primase-site band (site spacing, NOT fragment length)"
+
+  # Circular genome map for T7. This is the control that makes the MTB ring
+  # interpretable: T7 has ~504 GTC sites on the lagging strand and only ~6-37 ever
+  # fire, so a dense GTC ring is DIRECT evidence that site supply says nothing about
+  # priming. If MTB's CAG ring looks the same as T7's GTC ring, and T7's is known to
+  # be 93-99% unused, then MTB's cannot be read as priming either.
+  circos_k: 5
+  circos_window_bp: 100        # 40 kb genome -> ~400 windows, comparable ring texture
+  circos_rings:
+    - {center: "GTC", label: "GTC class (all 16 words) - T7 recognition triplet"}
+    - {kmer: "GGGTC", label: "GGGTC (canonical T7 priming site)"}
+    - {kmer: "GTGTC", label: "GTGTC (functional priming set)"}
+  circos_null_word: "GGGTC"    # regular vs random vs real, on the T7 genome
   # T7's recognition ideal is NOT the M. tuberculosis GC-step: T7 primase reads
   # 5'-GTC (canonical 5'-GGGTC). So the red "ideal" series = GTC centre + G/T flanks.
   ideal_center: "GTC"

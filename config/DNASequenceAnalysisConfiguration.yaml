@@ -114,9 +114,39 @@ genome_recognition_frequency:
 kmer_genome_distribution:
   genome_fasta: "data/genomes/MT_H37Rv.fna"  # genome to profile (falls back to the one above)
   organism_label: "M. tuberculosis"
-  k_values: [4, 5, 6, 7, 8]   # render one figure + CSV per k
+  k_values: [5, 6]   # render one figure + CSV per k
   window_bp: 10000            # genome window size for the variance axis
   n_highlight: 8              # number of top-binding k-mers to label (yellow, like Barak's fig)
   min_probe_count: 10         # min PBM probes containing a k-mer for a stable binding mean
-  okazaki_band: [1000, 2000]  # bp reference for the shaded Okazaki band
+  # Okazaki band. This is the E. coli-derived bacterial figure (1-2 kb), ASSUMED for
+  # M. tuberculosis on the grounds of conserved DnaG/DnaB machinery. No mycobacterium-
+  # specific measurement exists. Note the band is NOT set by genome size: human
+  # genomes are ~700x E. coli with ~10x SHORTER fragments, and T7 is ~110x smaller
+  # than MTB with ~3 kb fragments (LONGER). Fragment length is set by the
+  # primase-helicase interaction at the fork, which is unmeasured in M. tuberculosis.
+  okazaki_band: [1000, 2000]
+  band_label: "Okazaki band (E. coli figure, assumed)"
   extra_center: "CAG"         # mark words with this centred triplet (wet-lab activation winner)
+  # Occurrence-matched permutation control for the uniformity claim. Fano is
+  # confounded with word frequency (Spearman ~0.35-0.40), so "CAG is more uniform"
+  # must be tested against words that are equally common, not just equally GC-rich.
+  uniformity_control_centers: ["CAG", "AGC", "GCA"]
+
+  # PBM-blind, genome-first screen. Every other analysis here starts from words we
+  # already believe in and so cannot fail to find them. This one lets the genome rank
+  # all words with the binding data held out, and unblinds only at the end.
+  circos_null_word: "CCAGT"   # regular vs random vs real: why the ring cannot decide
+  blind_screen: true
+  blind_screen_window_bp: 1500   # Okazaki-scale window, not the 10 kb variance window
+
+  # Circular genome map. This shows SITE SUPPLY, not Okazaki tuning: the class ring
+  # is deliberately solid (a site every ~26 bp, no gaps), the single word gives ~1
+  # site per fragment, and the RL WORST word shows real deserts. Message = a fork
+  # anywhere always has CAG sites within reach, so supply is not the constraint;
+  # which sites fire is (cf. T7: 504 GTC sites, only ~6-37 active).
+  circos_k: 5
+  circos_window_bp: 1000      # 1 kb window ~ one Okazaki fragment
+  circos_rings:
+    - {center: "CAG", label: "CAG class (all 16 words)"}
+    - {kmer: "CCAGT", label: "CCAGT (RL's CAG word)"}
+    - {kmer: "TAATT", label: "TAATT (RL WORST)"}

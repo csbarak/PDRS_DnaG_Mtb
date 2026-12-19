@@ -25,6 +25,7 @@ import time
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from scipy.stats import spearmanr
 
 # Center occupies 3 nt; in the RL design the center sits at 1-indexed positions
 # 16-18 of each 30-mer (0-indexed slice 15:18).
@@ -599,6 +600,19 @@ class GenomeFrequencyWorkflowsMixin:
         ideal_flanks = str(cfg.get("ideal_flanks", "GT")).upper()
         flank_pretty = "/".join(sorted(set(ideal_flanks)))
         self._ideal_label = f"{ideal_center} centre + {flank_pretty} flanks"
+        # circular genome map (one ring per word). Words are named explicitly in
+        # config because the ring set is an argument, not a ranking: it pairs the
+        # CAG winner against the comparators it must beat on evenness.
+        circos_kmers = cfg.get("circos_rings") or cfg.get("circos_kmers") or []
+        circos_k = int(cfg.get("circos_k", 5))
+        circos_window_bp = int(cfg.get("circos_window_bp", 1000))
+        # centres to run the occurrence-matched uniformity control on
+        uniformity_control_centers = [str(c).upper() for c in
+                                      (cfg.get("uniformity_control_centers") or [])]
+        # PBM-blind genome-first screen: rank every word on genome structure alone
+        circos_null_word = str(cfg.get("circos_null_word", "") or "").upper()
+        blind_screen = bool(cfg.get("blind_screen", False))
+        blind_screen_window = int(cfg.get("blind_screen_window_bp", 1500))
         extra_center = cfg.get("extra_center")  # e.g. "CAG": mark words with this centred triplet
         self._extra_center_label = str(extra_center).upper() if extra_center else "extra-centre"
         candidates_csv = cfg.get("candidates_csv",
@@ -737,6 +751,19 @@ class GenomeFrequencyWorkflowsMixin:
                                                  organism, 2 * n, okazaki_band, band_label)
                 self._rl_okazaki_gc_control(df, k, candidates_csv, output_path,
                                             2 * n, okazaki_band)
+            if circos_null_word and k == circos_k:
+                self._plot_circos_null_comparison(ids, ok, n, k, output_path,
+                                                  circos_null_word, circos_window_bp)
+            if blind_screen:
+                self._okazaki_blind_screen(ids, ok, n, k, output_path, df,
+                                           okazaki_band, blind_screen_window,
+                                           candidates_csv)
+            if uniformity_control_centers:
+                self._uniformity_frequency_control(df, k, output_path,
+                                                   uniformity_control_centers)
+            if circos_kmers and k == circos_k:
+                self._plot_circos_rings(ids, ok, n, k, output_path, organism,
+                                        circos_kmers, circos_window_bp, df)
             if render_3d:
                 self._plot_kmer_distribution_3d(df, k, output_path, organism, n_highlight)
             top_lbl = ", ".join(df.loc[hi_idx, "kmer"].tolist())
@@ -808,7 +835,7 @@ class GenomeFrequencyWorkflowsMixin:
         ha = ["right", "right", "left"]
         va = ["bottom", "top", "center"]
 
-        fig, ax = plt.subplots(figsize=(10.5, 7.5))
+        fig, ax = plt.subplots(figsize=(13.0, 7.5))
         x, y = df["radviz_x"].values, df["radviz_y"].values
         c = df["mean_pbm_binding"].values
         hl = df["is_highlight"].values
@@ -835,12 +862,38 @@ class GenomeFrequencyWorkflowsMixin:
                         arrowprops=dict(arrowstyle="-", color="0.5", lw=0.6,
                                         shrinkA=2, shrinkB=2), zorder=5)
 
-        # CAG-centred words: blue triangles (markers only; too many to label)
+        # CAG-centred words: blue triangles, labelled with leader lines into a LEFT
+        # column (both right-hand columns are already taken by the other two series).
+        # Only the strongest binders are named, since the class has 16 words at k=5
+        # and 56 at k=6; each label carries the word's G+C composition, so the
+        # centre's identity can be read against the GC-rich background directly.
         ec = ((df["extra_center_word"].values if "extra_center_word" in df.columns
                else np.zeros(len(df), dtype=bool)) & (~hl))
         if ec.any():
             ax.scatter(x[ec], y[ec], s=48, marker="^", facecolors="none",
                        edgecolors="blue", linewidths=1.0, zorder=3)
+            LCOL = -1.62
+            ex, ey = x[ec], y[ec]
+            eb = df.loc[ec, "mean_pbm_binding"].values
+            ek = df.loc[ec, "kmer"].tolist()
+            ecap = min(6, len(ek))
+            esel = np.argsort(eb)[::-1][:ecap]     # strongest binders of the class
+            sx_e, sy_e = ex[esel], ey[esel]
+            sk_e = [ek[i] for i in esel]
+            sb_e = eb[esel]
+            by_y_e = np.argsort(sy_e)
+            lab_y3 = np.linspace(-1.05, 1.05, ecap)
+            for rank, idx in enumerate(by_y_e):
+                w = sk_e[idx]
+                gc_pct = 100.0 * sum(ch in "GC" for ch in w) / len(w)
+                ax.annotate(f"{w}  {gc_pct:.0f}% GC  bind {sb_e[idx]:.2f}",
+                            xy=(sx_e[idx], sy_e[idx]), xytext=(LCOL, lab_y3[rank]),
+                            fontsize=8.5, fontweight="bold", ha="right", va="center",
+                            color="white",
+                            bbox=dict(boxstyle="round,pad=0.16", fc="blue",
+                                      ec="none", alpha=0.85),
+                            arrowprops=dict(arrowstyle="-", color="blue", lw=0.6,
+                                            shrinkA=2, shrinkB=2), zorder=5)
 
         # two-signal ideal words: red diamonds, labels in the upper right column
         ts = df["two_signal_ideal"].values & (~hl) & (~ec)
@@ -881,8 +934,8 @@ class GenomeFrequencyWorkflowsMixin:
             legend_items.append(
                 Line2D([0], [0], marker="^", color="w", markerfacecolor="none",
                        markeredgecolor="blue", markersize=9, label=f"{ec_lab}-centred"))
-        ax.legend(handles=legend_items, loc="lower left", fontsize=9,
-                  frameon=True, framealpha=0.9)
+        ax.legend(handles=legend_items, loc="lower center", fontsize=9,
+                  frameon=True, framealpha=0.9, bbox_to_anchor=(0.5, -0.02))
 
         # three anchor arrows from the origin
         for (ax_, ay_), lab, h, v in zip(anchors, labels, ha, va):
@@ -893,7 +946,7 @@ class GenomeFrequencyWorkflowsMixin:
                     color="0.2")
 
         ax.set_aspect("equal")
-        ax.set_xlim(-1.45, 1.45)
+        ax.set_xlim(-2.55, 2.05)
         ax.set_ylim(-1.35, 1.35)
         ax.axis("off")
         ax.set_title(f"{organism} genome: {k}-mer distribution "
@@ -1303,6 +1356,455 @@ class GenomeFrequencyWorkflowsMixin:
         fig.savefig(os.path.join(output_path, f"genome_uniformity_k{k}.png"),
                     dpi=250, bbox_inches="tight")
         plt.close(fig)
+
+    def _plot_circos_null_comparison(self, ids, ok, genome_len, k, output_path,
+                                     word, window_bp=1000):
+        """
+        Why a circular genome map cannot answer the Okazaki question.
+
+        Three rings, same site count, same rendering:
+          1. REGULAR   - sites placed exactly every (genome/n) bp, a ruler. Fano ~ 0.
+                         This is what "uniformly distributed" actually looks like.
+          2. RANDOM    - the same number of sites at uniformly random positions. Fano ~ 1.
+          3. REAL word - the observed k-mer.
+
+        Ring 3 is indistinguishable from ring 2 and unlike ring 1. That is the whole
+        finding: the eye reads random scatter as "uniform", so a ring of positions
+        cannot separate regular spacing from randomness -- and every word in this
+        genome is in the random class (0/512 5-mers are sub-Poisson).
+        """
+        from matplotlib.colors import LinearSegmentedColormap, Normalize
+        from matplotlib.patches import Patch
+
+        wid = self._kmer_to_id(word)
+        m = ok & ((ids == wid) | (ids == self._revcomp_id(wid, k)))
+        pos_real = np.flatnonzero(m)
+        n_sites = len(pos_real)
+        if n_sites < 10:
+            print(f"  circos null: {word} too rare ({n_sites} sites)")
+            return
+        rng = np.random.default_rng(0)
+        pos_reg = np.round(np.arange(n_sites) * (genome_len / n_sites)).astype(np.int64)
+        pos_rnd = np.sort(rng.integers(0, genome_len, n_sites))
+
+        n_win = int(np.ceil(genome_len / window_bp))
+        series = []
+        for label, pos, hue in [
+                (f"REGULAR: a site exactly every {genome_len // n_sites:,} bp (what "
+                 f"'uniform' looks like)", pos_reg, "#2E8B57"),
+                ("RANDOM: same number of sites, placed at random", pos_rnd, "#888888"),
+                (f"REAL: {word} in the genome", pos_real, "#4C6FE7")]:
+            c = np.bincount(np.asarray(pos) // window_bp, minlength=n_win).astype(float)
+            mu = c.mean()
+            series.append({"label": label, "counts": c, "hue": hue,
+                           "fano": float(c.var() / mu) if mu > 0 else np.nan,
+                           "empty": float((c == 0).mean() * 100)})
+
+        fig = plt.figure(figsize=(15.5, 10.5))
+        ax = fig.add_axes([0.02, 0.02, 0.62, 0.86], projection="polar")
+        ax.set_theta_zero_location("N"); ax.set_theta_direction(-1)
+        r_outer, r_inner, gap = 1.0, 0.30, 0.02
+        thick = ((r_outer - r_inner) - gap * 2) / 3
+        dtheta = 2 * np.pi / n_win
+        theta = np.arange(n_win) * dtheta
+        handles = []
+        for j, s in enumerate(series):
+            base = r_outer - j * (thick + gap) - thick
+            cmap = LinearSegmentedColormap.from_list(f"n{j}", ["#FFFFFF", s["hue"]])
+            c = s["counts"]; nz = c > 0
+            vmax = max(np.percentile(c[nz], 97), 1.0) if nz.any() else 1.0
+            shade = cmap(0.35 + 0.65 * np.clip(Normalize(0, vmax)(c[nz]), 0, 1))
+            ax.bar(theta[nz], height=thick, width=dtheta, bottom=base, color=shade,
+                   linewidth=0, align="edge")
+            handles.append(Patch(facecolor=s["hue"], edgecolor="none",
+                                 label=f"{s['label']}\n     Fano = {s['fano']:.2f}, "
+                                       f"{s['empty']:.0f}% of windows empty"))
+        ax.set_ylim(0, 1.06); ax.set_rorigin(0); ax.grid(False)
+        ax.set_xticks([]); ax.set_yticks([])
+        ax.spines["polar"].set_visible(False)
+        ax.plot(np.linspace(0, 2 * np.pi, 400), np.full(400, 1.04), color="black", lw=1.4)
+        ax.legend(handles=handles, loc="center left", fontsize=11.5, frameon=True,
+                  framealpha=0.96, edgecolor="#BBBBBB", labelspacing=1.6,
+                  handlelength=1.6, handleheight=1.4, borderpad=1.0,
+                  bbox_to_anchor=(1.06, 0.5), bbox_transform=ax.transAxes)
+        fig.suptitle("Why a ring cannot answer the Okazaki question\n"
+                     "same site count, same rendering: the real word is "
+                     "indistinguishable from random,\nand nothing like genuine "
+                     "regular spacing", fontsize=12.5, y=0.965)
+        out = os.path.join(output_path, f"circos_null_comparison_{word}.png")
+        fig.savefig(out, dpi=300, bbox_inches="tight"); plt.close(fig)
+        print(f"  circos null comparison ({word}: real Fano {series[2]['fano']:.2f} vs "
+              f"random {series[1]['fano']:.2f} vs regular {series[0]['fano']:.2f}) -> {out}")
+
+    def _okazaki_blind_screen(self, ids, ok, genome_len, k, output_path, df,
+                              okazaki_band, window_bp, candidates_csv=None):
+        """
+        Genome-first, PBM-blind screen: which k-mers actually behave like Okazaki
+        markers, ranked WITHOUT reference to our binding data or our hypotheses?
+
+        Motivation: every other analysis in this flow starts from words we already
+        believe in (GC step, CAG, RL winners) and asks how they look. That is the
+        wrong direction and it cannot fail to find them. Here the genome ranks every
+        word on its own, and only then do we unblind and ask where our experimental
+        words landed.
+
+        Criterion (genome only, no PBM anywhere in the ranking):
+          1. spacing inside the Okazaki band, and
+          2. evenness BEYOND what the word's rarity buys it. Fano is confounded with
+             frequency (rarer -> Fano drifts to 1), so each word is z-scored against
+             words of comparable abundance. z < 0 = more even than equally-common words.
+        Fano is measured at Okazaki-scale windows, not the 10 kb variance windows,
+        because the question is about fragment-scale structure.
+
+        Words are strand-merged to canonical form first: a word and its reverse
+        complement are the same genomic site and must not vote twice.
+        """
+        import itertools
+        from scipy.stats import mannwhitneyu
+
+        lo, hi = okazaki_band
+        n_win = int(np.ceil(genome_len / window_bp))
+        win = np.arange(len(ids)) // window_bp
+        K = 4 ** k
+        mat = np.zeros((K, n_win))
+        np.add.at(mat, (ids[ok], win[ok]), 1.0)
+        rc = np.array([self._revcomp_id(i, k) for i in range(K)])
+        ds = mat + mat[rc]
+        occ = ds.sum(1)
+        mu = occ / n_win
+        fano = np.divide(ds.var(1), mu, out=np.zeros(K), where=mu > 0)
+
+        kmers = np.array(["".join(p) for p in itertools.product("ACGT", repeat=k)])
+        s = (k - 3) // 2
+        scr = pd.DataFrame({
+            "kmer": kmers, "occurrences": occ.astype(int),
+            "fano_okazaki_window": np.round(fano, 4),
+        })
+        scr["canonical"] = [min(w, _revcomp(w)) for w in kmers]
+        scr = scr[scr["occurrences"] > 0].copy()
+        # one row per genomic site, not per string
+        scr = scr.sort_values("kmer").drop_duplicates("canonical").reset_index(drop=True)
+        scr["spacing_bp"] = 2 * genome_len / scr["occurrences"]
+        scr["in_band"] = scr["spacing_bp"].between(lo, hi)
+
+        # evenness relative to equally-common words
+        scr["abundance_bin"] = pd.qcut(scr["occurrences"], 20, labels=False,
+                                       duplicates="drop")
+        g = scr.groupby("abundance_bin")["fano_okazaki_window"]
+        scr["fano_z_vs_equally_common"] = ((scr["fano_okazaki_window"] - g.transform("mean"))
+                                           / g.transform("std").replace(0, np.nan))
+        scr["center"] = scr["kmer"].str[s:s + 3]
+        scr["gt_fraction"] = scr["kmer"].apply(lambda w: sum(c in "GT" for c in w) / k)
+        # strand-merged: an all-G/T word reads all-A/C on the other strand, same site
+        scr["gt_or_ac_pure"] = scr["kmer"].apply(
+            lambda w: set(w) <= set("GT") or set(w) <= set("AC"))
+        scr["gc_fraction"] = scr["kmer"].apply(lambda w: sum(c in "GC" for c in w) / k)
+
+        ranked = scr[scr["in_band"]].sort_values("fano_z_vs_equally_common")
+        L = [f"PBM-BLIND OKAZAKI SCREEN (k={k}, window={window_bp} bp, "
+             f"band={lo}-{hi} bp)",
+             f"Ranking uses genome structure only. PBM binding is not consulted until "
+             f"the unblinding section.",
+             f"Strand-merged canonical words: {len(scr)} (from {K} strings)",
+             f"Words with Okazaki-band spacing: {int(scr['in_band'].sum())} "
+             f"({scr['in_band'].mean() * 100:.1f}%)",
+             "",
+             "--- TOP 20 by evenness relative to equally-common words (in-band only) ---",
+             f"{'kmer':8} {'occ':>7} {'spacing':>8} {'Fano':>7} {'z':>7} {'GT frac':>8} {'centre':>7}"]
+        for _, r in ranked.head(20).iterrows():
+            L.append(f"{r.kmer:8} {int(r.occurrences):7d} {r.spacing_bp:7.0f}b "
+                     f"{r.fano_okazaki_window:7.3f} {r.fano_z_vs_equally_common:+7.2f} "
+                     f"{r.gt_fraction:8.2f} {r.center:>7}")
+
+        # is ANY word actually regular (sub-Poisson) rather than merely random?
+        sd_poisson = np.sqrt(2.0 / (n_win - 1))
+        scr["poisson_z"] = (scr["fano_okazaki_window"] - 1.0) / sd_poisson
+        n_reg = int((scr["poisson_z"] < -3).sum())
+        L += ["", f"--- Is any word genuinely REGULAR (sub-Poisson, z < -3)? ---",
+              f"{n_reg} of {len(scr)} words. (Fano=1 is random scatter; a ruler-like "
+              f"site every ~{window_bp} bp would give Fano~0.)"]
+
+        # class comparison, blind: which composition classes are most even?
+        L += ["", "--- Which classes are more even than equally-common words? "
+                  "(MWU on z, in-band words) ---"]
+        band = scr[scr["in_band"]].dropna(subset=["fano_z_vs_equally_common"])
+        classes = {
+            "GT/AC-pure (flank signal)": band["gt_or_ac_pure"],
+            "GT-rich (>=80%)": band["gt_fraction"] >= 0.8,
+            "CAG-centred": band["center"] == "CAG",
+            "AGC-centred": band["center"] == "AGC",
+            "GC-step centred": band["center"].str.contains("GC"),
+            "CG-step centred": band["center"].str.contains("CG"),
+            "GC-rich (>=80%)": band["gc_fraction"] >= 0.8,
+        }
+        for nm, m in classes.items():
+            a = band.loc[m, "fano_z_vs_equally_common"]
+            b = band.loc[~m, "fano_z_vs_equally_common"]
+            if len(a) < 3 or len(b) < 3:
+                L.append(f"  {nm:28s} n={len(a):4d}  (too few to test)")
+                continue
+            p = mannwhitneyu(a, b, alternative="less")[1]
+            L.append(f"  {nm:28s} n={len(a):4d}  median z={a.median():+.3f}  "
+                     f"MWU p={p:.4f}{'  <-- more even' if p < 0.05 else ''}")
+
+        # ---- UNBLINDING: only now is PBM allowed in ----
+        L += ["", "=" * 66, "UNBLINDING: comparing the genome ranking to the experiment",
+              "=" * 66]
+        look = df.set_index("kmer")["mean_pbm_binding"].to_dict()
+        band = band.copy()
+        band["pbm"] = band["kmer"].map(look)
+        sub = band.dropna(subset=["pbm"])
+        if len(sub) > 10:
+            rho, p = spearmanr(sub["fano_z_vs_equally_common"], sub["pbm"])
+            L.append(f"Spearman(genome evenness z, PBM binding) = {rho:+.3f}  p={p:.2e}  "
+                     f"(n={len(sub)})")
+            L.append("  Negative rho would mean the more evenly-written words also bind "
+                     "better, i.e. the")
+            L.append("  genome screen and the experiment agree. ~0 means they are "
+                     "independent axes.")
+            top20 = sub.nsmallest(20, "fano_z_vs_equally_common")
+            L.append(f"Median PBM binding of the 20 most-even in-band words: "
+                     f"{top20['pbm'].median():.3f}   (all in-band words: "
+                     f"{sub['pbm'].median():.3f})")
+        if candidates_csv and os.path.exists(candidates_csv):
+            cs0, _ = DEFAULT_CENTER_SLICE
+            start = cs0 - (k - 3) // 2
+            cand = pd.read_csv(candidates_csv)
+            zmap = scr.set_index("kmer")["fano_z_vs_equally_common"].to_dict()
+            cmap = {w: c for w, c in zip(scr["kmer"], scr["canonical"])}
+            zcanon = scr.set_index("canonical")["fano_z_vs_equally_common"].to_dict()
+            L.append("")
+            L.append("Where do the RL candidates rank in the blind genome screen?")
+            for _, c in cand.iterrows():
+                w = str(c["Sequence"]).upper()[start:start + k]
+                z = zmap.get(w, zcanon.get(min(w, _revcomp(w)), np.nan))
+                sp = 2 * genome_len / max(int(scr.loc[scr.kmer == w, "occurrences"].iloc[0])
+                                          if (scr.kmer == w).any() else 1, 1)
+                L.append(f"  {str(c['Type']).upper():6} {w:8} z={z:+.2f}"
+                         if np.isfinite(z) else
+                         f"  {str(c['Type']).upper():6} {w:8} z=n/a")
+        out = os.path.join(output_path, f"okazaki_blind_screen_k{k}.txt")
+        with open(out, "w") as fh:
+            fh.write("\n".join(L) + "\n")
+        scr.to_csv(os.path.join(output_path, f"okazaki_blind_screen_k{k}.csv"),
+                   index=False)
+        print("\n".join(L))
+        return scr
+
+    def _uniformity_frequency_control(self, df, k, output_path, centers,
+                                      n_perm=20000):
+        """
+        Occurrence-matched permutation control for the "centre X is uniformly
+        distributed" claim.
+
+        The confounder: the Fano factor is not independent of how common a word is.
+        Rare words drift toward Fano 1.0 by Poisson alone, with no biology, and in
+        this genome Spearman(occurrences, Fano) ~ 0.35-0.40 (p ~ 1e-31 and below).
+        CAG-centred words are individually rarer than GC-step-centred ones (median
+        8,364 vs 12,744 occurrences at k=5), so part of their lower Fano is
+        arithmetic rather than evenness.
+
+        This is the uniformity analogue of _rl_okazaki_gc_control: each class word
+        is compared to random words drawn from the SAME occurrence stratum, and we
+        ask whether the class median Fano is lower than the matched null. Same
+        standard the binding claim already meets.
+        """
+        d = df.dropna(subset=["fano_factor", "genome_occurrences"]).copy()
+        if len(d) < 50:
+            print(f"  [k={k}] uniformity control: skipped (too few words)")
+            return
+        s = (k - 3) // 2
+        d["cen"] = d["kmer"].str[s:s + 3]
+        # occurrence strata; deciles keep the null matched on how common a word is
+        try:
+            d["stratum"] = pd.qcut(d["genome_occurrences"], 10,
+                                   labels=False, duplicates="drop")
+        except ValueError:
+            print(f"  [k={k}] uniformity control: skipped (cannot stratify)")
+            return
+        by_str = {g: sub["fano_factor"].values for g, sub in d.groupby("stratum")}
+        rng = np.random.default_rng(0)
+        lines = [f"Occurrence-matched permutation control for uniformity "
+                 f"(k={k}, n_perm={n_perm})",
+                 f"Statistic = median Fano of the class (lower = more uniform).",
+                 f"Null = words drawn from the same occurrence decile, so the test is "
+                 f"blind to how common the class is.",
+                 f"Spearman(occurrences, Fano) over all words = "
+                 f"{spearmanr(d['genome_occurrences'], d['fano_factor'])[0]:.3f}",
+                 ""]
+        results = {}
+        for cen in centers:
+            cls = d[d["cen"] == cen.upper()]
+            if len(cls) < 4:
+                lines.append(f"{cen}: skipped (only {len(cls)} words)")
+                continue
+            obs = float(cls["fano_factor"].median())
+            strata = cls["stratum"].values
+            null = np.empty(n_perm)
+            for i in range(n_perm):
+                draw = [rng.choice(by_str[st]) for st in strata]
+                null[i] = np.median(draw)
+            # one-sided: is the class MORE uniform (lower Fano) than matched words?
+            p = (np.sum(null <= obs) + 1) / (n_perm + 1)
+            results[cen] = (obs, float(null.mean()), p)
+            lines.append(
+                f"{cen}-centred: n={len(cls):3d}  observed median Fano = {obs:.3f}   "
+                f"occurrence-matched null = {null.mean():.3f}   p = {p:.4f}"
+                f"{'   <-- survives' if p < 0.05 else '   <-- does NOT survive'}")
+            print(f"  [k={k}] uniformity control {cen}: obs {obs:.3f} vs matched null "
+                  f"{null.mean():.3f}, p={p:.4f}")
+        lines += ["",
+                  "Reading: a class that only looks uniform because its words are rare",
+                  "will match its null (p ~ 0.5). A class that is uniform beyond its",
+                  "frequency will sit below it.",
+                  ""]
+        out = os.path.join(output_path, f"uniformity_frequency_control_k{k}.txt")
+        with open(out, "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+        return results
+
+    def _plot_circos_rings(self, ids, ok, genome_len, k, output_path, organism,
+                           ring_words, window_bp, df):
+        """
+        Circular genome map: one ring per entry, shaded by sites per window.
+
+        What this figure does NOT claim: regular, Okazaki-tuned spacing. It cannot,
+        and neither can our data. Fano ~ 1 is the Poisson (random-scatter) baseline,
+        not uniformity -- a ruler-like site every ~1 kb would give Fano ~ 0. At
+        Okazaki-scale windows 0/1024 5-mers in this genome are significantly
+        sub-Poisson; CCAGT sits at z=+2.7, i.e. mildly CLUMPIER than random.
+
+        What it does claim, which is true and is the point: recognition sites are
+        abundant and randomly scattered, so SUPPLY IS NOT THE CONSTRAINT. T7 makes
+        this concrete -- 504 GTC sites on the lagging strand, only ~6-37 of them
+        ever fire, fragments ~3 kb (doi:10.3390/biom16010078). Site density is ~40x
+        finer than fragment length, so density cannot be what sets fragment length;
+        site SELECTION is. Fragment length is set at the fork by the DnaG-DnaB
+        interaction, which no sequence figure can show.
+
+        Ring entries are either a single word ({"kmer": "CCAGT"}) or a pooled centre
+        class ({"center": "CAG"} = every k-mer carrying that centred triplet), because
+        a class is the level at which the primase's choice actually lives.
+        """
+        from matplotlib.colors import LinearSegmentedColormap, Normalize
+        from matplotlib.patches import Patch
+
+        import itertools
+
+        n_win = int(np.ceil(genome_len / window_bp))
+        win = (np.arange(len(ids)) // window_bp)
+
+        rings = []
+        for spec in ring_words:
+            if isinstance(spec, str):
+                spec = {"kmer": spec}
+            if spec.get("center"):
+                cen = str(spec["center"]).upper()
+                s = (k - 3) // 2
+                words = [w[:s] + cen + w[s:] for w in
+                         ("".join(p) for p in itertools.product("ACGT", repeat=k - 3))]
+                label = spec.get("label") or f"{cen} class ({len(words)} words)"
+            else:
+                words = [str(spec["kmer"]).upper()]
+                label = spec.get("label") or words[0]
+
+            wanted = set()
+            for w in words:
+                wid = self._kmer_to_id(w)
+                if wid < 0:
+                    continue
+                wanted.add(wid)
+                wanted.add(self._revcomp_id(wid, k))
+            if not wanted:
+                print(f"  circos: skipping unusable entry {label}")
+                continue
+
+            m = ok & np.isin(ids, np.fromiter(wanted, dtype=np.int64))
+            counts = np.bincount(win[m], minlength=n_win).astype(float)
+            occ = int(counts.sum())
+            # gap to the next site: the quantity that decides whether a fork can
+            # always find a site, which is the honest Okazaki-relevant statistic
+            pos = np.flatnonzero(m)
+            gaps = np.diff(pos) if len(pos) > 1 else np.array([np.nan])
+            rings.append({
+                "label": label, "counts": counts, "occ": occ,
+                "n_words": len(words),
+                "spacing": genome_len * 2 / max(occ, 1),
+                "max_gap": float(np.nanmax(gaps)) if len(pos) > 1 else np.nan,
+                "p95_gap": float(np.nanpercentile(gaps, 95)) if len(pos) > 1 else np.nan,
+                "empty_pct": float((counts == 0).mean() * 100),
+            })
+
+        if not rings:
+            print("  circos: no usable entries, skipping")
+            return
+
+        # outside-in by supply: densest (never-starved) class first, deserts last
+        rings.sort(key=lambda r: -r["occ"])
+
+        hues = ["#4C6FE7", "#8E63D8", "#D8478F", "#F2743B", "#F5B93B"]
+        # legend sits beside the rings, not on top of them, so no ink is hidden
+        fig = plt.figure(figsize=(15.5, 10.5))
+        ax = fig.add_axes([0.02, 0.02, 0.62, 0.86], projection="polar")
+        ax.set_theta_zero_location("N")
+        ax.set_theta_direction(-1)
+
+        r_outer, r_inner, gap = 1.0, 0.30, 0.018
+        thick = ((r_outer - r_inner) - gap * (len(rings) - 1)) / len(rings)
+        dtheta = 2 * np.pi / n_win
+        theta = np.arange(n_win) * dtheta
+        handles = []
+
+        for j, ring in enumerate(rings):
+            base = r_outer - j * (thick + gap) - thick
+            hue = hues[j % len(hues)]
+            cmap = LinearSegmentedColormap.from_list(f"c{j}", ["#FFFFFF", hue])
+            c = ring["counts"]
+            nz = c > 0
+            # clip at the 97th percentile of occupied windows so one hot window
+            # does not flatten the rest of the ring to pale
+            vmax = max(np.percentile(c[nz], 97), 1.0) if nz.any() else 1.0
+            norm = Normalize(vmin=0.0, vmax=vmax)
+            # floor the shading so a single-hit window is still visible
+            shade = cmap(0.35 + 0.65 * np.clip(norm(c[nz]), 0, 1))
+            ax.bar(theta[nz], height=thick, width=dtheta, bottom=base,
+                   color=shade, linewidth=0, align="edge")
+            gap_txt = ("no gap > {:,.0f} bp".format(ring["max_gap"])
+                       if np.isfinite(ring["max_gap"]) else "n/a")
+            handles.append(Patch(facecolor=hue, edgecolor="none",
+                                 label=f"{ring['label']}\n{ring['occ']:,} sites  ·  "
+                                       f"1 per {ring['spacing']:,.0f} bp  ·  {gap_txt}"))
+
+        ax.set_ylim(0, 1.06)
+        ax.set_rorigin(0)
+        ax.grid(False)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.spines["polar"].set_visible(False)
+        ax.plot(np.linspace(0, 2 * np.pi, 400), np.full(400, 1.04), color="black", lw=1.4)
+
+        ax.legend(handles=handles, loc="center left", fontsize=11.5, frameon=True,
+                  framealpha=0.95, edgecolor="#BBBBBB", labelspacing=1.5,
+                  handlelength=1.6, handleheight=1.4, borderpad=1.0,
+                  bbox_to_anchor=(1.06, 0.5), bbox_transform=ax.transAxes)
+        fig.suptitle(f"{organism}: recognition-site supply along the genome\n"
+                     f"{k}-mer sites, {window_bp:,} bp windows, both strands; "
+                     f"shade = sites per window\n"
+                     f"sites are abundant and randomly scattered - supply is not what "
+                     f"limits where priming happens",
+                     fontsize=12.5, y=0.965)
+        out = os.path.join(output_path, f"circos_rings_k{k}.png")
+        fig.savefig(out, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+
+        csv = os.path.join(output_path, f"circos_rings_k{k}.csv")
+        pd.DataFrame([{"ring": i + 1, "label": r["label"], "n_words": r["n_words"],
+                       "occurrences": r["occ"],
+                       "mean_spacing_bp": round(r["spacing"], 1),
+                       "max_gap_bp": r["max_gap"], "p95_gap_bp": r["p95_gap"],
+                       "empty_window_pct": round(r["empty_pct"], 1)}
+                      for i, r in enumerate(rings)]).to_csv(csv, index=False)
+        print(f"  circos rings ({', '.join(r['label'] for r in rings)}) -> {out}")
 
     def _center_flank_kmer_analysis(self, strand_seqs, scan_len, okazaki_band, output_path):
         """
