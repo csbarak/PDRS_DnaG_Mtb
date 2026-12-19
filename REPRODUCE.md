@@ -31,17 +31,31 @@ Outputs are written under `results/<dataset>/<flow>/`. Data splits live in `data
 
 ---
 
-## Preprocessing (run before any flow)
+## One command
 
-These standalone scripts turn the raw arrays into the QC'd, split data the flows
-consume; the PBM step also produces the QC / composition supplementary figures.
+```bash
+python run_pipeline.py --primase MT      # all stages, see docs/PIPELINE.md
+python run_pipeline.py --primase T7      # the control primase
+python -m tests.thesis_report --results results   # run vs reported numbers
+```
 
-| Step | Script | Produces |
-|------|--------|----------|
-| 1. PBM QC | `python src/preprocessing/Pbm_preprocessing_pipeline.py` (configure `primase_name` + `input_folder` in `__main__`) | Reads raw GPR (`data/{PRIMASE}_gpr_files/*.gpr`, parsed as TSV) -> QC'd per-probe scores written as CSV to `data/Primase_QC/`; QC figures S1-S5 (controls, saturation, STD+median filtering, filtering comparison, composition) |
-| 2. Train/val/test split | `python src/preprocessing/preprocessing_for_flow.py` | 60/20/20 split -> `data/primase_MT_500_{train,val,test}_data.csv` |
+The tables below say which stage (flow) is behind each figure, for running one
+part on its own.
 
-RL candidate design lives in `src/core/generate_sequences.py`, invoked by `--flow generate_seq`.
+## Preprocessing
+
+Stages `qc` and `split` of `run_pipeline.py` (code in `src/pipeline/preprocess.py`,
+which calls `src/preprocessing/Pbm_preprocessing_pipeline.py` and
+`src/preprocessing/preprocessing_for_flow.py`).
+
+| Stage | Produces |
+|------|----------|
+| `qc` | Raw GPR -> QC'd per-probe scores and the QC figures (controls, saturation, STD+median filtering, composition), in `<results>/<dataset>/preprocessing/` |
+| `split` | 60/20/20 split by rank modulo 5. For M. tuberculosis the split committed in `data/` is frozen: the stage regenerates it from the raw file, checks it is identical, and never rewrites it |
+
+The lab-validated RL candidates (`lab_validation_candidates.csv`) were produced by
+the earlier generator `src/core/generate_sequences.py`; `--flow generate_seq`
+is the current implementation of the same design loop.
 
 ---
 
@@ -53,9 +67,9 @@ RL candidate design lives in `src/core/generate_sequences.py`, invoked by `--flo
 | 2 | `fig:dataset` | PBM dataset overview; binding-score distribution (panel b) | `--flow eda` | Panel a is a FigureLab schematic (not code) |
 | 3 | `fig:clustering` | PCA, k=8 selection, UMAP, per-cluster violins | `--flow pca_clustering` | |
 | 4 | `fig:model` | Model architecture comparison (a) + stacking-augmented model (b) | `--flow model_comparison` (a) + `--flow shape_model` (b) | a = Table 1 source too |
-| 5 | `fig:twosignal` | GC-step center ranking + two-signal decomposition (5x5 heatmap) | `--flow synthesis` (decomposition) + `--flow stats` (center ranking/enrichment, panel b) | |
+| 5 | `fig:twosignal` | GC-step center ranking + two-signal decomposition (5x5 heatmap) | `--flow synthesis` (decomposition) + `--flow center_validation` (center ranking/enrichment, panel b) | |
 | 6 | `fig:rl_composition` | RL design loop (a) + candidate nucleotide composition (b) | `--flow generate_seq` | Also produces the RL-candidates table |
-| 7 | `fig:exp_validation_rl` | Direct validation of 12 RL candidates (gel + AU quantification) | `--flow candidate_comparison --experimental-csv <gel.csv> --candidates-csv <cands.csv>` | Reads the assay densitometry CSV |
+| 7 | `fig:exp_validation_rl` | Direct validation of 12 RL candidates (gel + AU quantification) | `--flow candidate_comparison` (stage `candidate_comparison`; writes `rl_template_validation*.csv/.png`) | Reads `gel_densitometry_csv` from the primase profile |
 
 ## Tables
 
@@ -63,7 +77,8 @@ RL candidate design lives in `src/core/generate_sequences.py`, invoked by `--flo
 |-------|---------------|----------------|
 | 1 | Model comparison (5-fold CV + holdout R^2 across feature sets) | `--flow model_comparison` |
 | RL candidates | 8 maximizers + 4 minimizers (centers, RL median scores) | `--flow generate_seq` |
-| Final held-out test | Test R^2/RMSE/MAPE with locked Optuna params (run **once**) | `--flow final_test` |
+| Final held-out test | Test R^2/RMSE/MAPE with locked Optuna params (run **once**) | `--flow final_test`. **Not part of `run_pipeline.py`**, which only runs `final_test --val-only` |
+| EDA vs RL re-ranking | EDA rank, RL rank and measured activity of the 8 RL centers | `--flow candidate_comparison` (`eda_vs_rl_rerank.csv`) |
 
 ---
 
@@ -79,7 +94,7 @@ RL candidate design lives in `src/core/generate_sequences.py`, invoked by `--flo
 | `fig:s_seq_composition` | Nucleotide boxplots, high-vs-low, seq logos | `--flow eda` / `advanced_eda` (`eda_workflows.py`) |
 | `fig:s_dinuc_correlations` | k-mer / dinucleotide-binding correlations | `--flow eda` / `advanced_eda` (`eda_workflows.py`) |
 | `fig:s_kmer_scatter` | Top k-mer score scatter | `--flow eda` / `advanced_eda` (`eda_workflows.py`) |
-| `fig:s_center_heatmap` | All 64 central trinucleotides ranked | `--flow stats` (`eda_workflows.py`) |
+| `fig:s_center_heatmap` | All 64 central trinucleotides ranked | `--flow center_validation` (`center_trinuc_all64.png`, `all_centers_ranked64.csv`) |
 | `fig:s_enrichment_robustness` | Center enrichment (top10/bot10) vs robustness | `--flow center_validation` (`validation_workflows.py`) |
 | `fig:s_positional_heatmap` | Positional binding heatmap | `--flow eda` / `advanced_eda` (`eda_workflows.py`) |
 | `fig:s_pca_3d` | 3D PCA projection (PC1-3) | `--flow pca_clustering` |
@@ -88,13 +103,13 @@ RL candidate design lives in `src/core/generate_sequences.py`, invoked by `--flo
 | `fig:s_feature_correlation` | Feature correlation structure | `--flow feature_reduction` / `model_comparison` |
 | `fig:s_stacking_profiles` | Stacking-parameter profiles along the 30-mer | `--flow shape_eda` (`eda_workflows.py`) |
 | `fig:s_dinuc_geometry` | Idealized GC-vs-AA step geometry | `--flow shape_eda` (`eda_workflows.py`) |
-| `fig:s_gc_center_signal` | GC center signal | `--flow synthesis` (`eda_workflows.py`) |
+| `fig:s_gc_center_signal` | GC center signal (GC step vs CG control vs neither) | `--flow synthesis` (`gc_center_signal.png`, `gc_step_statistics.csv`) |
 | `fig:s_gc_vs_aa` | GC vs AA step stacking mechanism | `--flow shape_eda` (`eda_workflows.py`) |
 | `fig:s_cross_primase` | Cross-primase comparison (T7 vs MT) | `--flow center_validation --compare-config config/T7_700_new_config.yaml` |
 | `fig:s_directional_gt` | Directional 5'/3' GT reading | `--flow synthesis` (`eda_workflows.py`) |
 | `fig:s_gel_overview` | Genomic-validation gel overview | `--flow experimental_validation` |
 | `fig:s_exp_validation` | 59-oligo experimental validation | `--flow experimental_validation` |
-| `fig:s_rl_top8_per_motif` | RL top-8 per-motif | `--flow candidate_comparison` |
+| `fig:s_rl_top8_per_motif` | RL top-8 per-motif | `--flow experimental_validation` (`rl_top8_per_motif.png/.csv`) |
 | `fig:s_rl_au_heatmap` | RL AU heatmap | `--flow candidate_comparison` |
 | `fig:s_density_quartiles` | Candidate density vs binding quartiles | `--flow experimental_validation` |
 | `fig:s_59oligos_composite` | All 59 oligos composite (gels + heatmaps) | `--flow experimental_validation` |
@@ -125,9 +140,13 @@ Of the ~40 flows in `mainClass.py`, only these are needed for the manuscript:
 `synthesis` · `center_validation` · `generate_seq` · `experimental_validation` ·
 `candidate_comparison`
 
-All other flows (`cluster_weighted`, `improved_cluster`, `residuals`, `swaps`,
-`k-mer_window`, etc.) are exploratory / development and are not required to
-reproduce any published result.
+Also used for numbers quoted in the text: `baseline_comp_withCV` (baseline rows
+of the model table), `improved_cluster` (per-cluster model) and the three cluster
+interventions `cluster_weighted`, `cluster_id_feature --cluster-encoding onehot`
+and `... ordinal`. All of them are stages of `run_pipeline.py`.
+
+The remaining flows (`residuals`, `swaps`, `k-mer_window`, etc.) are exploratory
+and are not required to reproduce any published result.
 
 ---
 

@@ -18,32 +18,53 @@ All dependencies are pinned to the versions used to produce the manuscript figur
 
 ## Quickstart
 
-Run a single flow:
+Run the whole analysis for one primase, from the raw array file to the last figure:
+
+```bash
+python run_pipeline.py --primase MT               # everything (about 6.5 h, two long stages)
+python run_pipeline.py --primase MT --skip-slow   # about 75 min, without the long stages
+python run_pipeline.py --primase MT --dry-run     # show what would run
+python run_pipeline.py --list                     # available primases and stages
+```
+
+Each primase is described by one file in `config/primases/`. The stages, their
+order, their prerequisites and the files each one must produce are listed in
+[`docs/PIPELINE.md`](docs/PIPELINE.md). Every run writes a report
+(`<results>/<dataset>_train_data/_pipeline/RUN_REPORT.md`) and one log per stage.
+
+A single flow can still be run directly:
 
 ```bash
 python mainClass.py --flow eda --config config/DNASequenceAnalysisConfiguration.yaml
-```
-
-Chain multiple flows in one invocation:
-
-```bash
 python mainClass.py --flow eda stats baseline_comp_withCV
-```
-
-Use a different primase config:
-
-```bash
 python mainClass.py --flow eda --config config/T7_700_new_config.yaml
 ```
 
 ## Reproducibility
 
-Every flow accepts a `--seed N` flag (default `42`) that pins all random number generators (Python `random`, NumPy, Optuna sampler, XGBoost `random_state`). With pinned dependencies (`requirements.txt`) and a fixed seed, CPU runs produce byte-identical output. GPU runs (`use_gpu=True` in the flow API) may show sub-1e-7 numerical drift from CUDA atomic-add ordering; use CPU for strict reproducibility.
+What reproduces, and how closely:
+
+- **Deterministic steps** (QC, the train/validation/test split, EDA statistics,
+  the GC-step statistic, clustering, the bench-validation statistics) reproduce
+  the reported numbers exactly.
+- **Seeded models** (XGBoost with the locked hyperparameters, seed 42) reproduce
+  on the same library versions (`requirements.txt`). Different versions can move
+  the third decimal of R2.
+- **Not reproducible by construction:** the original Optuna hyperparameter search
+  was run without a fixed seed, so the search itself cannot be replayed. Its
+  result is stored as the locked parameters (`LOCKED_XGB_PARAMS` in
+  `src/utils.py`), which is what every flow uses. RL sequence generation on a
+  GPU also varies slightly between runs.
+
+Check a finished run against the numbers in the thesis:
 
 ```bash
-# Reproduce paper results
-python mainClass.py --flow eda stats pca_clustering optuna_tuning shape_model --seed 42
+python -m tests.thesis_report --results results
+PRIMASE_RESULTS=results pytest tests
 ```
+
+**The held-out test split is not touched by `run_pipeline.py`.** The final model
+is checked on the validation split only (`final_test --val-only`).
 
 ## Flow catalogue
 
@@ -77,7 +98,8 @@ YAML configs in `config/` control which primase to analyse, output paths, hyperp
 ## Repository layout
 
 ```
-mainClass.py                 Entry point, dispatches --flow to manager methods
+run_pipeline.py              One command per primase: runs every stage in order
+mainClass.py                 Dispatches a single --flow to manager methods
 src/
   core/
     PrimaseDataWorkflow.py   Main manager class (mixins below)
@@ -90,7 +112,9 @@ src/
   modeling/                  XGBoost training, cluster-aware ensemble, RL
   analysis/                  EDA, statistical tests, PCA, plotting
   utils.py                   Shared utilities (seeds, journal-style plots)
-config/                      YAML configs (one per primase)
+  pipeline/                  Stage list, primase profiles, runner (used by run_pipeline.py)
+config/                      Analysis configs; config/primases/ holds one profile per primase
+tests/                       Unit tests and thesis-number regression checks
 data/                        PBM data, train/val/test splits, QC outputs
 results/                     Per-primase analysis outputs (created at runtime)
 docs/                        Additional documentation
@@ -101,7 +125,8 @@ FLOW_GUIDE.md                Detailed flow reference
 
 - [`FLOW_GUIDE.md`](FLOW_GUIDE.md) - every flow, its inputs, outputs, and dependencies
 - [`docs/junior_guide_flows.md`](docs/junior_guide_flows.md) - friendlier walk-through for new contributors
-- [`docs/executive_summary.md`](docs/executive_summary.md) - high-level project summary
+- [`docs/PIPELINE.md`](docs/PIPELINE.md) - the unified run: stages, prerequisites, outputs (generated from the code)
+- [`REPRODUCE.md`](REPRODUCE.md) - which stage produces which figure and table
 
 ## Citation
 
