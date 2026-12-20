@@ -42,36 +42,36 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 
 | # | Stage | What it does | Needs | Minutes | Feeds (thesis) | Randomness |
 |---|---|---|---|---|---|---|
-| 1 | `qc` | Array QC from the raw GenePix file: corners, controls, saturation, outlier filtering | none | 2 | Fig 1-4 (QC) | none |
+| 1 | `qc` | Array QC from the raw GenePix file: corners, controls, saturation, outlier filtering | none | 1 | Fig 1-4 (QC) | none |
 | 2 | `split` | Attach sequences, trim the 24-nt linker, MinMax-normalise, split 60/20/20 (rank modulo 5) | qc | 1 | Dataset sizes 15,102 / 5,034 / 5,033 | none |
 | 3 | `eda` | Exploratory analysis: score distribution, composition, logos, k-mer correlations, per-center statistics | none | 5 | Fig 6b, 7, 8, 9, 10, 13 | none |
 | 4 | `stats` | Enrichment tests for nucleotides and center motifs (also selects motif features for the models) | eda | 1 |  | none |
-| 5 | `deep_eda` | Center enrichment, center x flank interaction, positional correlations | eda | 2 |  | none |
-| 6 | `robust_centers` | Center robustness: mean binding of each center on GT-poor flanks | eda | 2 |  | none |
-| 7 | `baseline_comp_withCV` | Build structural + statistical feature matrices; baseline models with 5-fold CV | stats | 10 |  | seed 42 (hard-coded) |
-| 8 | `enhanced_best` | Write the 330-feature matrix that feature_reduction, shape_model and cluster_diagnostics load | baseline_comp_withCV | 5 |  | seed 42 (hard-coded) |
+| 5 | `deep_eda` | Center enrichment, center x flank interaction, positional correlations | eda | 1 |  | none |
+| 6 | `robust_centers` | Center robustness: mean binding of each center on GT-poor flanks | eda | 1 |  | none |
+| 7 | `baseline_comp_withCV` | Build structural + statistical feature matrices; baseline models with 5-fold CV | stats | 2 |  | seed 42 (hard-coded) |
+| 8 | `enhanced_best` | Write the 330-feature matrix that feature_reduction, shape_model and cluster_diagnostics load | baseline_comp_withCV | 2 |  | seed 42 (hard-coded) |
 | 9 | `pca_clustering` | k-mer encoding, PCA, choice of k, K-means clusters | none | 6 | Fig 14, 15a, 15c, Table 1 | K-means and PCA seed 42 |
-| 10 | `cluster_viz` | UMAP and PCA views of the clusters | pca_clustering | 5 | Fig 15b | UMAP layout can differ slightly between runs (picture only) |
-| 11 | `model_comparison` (slow) | XGBoost vs EBM, default vs tuned, 5-fold CV + validation (270 features) | stats | 150 | Table 2 | XGBoost rows reproduce exactly; the tuned-EBM row came from an unseeded search |
+| 10 | `cluster_viz` | UMAP and PCA views of the clusters | pca_clustering | 2 | Fig 15b | UMAP layout can differ slightly between runs (picture only) |
+| 11 | `model_comparison` (slow) | XGBoost vs EBM, default vs tuned, 5-fold CV + validation (270 features) | stats | 153 | Table 2 | XGBoost rows reproduce exactly; the tuned-EBM row came from an unseeded search |
 | 12 | `final_test_val` | Locked model, train + validation sanity check. The held-out test set is NOT loaded | stats | 1 | Holdout R2 0.724, RMSE 0.120 | reproduces to 16 digits |
-| 13 | `advanced_eda` | Mutual information and SHAP feature ranking | baseline_comp_withCV | 5 | Table 3 | SHAP plot jitter only |
-| 14 | `feature_reduction` | Retrain on the top-N features by SHAP; performance vs feature count | enhanced_best | 3 | Fig 18 | seed 42 |
-| 15 | `shape_eda` | Stacking-geometry features (Roll, Twist, Slide, stacking energy) along the 30-mer | none | 3 | Fig 20 | none |
-| 16 | `shape_model` | Model with the 45 stacking features added (330 -> 372) | enhanced_best | 4 | Fig 16b | seed 42 |
+| 13 | `advanced_eda` | Mutual information and SHAP feature ranking | baseline_comp_withCV | 1 | Table 3 | SHAP plot jitter only |
+| 14 | `feature_reduction` | Retrain on the top-N features by SHAP; performance vs feature count | enhanced_best | 2 | Fig 18 | seed 42 |
+| 15 | `shape_eda` | Stacking-geometry features (Roll, Twist, Slide, stacking energy) along the 30-mer | none | 1 | Fig 20 | none |
+| 16 | `shape_model` | Model with the 45 stacking features added (330 -> 372) | enhanced_best | 3 | Fig 16b | seed 42 |
 | 17 | `cluster_diagnostics` | Per-cluster prediction quality of the global model | enhanced_best, pca_clustering | 1 | Fig 17 | none |
-| 18 | `improved_cluster` (slow) | Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix | enhanced_best, pca_clustering | 3 | Fig 16a, Table 2 (XGBoost_Cluster row) | seed 42 |
-| 19 | `cluster_weighted` | Intervention: up-weight the two extreme clusters 2x | enhanced_best, pca_clustering | 2 | Delta R2 = +0.0006 | seed 42 |
-| 20 | `cluster_id_onehot` | Intervention: add the cluster id as one-hot features | enhanced_best, pca_clustering | 2 | Delta R2 = -0.0090 | seed 42 |
-| 21 | `cluster_id_ordinal` | Intervention: add the cluster rank as one ordinal feature | enhanced_best, pca_clustering | 2 | Delta R2 = -0.0888 | seed 42 |
-| 22 | `synthesis` | Two-signal model: GC-step statistic, center x flank decomposition, directional GT reading | eda | 2 | Fig 22, 23, 24c; +11.3%, d=0.26 | none |
-| 23 | `generate_seq` (slow) | Greedy RL sequence design per center (maximisers and minimisers) | eda | 105 | Table 4, Fig 5c, Fig 26b | depends on the global random stream and on GPU vs CPU prediction |
+| 18 | `improved_cluster` | Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix | enhanced_best, pca_clustering | 3 | Fig 16a, Table 2 (XGBoost_Cluster row) | seed 42 |
+| 19 | `cluster_weighted` | Intervention: up-weight the two extreme clusters 2x | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
+| 20 | `cluster_id_onehot` | Intervention: add the cluster id as one-hot features | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
+| 21 | `cluster_id_ordinal` | Intervention: add the cluster rank as one ordinal feature | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
+| 22 | `synthesis` | Two-signal model: GC-step statistic, center x flank decomposition, directional GT reading | eda | 1 | Fig 22, 23, 24c; +11.3%, d=0.26 | none |
+| 23 | `generate_seq` (slow) | Greedy RL sequence design per center (maximisers and minimisers) | eda | 78 | Table 4, Fig 5c, Fig 26b | depends on the global random stream and on GPU vs CPU prediction |
 | 24 | `center_validation` | Top centers, enrichment vs robustness, all-64 center ranking, cross-primase comparison | eda, deep_eda, robust_centers | 1 | Fig 5a, 5b, 11, 12, 24b, 33 | none |
 | 25 | `experimental_validation` | 59 genomic oligos: candidate-center density vs measured binding and activity | eda | 1 | Fig 28, 29 | none |
 | 26 | `candidate_comparison` | RL top-8 vs worst-4 templates against bench activity | eda | 1 | Fig 31, 32, Table 5 | none |
-| 27 | `kmer_genome_distribution` | k-mer occurrences and uniformity along the genome vs PBM binding | none | 5 | defense talk only | explicit default_rng(0) |
-| 28 | `genome_recognition_frequency` | Spacing of the RL-derived recognition word along the genome | none | 3 | defense talk only | none |
+| 27 | `kmer_genome_distribution` | k-mer occurrences and uniformity along the genome vs PBM binding | none | 2 | defense talk only | explicit default_rng(0) |
+| 28 | `genome_recognition_frequency` | Spacing of the RL-derived recognition word along the genome | none | 5 | defense talk only | none |
 
-Estimated total on the M. tuberculosis dataset: about 5.5 h (75 min with `--skip-slow`).
+Estimated total on the M. tuberculosis dataset: about 4.7 h (48 min with `--skip-slow`).
 
 ## Outputs that prove a stage ran
 

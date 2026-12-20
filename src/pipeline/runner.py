@@ -29,7 +29,7 @@ from src.pipeline.stages import BY_NAME, STAGES, Stage
 OK, WARN, FAILED, SKIPPED, BLOCKED = "OK", "OK_WITH_WARNINGS", "FAILED", "SKIPPED", "BLOCKED"
 
 # Lines that flows print when they swallow a problem and carry on.
-_PROBLEM_LINE = re.compile(r"^\s*(ERROR\b|❌|Traceback \(most recent call last\))")
+_PROBLEM_LINE = re.compile(r"^\s*(ERROR\b|NOT VERIFIED\b|❌|Traceback \(most recent call last\))")
 
 
 def _select(stage_names: Optional[List[str]], start: Optional[str], until: Optional[str],

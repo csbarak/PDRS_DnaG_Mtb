@@ -302,6 +302,10 @@ def evaluate(claim, base):
         value = claim["get"](base)
     except Missing as exc:
         return "missing", str(exc)
+    except (KeyError, IndexError) as exc:
+        # the file is there but the stage did not compute this value
+        # (for example QC skipped because the raw array file is not in the clone)
+        return "missing", f"value not in the output: {exc}"
     thesis, digits = claim["thesis"], claim["digits"]
     if digits is None:
         ok = value == thesis

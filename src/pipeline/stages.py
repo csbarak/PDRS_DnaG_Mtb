@@ -41,7 +41,7 @@ STAGES: List[Stage] = [
         name="qc", kind="preprocess",
         title="Array QC from the raw GenePix file: corners, controls, saturation, outlier filtering",
         outputs=["preprocessing/qc_report.json"],
-        est_minutes=2, thesis="Fig 1-4 (QC)",
+        est_minutes=1, thesis="Fig 1-4 (QC)",
     ),
     Stage(
         name="split", kind="preprocess",
@@ -69,14 +69,14 @@ STAGES: List[Stage] = [
         title="Center enrichment, center x flank interaction, positional correlations",
         requires=["eda"],
         outputs=["deep_eda/center_enrichment.csv"],
-        est_minutes=2,
+        est_minutes=1,
     ),
     Stage(
         name="robust_centers", flow="robust_centers",
         title="Center robustness: mean binding of each center on GT-poor flanks",
         requires=["eda"],
         outputs=["robust_centers/robust_centers_stats.csv"],
-        est_minutes=2,
+        est_minutes=1,
     ),
     # -------------------------------------------------------------- features
     Stage(
@@ -84,7 +84,7 @@ STAGES: List[Stage] = [
         title="Build structural + statistical feature matrices; baseline models with 5-fold CV",
         requires=["stats"],
         outputs=["baseline_comparison_cv/X_train_combined.csv", "baseline_comparison_cv/cv_results.csv"],
-        est_minutes=10, randomness="seed 42 (hard-coded)",
+        est_minutes=2, randomness="seed 42 (hard-coded)",
     ),
     Stage(
         name="enhanced_best", flow="enhanced_best",
@@ -92,7 +92,7 @@ STAGES: List[Stage] = [
         requires=["baseline_comp_withCV"],
         outputs=["enhanced_best_model/X_train_combined.csv", "enhanced_best_model/X_val_combined.csv",
                  "enhanced_best_model/y_train.csv", "enhanced_best_model/y_val.csv"],
-        est_minutes=5, randomness="seed 42 (hard-coded)",
+        est_minutes=2, randomness="seed 42 (hard-coded)",
     ),
     # ------------------------------------------------------------ clustering
     Stage(
@@ -107,7 +107,7 @@ STAGES: List[Stage] = [
         title="UMAP and PCA views of the clusters",
         requires=["pca_clustering"],
         outputs=["cluster_visualization/umap_2d_soffer_style.png"],
-        est_minutes=5, thesis="Fig 15b",
+        est_minutes=2, thesis="Fig 15b",
         randomness="UMAP layout can differ slightly between runs (picture only)",
     ),
     # ---------------------------------------------------------------- models
@@ -116,7 +116,7 @@ STAGES: List[Stage] = [
         title="XGBoost vs EBM, default vs tuned, 5-fold CV + validation (270 features)",
         requires=["stats"],
         outputs=["model_comparison/model_comparison.csv"],
-        slow=True, est_minutes=150, thesis="Table 2",
+        slow=True, est_minutes=153, thesis="Table 2",
         randomness="XGBoost rows reproduce exactly; the tuned-EBM row came from an unseeded search",
     ),
     Stage(
@@ -132,7 +132,7 @@ STAGES: List[Stage] = [
         title="Mutual information and SHAP feature ranking",
         requires=["baseline_comp_withCV"],
         outputs=["advanced_eda/mi_feature_ranking.png"],
-        est_minutes=5, thesis="Table 3",
+        est_minutes=1, thesis="Table 3",
         randomness="SHAP plot jitter only",
     ),
     Stage(
@@ -140,21 +140,21 @@ STAGES: List[Stage] = [
         title="Retrain on the top-N features by SHAP; performance vs feature count",
         requires=["enhanced_best"],
         outputs=["feature_reduction/reduction_results.csv"],
-        est_minutes=3, thesis="Fig 18",
+        est_minutes=2, thesis="Fig 18",
         randomness="seed 42",
     ),
     Stage(
         name="shape_eda", flow="shape_eda",
         title="Stacking-geometry features (Roll, Twist, Slide, stacking energy) along the 30-mer",
         outputs=["shape_feature_eda/shape_features.csv"],
-        est_minutes=3, thesis="Fig 20",
+        est_minutes=1, thesis="Fig 20",
     ),
     Stage(
         name="shape_model", flow="shape_model",
         title="Model with the 45 stacking features added (330 -> 372)",
         requires=["enhanced_best"],
         outputs=["shape_augmented_model/summary.csv"],
-        est_minutes=4, thesis="Fig 16b",
+        est_minutes=3, thesis="Fig 16b",
         randomness="seed 42",
     ),
     Stage(
@@ -169,7 +169,7 @@ STAGES: List[Stage] = [
         title="Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix",
         requires=["enhanced_best", "pca_clustering"],
         outputs=["improved_cluster_training/feature_selection_comparison.csv"],
-        slow=True, est_minutes=3, thesis="Fig 16a, Table 2 (XGBoost_Cluster row)",
+        est_minutes=3, thesis="Fig 16a, Table 2 (XGBoost_Cluster row)",
         randomness="seed 42",
     ),
     Stage(
@@ -177,7 +177,7 @@ STAGES: List[Stage] = [
         title="Intervention: up-weight the two extreme clusters 2x",
         requires=["enhanced_best", "pca_clustering"],
         outputs=["cluster_weighted_training/metrics_comparison.csv"],
-        est_minutes=2, thesis="Delta R2 = +0.0006",
+        est_minutes=1, thesis="Cluster interventions (Delta R2)",
         randomness="seed 42",
     ),
     Stage(
@@ -185,7 +185,7 @@ STAGES: List[Stage] = [
         title="Intervention: add the cluster id as one-hot features",
         requires=["enhanced_best", "pca_clustering"],
         outputs=["cluster_id_feature_training/onehot/metrics_comparison.csv"],
-        est_minutes=2, thesis="Delta R2 = -0.0090",
+        est_minutes=1, thesis="Cluster interventions (Delta R2)",
         randomness="seed 42",
     ),
     Stage(
@@ -193,7 +193,7 @@ STAGES: List[Stage] = [
         title="Intervention: add the cluster rank as one ordinal feature",
         requires=["enhanced_best", "pca_clustering"],
         outputs=["cluster_id_feature_training/ordinal/metrics_comparison.csv"],
-        est_minutes=2, thesis="Delta R2 = -0.0888",
+        est_minutes=1, thesis="Cluster interventions (Delta R2)",
         randomness="seed 42",
     ),
     # ------------------------------------------------------------ two signals
@@ -202,7 +202,7 @@ STAGES: List[Stage] = [
         title="Two-signal model: GC-step statistic, center x flank decomposition, directional GT reading",
         requires=["eda"],
         outputs=["synthesis_analysis/two_signal_model.png", "synthesis_analysis/gc_step_statistics.csv"],
-        est_minutes=2, thesis="Fig 22, 23, 24c; +11.3%, d=0.26",
+        est_minutes=1, thesis="Fig 22, 23, 24c; +11.3%, d=0.26",
     ),
     # --------------------------------------------------------------------- RL
     Stage(
@@ -211,7 +211,7 @@ STAGES: List[Stage] = [
         requires=["eda"],
         outputs=["sequence_generation/validation_candidates.csv",
                  "sequence_generation/median_center_composition.csv"],
-        slow=True, est_minutes=105, thesis="Table 4, Fig 5c, Fig 26b",
+        slow=True, est_minutes=78, thesis="Table 4, Fig 5c, Fig 26b",
         randomness="depends on the global random stream and on GPU vs CPU prediction",
     ),
     Stage(
@@ -255,7 +255,7 @@ STAGES: List[Stage] = [
         title="k-mer occurrences and uniformity along the genome vs PBM binding",
         needs_files=["kmer_genome_distribution.genome_fasta"],
         outputs=["kmer_genome_distribution/kmer_distribution_k5.csv"],
-        est_minutes=5, thesis="defense talk only",
+        est_minutes=2, thesis="defense talk only",
         randomness="explicit default_rng(0)",
     ),
     Stage(
@@ -264,7 +264,7 @@ STAGES: List[Stage] = [
         needs_files=["genome_recognition_frequency.genome_fasta",
                      "genome_recognition_frequency.candidates_csv"],
         outputs=["genome_recognition_frequency/fixed_kmer_sweep.csv"],
-        est_minutes=3, thesis="defense talk only",
+        est_minutes=5, thesis="defense talk only",
     ),
 ]
 

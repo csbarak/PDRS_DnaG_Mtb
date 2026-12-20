@@ -10,7 +10,7 @@ two-signal analysis, RL sequence design, bench validation, genome analysis.
 
     python run_pipeline.py --list                       # stages and primases
     python run_pipeline.py --primase MT --dry-run       # show the commands only
-    python run_pipeline.py --primase MT --skip-slow     # leave out the two long stages
+    python run_pipeline.py --primase MT --skip-slow     # leave out the two long stages (model comparison, RL design)
     python run_pipeline.py --primase MT --stages eda stats synthesis
     python run_pipeline.py --primase MT --from model_comparison
     python run_pipeline.py --primase T7 --results-dir runs/check

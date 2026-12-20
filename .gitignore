@@ -251,3 +251,7 @@ desktop.ini
 *.zip
 # Isolated pipeline runs (run_pipeline.py --results-dir runs/...)
 runs/
+
+# Defect masks of primases that are not part of the manuscript stay local
+data-pipelines/protected-datasets/Ft-defective.*
+data-pipelines/protected-datasets/Yp-defective.*

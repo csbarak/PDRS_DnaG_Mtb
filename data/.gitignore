@@ -5,9 +5,14 @@
 !.gitignore
 
 # Train/val/test splits (small, needed for reproducibility)
-!primase_*_train_data.csv
-!primase_*_val_data.csv
-!primase_*_test_data.csv
+# Only the two primases the manuscript covers (M. tuberculosis and the T7 control).
+# Data of the other primases stays local until it is published.
+!primase_MT_*_train_data.csv
+!primase_MT_*_val_data.csv
+!primase_MT_*_test_data.csv
+!primase_T7_*_train_data.csv
+!primase_T7_*_val_data.csv
+!primase_T7_*_test_data.csv
 
 # Experimental validation data
 !experimental_59_oligos.csv
@@ -21,7 +26,12 @@
 
 # QC outputs (processed summaries, not raw)
 !Primase_QC/
-!Primase_QC/**
+!Primase_QC/MT/
+!Primase_QC/MT/**
+!Primase_QC/MT_without_defects/
+!Primase_QC/MT_without_defects/**
+!Primase_QC/T7/
+!Primase_QC/T7/**
 
 # Ignore large raw files even in subdirectories
 *_gpr_files/

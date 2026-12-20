@@ -44,8 +44,8 @@ which calls `src/preprocessing/Pbm_preprocessing_pipeline.py` and
 
 | Stage | Produces |
 |------|----------|
-| `qc` | Raw GPR -> QC'd per-probe scores and the QC figures (controls, saturation, STD+median filtering, composition), in `<results>/<dataset>/preprocessing/` |
-| `split` | 60/20/20 split by rank modulo 5. For M. tuberculosis the split committed in `data/` is frozen: the stage regenerates it from the raw file, checks it is identical, and never rewrites it |
+| `qc` | Raw GPR -> QC'd per-probe scores and the QC figures (controls, saturation, STD+median filtering, composition), in `<results>/<dataset>_train_data/preprocessing/` |
+| `split` | 60/20/20 split by rank modulo 5. For M. tuberculosis the split committed in `data/` is frozen: the stage regenerates it from the raw file and compares it with the committed one (a difference is reported as a warning in the run report); it never rewrites the committed files |
 
 The lab-validated RL candidates (`lab_validation_candidates.csv`) were produced by
 the earlier generator `src/core/generate_sequences.py`; `--flow generate_seq`

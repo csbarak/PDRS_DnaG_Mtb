@@ -91,7 +91,7 @@ def run_qc(profile, results_dir):
         if not have_split:
             print("ERROR: no raw GPR file and no committed split: nothing to run on")
             return 1
-        print("QC skipped: raw GPR file is not available; the committed split will be used.")
+        print("NOT VERIFIED: QC skipped, the raw GPR file is not available; the committed split will be used.")
         return 0
 
     defect_coords, defect_info = _load_defects(pre)
@@ -170,7 +170,7 @@ def run_split(profile, results_dir):
                            "reason": "no QC output from this run (raw data unavailable); using the committed split",
                            "split_sizes": {k: int(len(pd.read_csv(v))) for k, v in committed.items()}})
             _write_report(report_path, report)
-            print("Split skipped: using the committed split files.")
+            print("NOT VERIFIED: split not regenerated (no QC output from this run); using the committed split files.")
             return 0
         print(f"ERROR: QC output not found ({qc_csv}) and no committed split exists")
         return 1
@@ -181,7 +181,7 @@ def run_split(profile, results_dir):
             report.update({"status": "skipped_no_sequence_map",
                            "reason": f"sequence map not found: {seq_map}; using the committed split"})
             _write_report(report_path, report)
-            print("Split skipped: sequence map is not available; using the committed split files.")
+            print("NOT VERIFIED: split not regenerated (sequence map is not available); using the committed split files.")
             return 0
         print(f"ERROR: sequence map not found: {seq_map}")
         return 1
@@ -213,7 +213,7 @@ def run_split(profile, results_dir):
         if identical:
             print("Regenerated split matches the committed split. Committed files left untouched.")
             return 0
-        print("WARNING: the regenerated split DIFFERS from the committed split.")
+        print("NOT VERIFIED: the regenerated split DIFFERS from the committed split.")
         print("         The committed files were NOT changed; all flows keep using them.")
         print(f"         See {report_path} for the differences.")
         # A frozen split that no longer regenerates is a reproducibility finding,
@@ -221,6 +221,15 @@ def run_split(profile, results_dir):
         return 0 if frozen else 3
 
     # New primase: no committed split yet, so install the one just generated.
+    # If only some of the three files exist, something was deleted by hand:
+    # refuse rather than write over the files that are still there.
+    existing = [p for p in committed.values() if os.path.exists(p)]
+    if existing:
+        report["status"] = "error_partial_committed_split"
+        _write_report(report_path, report)
+        print(f"ERROR: an incomplete committed split exists ({', '.join(existing)}); "
+              "not overwriting it. Restore the missing file(s) or remove all three.")
+        return 1
     for part in ("train", "val", "test"):
         shutil.copyfile(new[part], committed[part])
     report["status"] = "ok_installed_new_split"

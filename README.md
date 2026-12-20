@@ -21,8 +21,8 @@ All dependencies are pinned to the versions used to produce the manuscript figur
 Run the whole analysis for one primase, from the raw array file to the last figure:
 
 ```bash
-python run_pipeline.py --primase MT               # everything (about 6.5 h, two long stages)
-python run_pipeline.py --primase MT --skip-slow   # about 75 min, without the long stages
+python run_pipeline.py --primase MT               # everything (about 4.7 h; two stages take most of it)
+python run_pipeline.py --primase MT --skip-slow   # about 50 min, without the two long stages
 python run_pipeline.py --primase MT --dry-run     # show what would run
 python run_pipeline.py --list                     # available primases and stages
 ```
@@ -48,8 +48,13 @@ What reproduces, and how closely:
   the GC-step statistic, clustering, the bench-validation statistics) reproduce
   the reported numbers exactly.
 - **Seeded models** (XGBoost with the locked hyperparameters, seed 42) reproduce
-  on the same library versions (`requirements.txt`). Different versions can move
-  the third decimal of R2.
+  on the same library versions (`requirements.txt`). A few baseline rows of
+  the model table differ from the reported values in the third decimal.
+- **Corrected since the thesis:** the per-cluster validation R2 values and the
+  cluster-intervention deltas were originally computed with outdated validation
+  cluster labels. The pipeline now derives the labels from the saved clustering,
+  so these numbers differ from the reported ones (the overall R2 does not).
+  `python -m tests.thesis_report` lists every such difference.
 - **Not reproducible by construction:** the original Optuna hyperparameter search
   was run without a fixed seed, so the search itself cannot be replayed. Its
   result is stored as the locked parameters (`LOCKED_XGB_PARAMS` in
