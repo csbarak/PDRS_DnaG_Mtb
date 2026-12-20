@@ -168,8 +168,8 @@ STAGES: List[Stage] = [
         name="improved_cluster", flow="improved_cluster",
         title="Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix",
         requires=["enhanced_best", "pca_clustering"],
-        outputs=["improved_cluster_training/full_metrics_comparison.csv"],
-        slow=True, est_minutes=60, thesis="Fig 16a, Table 2 (XGBoost_Cluster row)",
+        outputs=["improved_cluster_training/feature_selection_comparison.csv"],
+        slow=True, est_minutes=3, thesis="Fig 16a, Table 2 (XGBoost_Cluster row)",
         randomness="seed 42",
     ),
     Stage(

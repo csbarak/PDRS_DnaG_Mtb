@@ -111,7 +111,7 @@ def baseline(model, features, col):
 
 def improved(model, features, col):
     def get(b):
-        df = _csv(b, "improved_cluster_training", "full_metrics_comparison.csv")
+        df = _csv(b, "improved_cluster_training", "feature_selection_comparison.csv")
         hit = df[(df["model"] == model) & (df["features"] == features)]
         if hit.empty:
             raise Missing(f"{model}/{features}")
@@ -240,7 +240,7 @@ CLAIMS = [
          get=baseline("Linear Regression", "Combined", "cv_val_r2_mean")),
     dict(id="table2_linreg_holdout", thesis=0.589, digits=3, line=684, kind="exact",
          get=baseline("Linear Regression", "Combined", "holdout_val_r2")),
-    dict(id="table2_xgb_cluster_holdout", thesis=0.703, digits=3, line=678, kind="seeded",
+    dict(id="table2_xgb_cluster_holdout", thesis=0.703, digits=3, line=678, kind="corrected",
          get=improved("XGB_Cluster", "all_330", "val_r2")),
     dict(id="fig16a_xgb_global_r2", thesis=0.723, digits=3, line=655, kind="seeded",
          get=improved("XGB_Global", "all_330", "val_r2")),
