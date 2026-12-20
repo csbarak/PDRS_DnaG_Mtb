@@ -89,6 +89,10 @@ def main():
     print(f"DEBUG: Initializing SequenceAnalysisManager with config: {config_path}")
     try:
         manager = SequenceAnalysisManager(config_path=config_path)
+        # One seed for the whole run: flows that read `random_state` from the
+        # config (RL sequence design, among others) follow --seed too.
+        if isinstance(getattr(manager, "config", None), dict):
+            manager.config["random_state"] = seed
         print("SUCCESS: SequenceAnalysisManager initialized")
     except Exception as e:
         print(f"ERROR: Failed to initialize SequenceAnalysisManager: {e}")
