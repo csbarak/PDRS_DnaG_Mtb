@@ -50,7 +50,7 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 | 6 | `robust_centers` | Center robustness: mean binding of each center on GT-poor flanks | eda | 2 |  | none |
 | 7 | `baseline_comp_withCV` | Build structural + statistical feature matrices; baseline models with 5-fold CV | stats | 10 |  | seed 42 (hard-coded) |
 | 8 | `enhanced_best` | Write the 330-feature matrix that feature_reduction, shape_model and cluster_diagnostics load | baseline_comp_withCV | 5 |  | seed 42 (hard-coded) |
-| 9 | `pca_clustering` | k-mer encoding, PCA, choice of k, K-means clusters | none | 6 | Fig 14, 15a, 15c, Table 1 | K-means seed 42; PCA has no random_state (deterministic for this sklearn version) |
+| 9 | `pca_clustering` | k-mer encoding, PCA, choice of k, K-means clusters | none | 6 | Fig 14, 15a, 15c, Table 1 | K-means and PCA seed 42 |
 | 10 | `cluster_viz` | UMAP and PCA views of the clusters | pca_clustering | 5 | Fig 15b | UMAP layout can differ slightly between runs (picture only) |
 | 11 | `model_comparison` (slow) | XGBoost vs EBM, default vs tuned, 5-fold CV + validation (270 features) | stats | 150 | Table 2 | XGBoost rows reproduce exactly; the tuned-EBM row came from an unseeded search |
 | 12 | `final_test_val` | Locked model, train + validation sanity check. The held-out test set is NOT loaded | stats | 1 | Holdout R2 0.724, RMSE 0.120 | reproduces to 16 digits |
@@ -59,7 +59,7 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 | 15 | `shape_eda` | Stacking-geometry features (Roll, Twist, Slide, stacking energy) along the 30-mer | none | 3 | Fig 20 | none |
 | 16 | `shape_model` | Model with the 45 stacking features added (330 -> 372) | enhanced_best | 4 | Fig 16b | seed 42 |
 | 17 | `cluster_diagnostics` | Per-cluster prediction quality of the global model | enhanced_best, pca_clustering | 1 | Fig 17 | none |
-| 18 | `improved_cluster` (slow) | Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix | enhanced_best, pca_clustering | 60 | Fig 16a, Table 2 (XGBoost_Cluster row) | seed 42 |
+| 18 | `improved_cluster` (slow) | Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix | enhanced_best, pca_clustering | 3 | Fig 16a, Table 2 (XGBoost_Cluster row) | seed 42 |
 | 19 | `cluster_weighted` | Intervention: up-weight the two extreme clusters 2x | enhanced_best, pca_clustering | 2 | Delta R2 = +0.0006 | seed 42 |
 | 20 | `cluster_id_onehot` | Intervention: add the cluster id as one-hot features | enhanced_best, pca_clustering | 2 | Delta R2 = -0.0090 | seed 42 |
 | 21 | `cluster_id_ordinal` | Intervention: add the cluster rank as one ordinal feature | enhanced_best, pca_clustering | 2 | Delta R2 = -0.0888 | seed 42 |
@@ -71,7 +71,7 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 | 27 | `kmer_genome_distribution` | k-mer occurrences and uniformity along the genome vs PBM binding | none | 5 | defense talk only | explicit default_rng(0) |
 | 28 | `genome_recognition_frequency` | Spacing of the RL-derived recognition word along the genome | none | 3 | defense talk only | none |
 
-Estimated total on the M. tuberculosis dataset: about 6.5 h (75 min with `--skip-slow`).
+Estimated total on the M. tuberculosis dataset: about 5.5 h (75 min with `--skip-slow`).
 
 ## Outputs that prove a stage ran
 
@@ -92,7 +92,7 @@ Estimated total on the M. tuberculosis dataset: about 6.5 h (75 min with `--skip
 - **shape_eda** (`--flow shape_eda`): `shape_feature_eda/shape_features.csv`
 - **shape_model** (`--flow shape_model`): `shape_augmented_model/summary.csv`
 - **cluster_diagnostics** (`--flow cluster_diagnostics`): `cluster_diagnostics/per_cluster_stats.csv`
-- **improved_cluster** (`--flow improved_cluster`): `improved_cluster_training/full_metrics_comparison.csv`
+- **improved_cluster** (`--flow improved_cluster`): `improved_cluster_training/feature_selection_comparison.csv`
 - **cluster_weighted** (`--flow cluster_weighted`): `cluster_weighted_training/metrics_comparison.csv`
 - **cluster_id_onehot** (`--flow cluster_id_feature --cluster-encoding onehot`): `cluster_id_feature_training/onehot/metrics_comparison.csv`
 - **cluster_id_ordinal** (`--flow cluster_id_feature --cluster-encoding ordinal`): `cluster_id_feature_training/ordinal/metrics_comparison.csv`

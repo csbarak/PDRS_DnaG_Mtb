@@ -100,7 +100,7 @@ STAGES: List[Stage] = [
         title="k-mer encoding, PCA, choice of k, K-means clusters",
         outputs=["cluster_analysis/cluster_assignments.csv"],
         est_minutes=6, thesis="Fig 14, 15a, 15c, Table 1",
-        randomness="K-means seed 42; PCA has no random_state (deterministic for this sklearn version)",
+        randomness="K-means and PCA seed 42",
     ),
     Stage(
         name="cluster_viz", flow="cluster_viz",
