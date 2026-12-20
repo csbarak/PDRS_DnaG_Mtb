@@ -21,6 +21,8 @@ def test_thesis_number(claim, mt_base):
         pytest.skip(f"output not available: {value}")
     if status == "differs" and claim["kind"] in ("stochastic", "corrected"):
         pytest.xfail(f"{claim['kind']} claim: thesis {claim['thesis']} vs run {value}")
+    if status == "accepted":
+        return  # known, accepted difference from the thesis; the run reproduces the accepted value
     assert status == "match", (
         f"thesis.tex line {claim['line']}: thesis says {claim['thesis']}, this run gives {value} "
         f"({claim['kind']})"

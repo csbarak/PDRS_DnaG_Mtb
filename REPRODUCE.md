@@ -3,14 +3,8 @@
 This document maps every figure and table in the manuscript and supplementary
 material to the exact pipeline command that produces the underlying result.
 
-> **Note for reviewers.** This repository is a full research pipeline; only the
-> flows listed here are needed to reproduce the paper. The published figures are
-> the publication-polished versions of these outputs - the commands below
-> regenerate the same data, statistics and plots that the figures are built from.
->
-> **[CONFIRM]** tags mark flow assignments the authors should double-check before
-> release (drafted from the Results-section structure; a few supplementary panels
-> may come from a sibling flow).
+The published figures are the polished versions of these outputs; the commands
+below regenerate the data, statistics and plots that the figures are built from.
 
 ## Setup
 
@@ -147,14 +141,3 @@ and `... ordinal`. All of them are stages of `run_pipeline.py`.
 
 The remaining flows (`residuals`, `swaps`, `k-mer_window`, etc.) are exploratory
 and are not required to reproduce any published result.
-
----
-
-## Authoring notes (delete before release)
-
-- Flow/file mappings confirmed against the code (`mainClass.py` dispatch -> workflow
-  methods) and with the authors; every figure maps to a flow or a preprocessing script.
-- Paper figures are the polished versions of these outputs (decoupled from the raw
-  pipeline plots), so a figure's filename won't always match a single `savefig`, but
-  the listed flow regenerates the same underlying result.
-- To spot-check a flow: run it and look in `results/primase_MT_500_train_data/<flow>/`.

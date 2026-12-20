@@ -6,10 +6,15 @@
 
 ## 1. הבסיס - מאיפה מריצים
 
-נקודת הכניסה היחידה היא `mainClass.py`. מריצים מתוך תיקיית הפרויקט:
+להרצה מלאה של פרימאז אחד מקצה לקצה יש פקודה אחת (פירוט ב-`docs/PIPELINE.md`):
 
 ```bash
-cd "/mnt/c/Users/Gal/Desktop/Ben Gurion/Barak/Project/project to github"
+python run_pipeline.py --primase MT
+```
+
+להרצת פלואו בודד נקודת הכניסה היא `mainClass.py`, מתוך תיקיית הפרויקט:
+
+```bash
 python mainClass.py --flow <FLOW> --config <CONFIG.yaml>
 ```
 

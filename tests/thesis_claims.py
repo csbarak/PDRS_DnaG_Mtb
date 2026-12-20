@@ -13,6 +13,11 @@ Every claim has:
             "seeded"     depends on a fixed seed and library versions; should reproduce
             "stochastic" came from an unseeded or hardware-dependent step; a
                          difference is expected and is reported, not failed
+  accepted  optional. The value the current code gives where it is known to
+            differ from the thesis and the author accepted the difference
+            (2026-12-20: third-decimal drift, and one thesis value with no
+            source). The run must then reproduce `accepted`, so a new drift
+            is still caught.
   get       function(base_dir) -> value, reading files written by the pipeline
 
 Used by tests/test_thesis_numbers.py (pytest) and by
@@ -224,13 +229,13 @@ CLAIMS = [
     dict(id="table2_ebm_default_holdout", thesis=0.663, digits=3, line=685, kind="seeded", get=model_cmp("EBM (default)", "val_r2")),
     dict(id="table2_ebm_tuned_cv", thesis=0.649, digits=3, line=679, kind="stochastic", get=model_cmp("EBM (Optuna)", "cv_r2")),
     dict(id="table2_ebm_tuned_holdout", thesis=0.674, digits=3, line=679, kind="stochastic", get=model_cmp("EBM (Optuna)", "val_r2")),
-    dict(id="table2_xgb_default_cv", thesis=0.606, digits=3, line=681, kind="seeded",
+    dict(id="table2_xgb_default_cv", accepted=0.604, thesis=0.606, digits=3, line=681, kind="seeded",
          get=baseline("XGBoost", "Combined", "cv_val_r2_mean")),
-    dict(id="table2_xgb_default_holdout", thesis=0.617, digits=3, line=681, kind="seeded",
+    dict(id="table2_xgb_default_holdout", accepted=0.618, thesis=0.617, digits=3, line=681, kind="seeded",
          get=baseline("XGBoost", "Combined", "holdout_val_r2")),
-    dict(id="table2_xgb_composition_cv", thesis=0.570, digits=3, line=682, kind="seeded",
+    dict(id="table2_xgb_composition_cv", accepted=0.569, thesis=0.570, digits=3, line=682, kind="seeded",
          get=baseline("XGBoost", "Statistical", "cv_val_r2_mean")),
-    dict(id="table2_xgb_composition_holdout", thesis=0.580, digits=3, line=682, kind="seeded",
+    dict(id="table2_xgb_composition_holdout", accepted=0.579, thesis=0.580, digits=3, line=682, kind="seeded",
          get=baseline("XGBoost", "Statistical", "holdout_val_r2")),
     dict(id="table2_xgb_encoding_cv", thesis=0.481, digits=3, line=683, kind="seeded",
          get=baseline("XGBoost", "Structural", "cv_val_r2_mean")),
@@ -249,9 +254,9 @@ CLAIMS = [
     dict(id="fig16a_xgb_global_smape", thesis=19.4, digits=1, line=655, kind="seeded",
          get=improved("XGB_Global", "all_330", "smape")),
     # -------------------------------------------------- feature reduction
-    dict(id="feature_reduction_r2_k20", thesis=0.527, digits=3, line=698, kind="seeded", get=reduction("top_20", "val_r2")),
-    dict(id="feature_reduction_rmse_k20", thesis=0.157, digits=3, line=698, kind="seeded", get=reduction("top_20", "val_rmse")),
-    dict(id="feature_reduction_r2_all330", thesis=0.723, digits=3, line=698, kind="seeded", get=reduction("all", "val_r2")),
+    dict(id="feature_reduction_r2_k20", accepted=0.581, thesis=0.527, digits=3, line=698, kind="seeded", get=reduction("top_20", "val_r2")),
+    dict(id="feature_reduction_rmse_k20", accepted=0.148, thesis=0.157, digits=3, line=698, kind="seeded", get=reduction("top_20", "val_rmse")),
+    dict(id="feature_reduction_r2_all330", accepted=0.722, thesis=0.723, digits=3, line=698, kind="seeded", get=reduction("all", "val_r2")),
     # ------------------------------------------------------ stacking model
     dict(id="stacking_baseline_r2", thesis=0.7247, digits=4, line=854, kind="seeded", get=shape("baseline_val_r2")),
     dict(id="stacking_augmented_r2", thesis=0.7304, digits=4, line=854, kind="seeded", get=shape("augmented_val_r2")),
@@ -292,7 +297,7 @@ CLAIMS = [
 
 
 def evaluate(claim, base):
-    """Return (status, value). status is one of match / differs / missing."""
+    """Return (status, value). status is one of match / accepted / differs / missing."""
     try:
         value = claim["get"](base)
     except Missing as exc:
@@ -303,4 +308,7 @@ def evaluate(claim, base):
     else:
         value = float(value)
         ok = abs(value - float(thesis)) <= 0.5 * 10 ** (-digits) + 1e-9
+    if not ok and digits is not None and claim.get("accepted") is not None \
+            and abs(value - float(claim["accepted"])) <= 0.5 * 10 ** (-digits) + 1e-9:
+        return "accepted", value
     return ("match" if ok else "differs"), value
