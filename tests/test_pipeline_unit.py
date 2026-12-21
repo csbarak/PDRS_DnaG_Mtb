@@ -169,3 +169,22 @@ def test_mainclass_exits_non_zero_when_the_data_is_missing(tmp_path):
     out = subprocess.run([sys.executable, "mainClass.py", "--flow", "eda", "--config", str(cfg)],
                          capture_output=True, text=True)
     assert out.returncode != 0, "a failed data load must not look like success"
+
+
+def test_every_stage_is_documented():
+    from src.pipeline.stage_guide import GROUPS, GUIDE
+    from src.pipeline.stages import STAGES
+    names = [s.name for s in STAGES]
+    assert sorted(GUIDE) == sorted(names)
+    grouped = [n for _, members in GROUPS for n in members]
+    assert sorted(grouped) == sorted(names)
+    for name, g in GUIDE.items():
+        assert g["what"] and g["look_at"] and g["expect"], name
+
+
+def test_pipeline_doc_is_up_to_date():
+    import os
+    from src.pipeline import docs
+    path = os.path.join(docs.REPO, "docs", "PIPELINE.md")
+    with open(path, encoding="utf-8") as fh:
+        assert fh.read() == docs.build(), "run: python -m src.pipeline.docs"
