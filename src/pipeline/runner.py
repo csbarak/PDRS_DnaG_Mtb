@@ -237,7 +237,33 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
     return 1 if (c[FAILED] or c[BLOCKED]) else 0
 
 
+def _merge_with_previous(pipe_dir: str, summary: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Rows for every stage this results folder knows about, newest run winning.
+
+    A results folder is usually filled in more than one go: `--skip-slow` first,
+    then the long stages overnight. Without this, the second run would leave a
+    report naming three stages and the first run's results would look as though
+    they had never happened.
+    """
+    rows = list(summary["stages"])
+    ran = {r["stage"] for r in rows}
+    previous = os.path.join(pipe_dir, "run_report.json")
+    if os.path.exists(previous):
+        try:
+            with open(previous, encoding="utf-8") as fh:
+                old = json.load(fh)
+        except (ValueError, OSError):
+            return rows
+        for r in (old.get("stages") or []):
+            if r.get("stage") not in ran:
+                rows.append(dict(r, from_earlier_run=old.get("started", "an earlier run")))
+                ran.add(r.get("stage"))
+    order = {name: i for i, name in enumerate(BY_NAME)}
+    return sorted(rows, key=lambda r: order.get(r.get("stage"), len(order)))
+
+
 def _write_reports(pipe_dir: str, summary: Dict[str, Any]) -> None:
+    summary["stages_in_this_folder"] = _merge_with_previous(pipe_dir, summary)
     with open(os.path.join(pipe_dir, "run_report.json"), "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=2, ensure_ascii=False)
     c = summary["counts"]
@@ -248,7 +274,7 @@ def _write_reports(pipe_dir: str, summary: Dict[str, Any]) -> None:
         f"- Duration: {summary['total_seconds'] / 60:.1f} min",
         f"- Seed: {summary['seed']}",
         f"- Results: `{summary['results_dir']}`",
-        f"- Result: {c[OK]} ok, {c[WARN]} with warnings, {c[FAILED]} failed, {c[BLOCKED]} blocked, {c[SKIPPED]} skipped",
+        f"- This run: {c[OK]} ok, {c[WARN]} with warnings, {c[FAILED]} failed, {c[BLOCKED]} blocked, {c[SKIPPED]} skipped",
         "",
 "What each stage does, which files to open and what a healthy run looks like: "
         "see `docs/PIPELINE.md` (the stage name links to its section).",
@@ -258,12 +284,19 @@ def _write_reports(pipe_dir: str, summary: Dict[str, Any]) -> None:
     ]
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     doc_rel = os.path.relpath(os.path.join(repo, "docs", "PIPELINE.md"), pipe_dir).replace(os.sep, "/")
-    for i, r in enumerate(summary["stages"], 1):
+    numbers = {name: i for i, name in enumerate(BY_NAME, 1)}
+    for r in summary["stages_in_this_folder"]:
         secs = f"{r['seconds']:.0f}s" if "seconds" in r else ""
         name = r["stage"]
-        anchor = f"{doc_rel}#{i}-{name.replace('_', '-')}"
-        lines.append(f"| {i} | [`{name}`]({anchor}) | {r.get('status', '')} | {secs} | {r.get('reason', '')} |")
-    flagged = [r for r in summary["stages"] if r.get("log_problems")]
+        # The section number is the stage's place in the pipeline, not its place
+        # in this run: a partial run must still link to the right section.
+        i = numbers.get(name, 0)
+        anchor = f"{doc_rel}#{i}-{name}"
+        note = r.get("reason", "")
+        if r.get("from_earlier_run"):
+            note = (note + " " if note else "") + f"(from the run of {r['from_earlier_run']})"
+        lines.append(f"| {i} | [`{name}`]({anchor}) | {r.get('status', '')} | {secs} | {note} |")
+    flagged = [r for r in summary["stages_in_this_folder"] if r.get("log_problems")]
     if flagged:
         lines += ["", "## Error lines found in logs", ""]
         for r in flagged:

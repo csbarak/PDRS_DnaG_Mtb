@@ -204,3 +204,44 @@ def test_every_flow_is_a_stage_or_documented():
     assert choices == dispatched, "a --flow choice has no implementation, or the other way round"
     staged = {s.flow for s in STAGES if s.flow}
     assert choices == staged | set(OTHER_FLOWS)
+
+
+def test_a_second_run_keeps_the_stages_of_the_first(tmp_path):
+    """--skip-slow then the long stages later: one report covering both."""
+    from src.pipeline.runner import BLOCKED, FAILED, OK, SKIPPED, WARN, _write_reports
+
+    pipe = str(tmp_path)
+    counts = {OK: 1, WARN: 0, FAILED: 0, BLOCKED: 0, SKIPPED: 0}
+    first = {"primase": "T7", "started": "2026-12-19T10:00:00", "total_seconds": 60.0,
+             "seed": 42, "results_dir": "runs/x", "counts": counts,
+             "stages": [{"stage": "eda", "status": OK, "seconds": 30.0},
+                        {"stage": "stats", "status": OK, "seconds": 30.0}]}
+    _write_reports(pipe, first)
+    second = dict(first, started="2026-12-21T02:00:00",
+                  stages=[{"stage": "model_comparison", "status": OK, "seconds": 20552.0}])
+    _write_reports(pipe, second)
+
+    report = open(os.path.join(pipe, "RUN_REPORT.md"), encoding="utf-8").read()
+    for stage in ("eda", "stats", "model_comparison"):
+        assert f"`{stage}`" in report, f"{stage} is missing from the merged report"
+    assert "from the run of 2026-12-19T10:00:00" in report, "carried-over rows say where they came from"
+    assert report.index("`eda`") < report.index("`model_comparison`"), "pipeline order, not run order"
+
+
+def test_a_partial_run_links_to_the_right_doc_section(tmp_path):
+    """The number in the report is the stage's place in the pipeline."""
+    from src.pipeline.runner import BLOCKED, FAILED, OK, SKIPPED, WARN, _write_reports
+    from src.pipeline.stages import BY_NAME
+
+    expected = list(BY_NAME).index("generate_seq") + 1
+    _write_reports(str(tmp_path), {
+        "primase": "MT", "started": "2026-12-21T02:00:00", "total_seconds": 1.0, "seed": 42,
+        "results_dir": "runs/x", "counts": {OK: 1, WARN: 0, FAILED: 0, BLOCKED: 0, SKIPPED: 0},
+        "stages": [{"stage": "generate_seq", "status": OK, "seconds": 1.0}]})
+    report = open(os.path.join(tmp_path, "RUN_REPORT.md"), encoding="utf-8").read()
+    assert f"| {expected} | [`generate_seq`]" in report
+    # GitHub keeps underscores in heading slugs: "#### 23. `generate_seq`".
+    assert f"#{expected}-generate_seq" in report, "the anchor matches the section in docs/PIPELINE.md"
+    heading = f"#### {expected}. `generate_seq`"
+    assert heading in open(os.path.join("docs", "PIPELINE.md"), encoding="utf-8").read(), \
+        "the section the link points at really is generate_seq"
