@@ -71,6 +71,12 @@ What reproduces, and how closely:
   `src/utils.py`), which is what every flow uses. RL sequence generation on a
   GPU also varies slightly between runs.
 
+**Verified on 2026-12-21.** The branch was cloned from GitHub into an empty
+directory and run with `--skip-slow`: 24 stages finished OK, `qc` and `split`
+reported `NOT VERIFIED` because the raw array file is not in git, nothing
+failed, and all 68 comparable numbers were identical to the run in the original
+working copy. The genome-stage outputs were byte-identical.
+
 Check a finished run against the numbers in the thesis:
 
 ```bash
