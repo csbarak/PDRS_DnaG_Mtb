@@ -114,6 +114,10 @@ Reads the raw GenePix (.gpr) file of one array at one scan gain and decides whic
 - **Good to know:** `NOT VERIFIED: QC skipped` means the raw .gpr file is not on this machine (it is not in git). The run continues on the committed split.
 - **Counts as done when these exist:** `preprocessing/qc_report.json`
 
+![Probes kept and removed by the replicate-agreement and outlier filters](img/pipeline/qc_1.jpg)
+
+*Probes kept and removed by the replicate-agreement and outlier filters. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 2. `split`
 
 Attaches the probe sequences, removes the 24-nt linker, averages replicates, scales the score to 0-1 (MinMax) and splits the probes 60/20/20 into train, validation and test by rank modulo 5, so the three sets have the same score distribution.
@@ -146,6 +150,14 @@ First look at the training set: score distribution, base composition, sequence l
 - **Good to know:** Every later stage reads its outputs. If it fails, nothing after it can run.
 - **Counts as done when these exist:** `eda/score_statistics.csv`, `eda/mid_kmers/middle_kmers_statistics.csv`
 
+![Binding score against the content of each nucleotide](img/pipeline/eda_1.jpg)
+
+*Binding score against the content of each nucleotide. M. tuberculosis DnaG, full run of 2026-12-20.*
+
+![Sequence logo of the strongest binders](img/pipeline/eda_2.jpg)
+
+*Sequence logo of the strongest binders. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 4. `stats`
 
 Statistical enrichment tests: which nucleotides, dinucleotides and central motifs are over-represented among strong binders. The motifs that pass are later used as model features.
@@ -158,6 +170,10 @@ Statistical enrichment tests: which nucleotides, dinucleotides and central motif
 - **A healthy run:** Seven files. GT is the most enriched dinucleotide: probes with above-average GT content have a mean score of 0.69 against 0.46 for the rest.
 - **Good to know:** The model stages need the motif list this stage writes.
 - **Counts as done when these exist:** `statistical_tests/motif_presence_enrichment_test.csv`
+
+![Binding score by dinucleotide content](img/pipeline/stats_1.jpg)
+
+*Binding score by dinucleotide content. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 #### 5. `deep_eda`
 
@@ -173,6 +189,10 @@ Looks at position: how each nucleotide at each of the 30 positions correlates wi
 - **Good to know:** `center_validation` needs `center_enrichment.csv` from here.
 - **Counts as done when these exist:** `deep_eda/center_enrichment.csv`
 
+![Correlation of each nucleotide with binding at each of the 30 positions](img/pipeline/deep_eda_1.jpg)
+
+*Correlation of each nucleotide with binding at each of the 30 positions. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 6. `robust_centers`
 
 Asks which centers bind well even when the flanks are poor in G and T, by splitting the probes into quartiles of flanking GT content.
@@ -185,6 +205,10 @@ Asks which centers bind well even when the flanks are poor in G and T, by splitt
 - **A healthy run:** One row per center with its mean binding on GT-poor and on GT-rich flanks, for example GCC: 0.68 and 0.77.
 - **Good to know:** `center_validation` needs its statistics for the enrichment-versus-robustness figure.
 - **Counts as done when these exist:** `robust_centers/robust_centers_stats.csv`
+
+![Mean binding per center across quartiles of flanking GT content](img/pipeline/robust_centers_1.jpg)
+
+*Mean binding per center across quartiles of flanking GT content. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 ### 3. Features and clusters
 
@@ -201,6 +225,10 @@ Builds the first feature tables (structural: one-hot and k-mer encodings; statis
 - **Good to know:** Produces the feature tables that `enhanced_best` and `advanced_eda` load.
 - **Counts as done when these exist:** `baseline_comparison_cv/X_train_combined.csv`, `baseline_comparison_cv/cv_results.csv`
 
+![Cross-validation scores of the baseline models](img/pipeline/baseline_comp_withCV_1.jpg)
+
+*Cross-validation scores of the baseline models. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 8. `enhanced_best`
 
 Adds the engineered features (flank composition, positional and thermodynamic descriptors) and writes the 330-feature table that the later model stages share.
@@ -213,6 +241,10 @@ Adds the engineered features (flank composition, positional and thermodynamic de
 - **A healthy run:** Train table of 15,102 rows and 330 columns, validation table of 5,034 rows.
 - **Good to know:** Five later stages are blocked without this table.
 - **Counts as done when these exist:** `enhanced_best_model/X_train_combined.csv`, `enhanced_best_model/X_val_combined.csv`, `enhanced_best_model/y_train.csv`, `enhanced_best_model/y_val.csv`
+
+![Baseline features against the enhanced feature table](img/pipeline/enhanced_best_1.jpg)
+
+*Baseline features against the enhanced feature table. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 #### 9. `pca_clustering`
 
@@ -229,6 +261,14 @@ Represents each probe by its k-mer counts, reduces dimensions with PCA, chooses 
 - **Good to know:** The slowest of the short stages (about 5 minutes).
 - **Counts as done when these exist:** `cluster_analysis/cluster_assignments.csv`
 
+![Variance explained by the principal components](img/pipeline/pca_clustering_1.jpg)
+
+*Variance explained by the principal components. M. tuberculosis DnaG, full run of 2026-12-20.*
+
+![Binding score per cluster](img/pipeline/pca_clustering_2.jpg)
+
+*Binding score per cluster. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 10. `cluster_viz`
 
 Pictures of the clusters: UMAP and PCA projections coloured by cluster, a dendrogram and silhouette plots.
@@ -241,6 +281,10 @@ Pictures of the clusters: UMAP and PCA projections coloured by cluster, a dendro
   - `cluster_visualization/silhouette_comparison.png`
 - **A healthy run:** Figures only. The UMAP layout can look slightly different between runs; no number depends on it.
 - **Counts as done when these exist:** `cluster_visualization/umap_2d_soffer_style.png`
+
+![UMAP projection coloured by cluster](img/pipeline/cluster_viz_1.jpg)
+
+*UMAP projection coloured by cluster. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 ### 4. Models
 
@@ -257,6 +301,10 @@ The main model table. Trains XGBoost and EBM (an interpretable boosting model), 
 - **A healthy run:** Tuned XGBoost: CV R2 0.710, validation R2 0.724, RMSE 0.120. Tuned EBM: 0.651 / 0.675. Default XGBoost: 0.604 / 0.618.
 - **Good to know:** Long: about 2.5 hours. `--skip-slow` leaves it out.
 - **Counts as done when these exist:** `model_comparison/model_comparison.csv`
+
+![XGBoost and EBM, default and tuned](img/pipeline/model_comparison_1.jpg)
+
+*XGBoost and EBM, default and tuned. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 #### 12. `final_test_val`
 
@@ -285,6 +333,10 @@ Ranks the features in two independent ways, mutual information with the score an
 - **A healthy run:** The GT dinucleotide fraction (`dinuc_GT`) is ranked first by both methods.
 - **Counts as done when these exist:** `advanced_eda/mi_feature_ranking.png`
 
+![SHAP values of the leading features](img/pipeline/advanced_eda_1.jpg)
+
+*SHAP values of the leading features. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 14. `feature_reduction`
 
 Retrains the model on only the top-N features of a consensus ranking, to see how few features carry the performance.
@@ -297,6 +349,10 @@ Retrains the model on only the top-N features of a consensus ranking, to see how
   - `feature_reduction/feature_reduction_results.png`
 - **A healthy run:** Validation R2 rises from 0.581 with 20 features to 0.701 with 100 and 0.722 with all 330. The feature counts come from `feature_reduction.top_n_values` in the primase profile.
 - **Counts as done when these exist:** `feature_reduction/reduction_results.csv`
+
+![Performance against the number of features kept](img/pipeline/feature_reduction_1.jpg)
+
+*Performance against the number of features kept. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 #### 15. `shape_eda`
 
@@ -311,6 +367,10 @@ Computes DNA stacking-geometry descriptors (roll, twist, slide, stacking energy)
 - **A healthy run:** Figures and one feature table; no single headline number.
 - **Counts as done when these exist:** `shape_feature_eda/shape_features.csv`
 
+![Stacking profiles of strong and weak binders](img/pipeline/shape_eda_1.jpg)
+
+*Stacking profiles of strong and weak binders. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 16. `shape_model`
 
 Adds the stacking features to the 330-feature table and retrains, to test whether DNA geometry adds information beyond sequence composition.
@@ -323,6 +383,10 @@ Adds the stacking features to the 330-feature table and retrains, to test whethe
   - `shape_augmented_model/shape_augmented_comparison.png`
 - **A healthy run:** 330 -> 372 features. Validation R2 0.7247 -> 0.7304 (+0.006).
 - **Counts as done when these exist:** `shape_augmented_model/summary.csv`
+
+![Model with and without the stacking features](img/pipeline/shape_model_1.jpg)
+
+*Model with and without the stacking features. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 ### 5. Do the clusters matter for prediction?
 
@@ -339,6 +403,10 @@ Scores the 330-feature model separately inside each cluster, to find which group
 - **A healthy run:** Overall validation R2 0.7247. Per cluster it ranges from 0.26 (C1) to 0.81 (C2); C1, C3 (0.35) and C4 (0.47) are the hard ones. These values differ from the thesis, which used outdated validation labels.
 - **Counts as done when these exist:** `cluster_diagnostics/per_cluster_stats.csv`
 
+![Measured against predicted score inside each cluster](img/pipeline/cluster_diagnostics_1.jpg)
+
+*Measured against predicted score inside each cluster. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 18. `improved_cluster`
 
 Compares one global XGBoost, one XGBoost per cluster, and EBM, on several feature counts.
@@ -352,6 +420,10 @@ Compares one global XGBoost, one XGBoost per cluster, and EBM, on several featur
 - **A healthy run:** With all 330 features: global model 0.723, per-cluster models 0.709, EBM 0.667. One model per cluster does not beat the global model.
 - **Counts as done when these exist:** `improved_cluster_training/feature_selection_comparison.csv`
 
+![Global model, per-cluster models and EBM](img/pipeline/improved_cluster_1.jpg)
+
+*Global model, per-cluster models and EBM. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 19. `cluster_weighted`
 
 Intervention 1: give the probes of the two extreme clusters double weight during training.
@@ -363,6 +435,10 @@ Intervention 1: give the probes of the two extreme clusters double weight during
   - `cluster_weighted_training/metrics_comparison.csv`
 - **A healthy run:** Validation R2 changes by +0.0006: no real effect.
 - **Counts as done when these exist:** `cluster_weighted_training/metrics_comparison.csv`
+
+![Change in R2 per cluster after re-weighting](img/pipeline/cluster_weighted_1.jpg)
+
+*Change in R2 per cluster after re-weighting. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 #### 20. `cluster_id_onehot`
 
@@ -406,6 +482,14 @@ Puts the two signals together. Signal 1 is the center: probes whose central trin
 - **Good to know:** Some panels are skipped without failing when `pca_clustering` or `enhanced_best` did not run before it.
 - **Counts as done when these exist:** `synthesis_analysis/two_signal_model.png`, `synthesis_analysis/gc_step_statistics.csv`
 
+![GC step, CG-only control and all other centers](img/pipeline/synthesis_1.jpg)
+
+*GC step, CG-only control and all other centers. M. tuberculosis DnaG, full run of 2026-12-20.*
+
+![Center signal and flanking GT signal together](img/pipeline/synthesis_2.jpg)
+
+*Center signal and flanking GT signal together. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 24. `center_validation`
 
 Ranks all 64 central trinucleotides by mean binding, compares the ranking with enrichment and robustness, and, when the profile names a second primase (`compare_with`), draws the two side by side.
@@ -420,6 +504,14 @@ Ranks all 64 central trinucleotides by mean binding, compares the ranking with e
 - **A healthy run:** Top five for M. tuberculosis: AGC 0.615, GCA 0.605, GCC 0.602, GCT 0.602, TGC 0.597. For T7 the top center is GTC, its known recognition site.
 - **Good to know:** The cross-primase figure needs the `eda` stage of the second primase in the same results folder.
 - **Counts as done when these exist:** `center_validation/center_validation_summary.csv`, `center_validation/top10_binding_and_enrichment.png`, `center_validation/all_centers_ranked64.csv`, `center_validation/center_trinuc_all64.png`, `center_validation/cross_primase_comparison.png`
+
+![The ten leading centers](img/pipeline/center_validation_1.jpg)
+
+*The ten leading centers. M. tuberculosis DnaG, full run of 2026-12-20.*
+
+![Leading centers of the two primases side by side](img/pipeline/center_validation_2.jpg)
+
+*Leading centers of the two primases side by side. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 ### 7. Sequence design and bench validation
 
@@ -438,6 +530,10 @@ Designs new 30-mers predicted to bind strongly or weakly. For each central trinu
 - **Good to know:** Long: about 80 minutes. The 12 templates tested at the bench (`data/lab_validation_candidates.csv`) came from an earlier generator, `src/core/generate_sequences.py`, and are an input, not an output.
 - **Counts as done when these exist:** `sequence_generation/validation_candidates.csv`, `sequence_generation/median_center_composition.csv`
 
+![Median base composition of the designed sequences, per center and method](img/pipeline/generate_seq_1.jpg)
+
+*Median base composition of the designed sequences, per center and method. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 25. `experimental_validation`
 
 Compares the array with the bench: 59 genomic oligos with measured primase activity are checked for how many candidate centers they contain and how that relates to binding and activity.
@@ -453,6 +549,10 @@ Compares the array with the bench: 59 genomic oligos with measured primase activ
 - **Good to know:** Needs `experimental_csv` and `candidates_csv` in the primase profile; skipped for T7.
 - **Counts as done when these exist:** `experimental_validation/per_center_enrichment.csv`, `experimental_validation/rl_top8_per_motif.csv`
 
+![Binding and activity of the 59 genomic oligos, by candidate center](img/pipeline/experimental_validation_1.jpg)
+
+*Binding and activity of the 59 genomic oligos, by candidate center. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 26. `candidate_comparison`
 
 The direct test of the designed sequences: 8 predicted-best and 4 predicted-worst templates were synthesized and run on a gel. The stage reads the gel densitometry, compares the two groups and correlates predicted score with measured product.
@@ -467,6 +567,14 @@ The direct test of the designed sequences: 8 predicted-best and 4 predicted-wors
 - **A healthy run:** Top 8 mean 113k AU vs worst 4 mean 34k AU (3.3x); one-sided Mann-Whitney p = 0.036 (two-sided 0.073); Spearman rho = 0.573, p = 0.051, n = 12. The best template is CAG (381k AU), which the per-center ranking alone placed 11th.
 - **Good to know:** The gel statistics are written only when the profile has `gel_densitometry_csv`.
 - **Counts as done when these exist:** `candidate_comparison/comparison_summary.csv`, `candidate_comparison/rl_template_validation_stats.csv`, `candidate_comparison/eda_vs_rl_rerank.csv`
+
+![Gel, per-template product and prediction against measurement](img/pipeline/candidate_comparison_1.jpg)
+
+*Gel, per-template product and prediction against measurement. M. tuberculosis DnaG, full run of 2026-12-20.*
+
+![Rank by center alone against rank after sequence design](img/pipeline/candidate_comparison_2.jpg)
+
+*Rank by center alone against rank after sequence design. M. tuberculosis DnaG, full run of 2026-12-20.*
 
 ### 8. Genome
 
@@ -484,6 +592,10 @@ Counts every k-mer along the genome and asks whether k-mers that bind strongly o
 - **Good to know:** Needs the genome FASTA named in the config.
 - **Counts as done when these exist:** `kmer_genome_distribution/kmer_distribution_k5.csv`
 
+![Uniformity of 8-mers along the genome](img/pipeline/kmer_genome_distribution_1.jpg)
+
+*Uniformity of 8-mers along the genome. M. tuberculosis DnaG, full run of 2026-12-20.*
+
 #### 28. `genome_recognition_frequency`
 
 Takes the recognition word suggested by the designed sequences (center plus flanks) and measures how often, and how regularly, it occurs along the genome.
@@ -497,4 +609,8 @@ Takes the recognition word suggested by the designed sequences (center plus flan
 - **A healthy run:** Spacing tables and figures for a range of word definitions.
 - **Good to know:** Needs the genome FASTA and the candidates file; skipped for T7.
 - **Counts as done when these exist:** `genome_recognition_frequency/fixed_kmer_sweep.csv`
+
+![Spacing of the recognition word along the genome](img/pipeline/genome_recognition_frequency_1.jpg)
+
+*Spacing of the recognition word along the genome. M. tuberculosis DnaG, full run of 2026-12-20.*
 

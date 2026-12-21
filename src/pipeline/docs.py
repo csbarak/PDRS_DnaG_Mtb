@@ -1,10 +1,11 @@
 """Write docs/PIPELINE.md from the stage list, so the document cannot drift from the code.
 
     python -m src.pipeline.docs
+    python -m src.pipeline.docs --figures-from runs/my_run   # also refresh the figures
 """
 import os
 
-from .stage_guide import GROUPS, GUIDE
+from .stage_guide import FIGURES, GROUPS, GUIDE
 from .stages import BY_NAME, STAGES
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -112,10 +113,42 @@ def build() -> str:
             for key, extra in s.outputs_with_input.items():
                 outs += extra
             lines += [f"- **Counts as done when these exist:** {', '.join(f'`{o}`' for o in outs)}", ""]
+            for k, (_pattern, caption) in enumerate(FIGURES.get(name, []), 1):
+                rel = f"img/pipeline/{name}_{k}.jpg"
+                if os.path.exists(os.path.join(REPO, "docs", rel)):
+                    lines += [f"![{caption}]({rel})", "", f"*{caption}. {FIGURE_SOURCE}*", ""]
     return "\n".join(lines) + "\n"
 
 
+FIGURE_SOURCE = "M. tuberculosis DnaG, full run of 2026-12-20."
+
+
+def copy_figures(results_dir, tag="primase_MT_500_train_data", width=1100):
+    """Copy reduced JPEG versions of the documented figures from a finished run."""
+    import glob
+    from PIL import Image
+    base = os.path.join(REPO, results_dir, tag)
+    out = os.path.join(REPO, "docs", "img", "pipeline")
+    os.makedirs(out, exist_ok=True)
+    for name, items in FIGURES.items():
+        for k, (pattern, _caption) in enumerate(items, 1):
+            hits = sorted(glob.glob(os.path.join(base, pattern)))
+            if not hits:
+                print(f"  not found, skipped: {pattern}")
+                continue
+            im = Image.open(hits[0]).convert("RGB")
+            if im.width > width:
+                im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+            im.save(os.path.join(out, f"{name}_{k}.jpg"), quality=82, optimize=True)
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--figures-from", help="results dir of a finished M. tuberculosis run; refreshes docs/img/pipeline/")
+    args = ap.parse_args()
+    if args.figures_from:
+        copy_figures(args.figures_from)
     path = os.path.join(REPO, "docs", "PIPELINE.md")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(build())

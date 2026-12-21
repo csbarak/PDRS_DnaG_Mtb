@@ -268,3 +268,34 @@ GUIDE = {
         if_wrong="Needs the genome FASTA and the candidates file; skipped for T7.",
     ),
 }
+
+
+# One or two figures per stage, shown in docs/PIPELINE.md. Paths are relative to
+# the results folder of a finished run (a `*` matches the dataset-specific part
+# of a file name). `python -m src.pipeline.docs --figures-from <results-dir>`
+# copies reduced JPEG copies into docs/img/pipeline/.
+FIGURES = {
+    'qc': [('preprocessing/*_processed_filtering.png', 'Probes kept and removed by the replicate-agreement and outlier filters')],
+    'eda': [('eda/nucleotide_score_boxplots.png', 'Binding score against the content of each nucleotide'), ('eda/sequence_logo_high_score_data.png', 'Sequence logo of the strongest binders')],
+    'stats': [('statistical_tests/dinucleotide_enrichment_boxplots.png', 'Binding score by dinucleotide content')],
+    'deep_eda': [('deep_eda/positional_binding_heatmap.png', 'Correlation of each nucleotide with binding at each of the 30 positions')],
+    'robust_centers': [('robust_centers/center_gt_quartile_heatmap.png', 'Mean binding per center across quartiles of flanking GT content')],
+    'baseline_comp_withCV': [('baseline_comparison_cv/cv_fold_distributions.png', 'Cross-validation scores of the baseline models')],
+    'enhanced_best': [('enhanced_best_model/baseline_vs_enhanced_comparison.png', 'Baseline features against the enhanced feature table')],
+    'pca_clustering': [('pca_analysis/pca_scree_plot.png', 'Variance explained by the principal components'), ('cluster_analysis/all_methods_violin_comparison.png', 'Binding score per cluster')],
+    'cluster_viz': [('cluster_visualization/umap_2d_soffer_style.png', 'UMAP projection coloured by cluster')],
+    'model_comparison': [('model_comparison/model_comparison.png', 'XGBoost and EBM, default and tuned')],
+    'advanced_eda': [('advanced_eda/shap_summary_beeswarm.png', 'SHAP values of the leading features')],
+    'feature_reduction': [('feature_reduction/feature_reduction_results.png', 'Performance against the number of features kept')],
+    'shape_eda': [('shape_feature_eda/shape_profiles_high_vs_low.png', 'Stacking profiles of strong and weak binders')],
+    'shape_model': [('shape_augmented_model/shape_augmented_comparison.png', 'Model with and without the stacking features')],
+    'cluster_diagnostics': [('cluster_diagnostics/cluster_y_vs_pred.png', 'Measured against predicted score inside each cluster')],
+    'improved_cluster': [('improved_cluster_training/val_r2_comparison.png', 'Global model, per-cluster models and EBM')],
+    'cluster_weighted': [('cluster_weighted_training/per_cluster_delta_R2.png', 'Change in R2 per cluster after re-weighting')],
+    'synthesis': [('synthesis_analysis/gc_center_signal.png', 'GC step, CG-only control and all other centers'), ('synthesis_analysis/two_signal_model.png', 'Center signal and flanking GT signal together')],
+    'center_validation': [('center_validation/top10_binding_and_enrichment.png', 'The ten leading centers'), ('center_validation/cross_primase_comparison.png', 'Leading centers of the two primases side by side')],
+    'generate_seq': [('sequence_generation/median_center_composition.png', 'Median base composition of the designed sequences, per center and method')],
+    'experimental_validation': [('experimental_validation/rl_top8_per_motif.png', 'Binding and activity of the 59 genomic oligos, by candidate center')],
+    'candidate_comparison': [('candidate_comparison/rl_template_validation.png', 'Gel, per-template product and prediction against measurement'), ('candidate_comparison/eda_vs_rl_rerank.png', 'Rank by center alone against rank after sequence design')],
+    'kmer_genome_distribution': [('kmer_genome_distribution/genome_uniformity_k8.png', 'Uniformity of 8-mers along the genome')],
+    'genome_recognition_frequency': [('genome_recognition_frequency/fixed_kmer_spacing.png', 'Spacing of the recognition word along the genome')]}
