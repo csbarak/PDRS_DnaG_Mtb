@@ -245,12 +245,19 @@ def _write_reports(pipe_dir: str, summary: Dict[str, Any]) -> None:
         f"- Results: `{summary['results_dir']}`",
         f"- Result: {c[OK]} ok, {c[WARN]} with warnings, {c[FAILED]} failed, {c[BLOCKED]} blocked, {c[SKIPPED]} skipped",
         "",
+"What each stage does, which files to open and what a healthy run looks like: "
+        "see `docs/PIPELINE.md` (the stage name links to its section).",
+        "",
         "| # | Stage | Status | Time | Note |",
         "|---|-------|--------|------|------|",
     ]
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    doc_rel = os.path.relpath(os.path.join(repo, "docs", "PIPELINE.md"), pipe_dir).replace(os.sep, "/")
     for i, r in enumerate(summary["stages"], 1):
         secs = f"{r['seconds']:.0f}s" if "seconds" in r else ""
-        lines.append(f"| {i} | `{r['stage']}` | {r.get('status', '')} | {secs} | {r.get('reason', '')} |")
+        name = r["stage"]
+        anchor = f"{doc_rel}#{i}-{name.replace('_', '-')}"
+        lines.append(f"| {i} | [`{name}`]({anchor}) | {r.get('status', '')} | {secs} | {r.get('reason', '')} |")
     flagged = [r for r in summary["stages"] if r.get("log_problems")]
     if flagged:
         lines += ["", "## Error lines found in logs", ""]
