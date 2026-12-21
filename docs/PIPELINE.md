@@ -59,6 +59,85 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 | BLOCKED | not run, because a stage it needs failed |
 | SKIPPED | left out on purpose (`--skip`, `--skip-slow`, or the primase profile) |
 
+## How the stages depend on each other
+
+```mermaid
+graph TD
+  subgraph "1. From the array to a dataset"
+    qc["qc"]
+    split["split"]
+  end
+  subgraph "2. What the data looks like"
+    eda["eda"]
+    stats["stats"]
+    deep_eda["deep_eda"]
+    robust_centers["robust_centers"]
+  end
+  subgraph "3. Features and clusters"
+    baseline_comp_withCV["baseline_comp_withCV"]
+    enhanced_best["enhanced_best"]
+    pca_clustering["pca_clustering"]
+    cluster_viz["cluster_viz"]
+  end
+  subgraph "4. Models"
+    model_comparison["model_comparison<br/><i>slow</i>"]
+    final_test_val["final_test_val"]
+    advanced_eda["advanced_eda"]
+    feature_reduction["feature_reduction"]
+    shape_eda["shape_eda"]
+    shape_model["shape_model"]
+  end
+  subgraph "5. Do the clusters matter for prediction?"
+    cluster_diagnostics["cluster_diagnostics"]
+    improved_cluster["improved_cluster"]
+    cluster_weighted["cluster_weighted"]
+    cluster_id_onehot["cluster_id_onehot"]
+    cluster_id_ordinal["cluster_id_ordinal"]
+  end
+  subgraph "6. The two-signal model"
+    synthesis["synthesis"]
+    center_validation["center_validation"]
+  end
+  subgraph "7. Sequence design and bench validation"
+    generate_seq["generate_seq<br/><i>slow</i>"]
+    experimental_validation["experimental_validation"]
+    candidate_comparison["candidate_comparison"]
+  end
+  subgraph "8. Genome"
+    kmer_genome_distribution["kmer_genome_distribution"]
+    genome_recognition_frequency["genome_recognition_frequency"]
+  end
+  qc --> split
+  eda --> stats
+  eda --> deep_eda
+  eda --> robust_centers
+  stats --> baseline_comp_withCV
+  baseline_comp_withCV --> enhanced_best
+  pca_clustering --> cluster_viz
+  stats --> model_comparison
+  stats --> final_test_val
+  baseline_comp_withCV --> advanced_eda
+  enhanced_best --> feature_reduction
+  enhanced_best --> shape_model
+  enhanced_best --> cluster_diagnostics
+  pca_clustering --> cluster_diagnostics
+  enhanced_best --> improved_cluster
+  pca_clustering --> improved_cluster
+  enhanced_best --> cluster_weighted
+  pca_clustering --> cluster_weighted
+  enhanced_best --> cluster_id_onehot
+  pca_clustering --> cluster_id_onehot
+  enhanced_best --> cluster_id_ordinal
+  pca_clustering --> cluster_id_ordinal
+  eda --> synthesis
+  eda --> generate_seq
+  eda --> center_validation
+  deep_eda --> center_validation
+  robust_centers --> center_validation
+  eda --> experimental_validation
+  eda --> candidate_comparison
+```
+
 ## Stages at a glance
 
 | # | Stage | What it does | Needs | Minutes | Feeds (thesis) | Randomness |

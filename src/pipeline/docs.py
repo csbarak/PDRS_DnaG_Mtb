@@ -71,6 +71,10 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 | BLOCKED | not run, because a stage it needs failed |
 | SKIPPED | left out on purpose (`--skip`, `--skip-slow`, or the primase profile) |
 
+## How the stages depend on each other
+
+MERMAID_PLACEHOLDER
+
 ## Stages at a glance
 
 | # | Stage | What it does | Needs | Minutes | Feeds (thesis) | Randomness |
@@ -78,8 +82,25 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 """
 
 
+def mermaid() -> str:
+    """A dependency graph of the stages, rendered by GitHub."""
+    out = ["```mermaid", "graph TD"]
+    for title, names in GROUPS:
+        out.append(f'  subgraph "{title}"')
+        for n in names:
+            s = BY_NAME[n]
+            label = n + ("<br/><i>slow</i>" if s.slow else "")
+            out.append(f'    {n}["{label}"]')
+        out.append("  end")
+    for s in STAGES:
+        for r in s.requires:
+            out.append(f"  {r} --> {s.name}")
+    out.append("```")
+    return "\n".join(out)
+
+
 def build() -> str:
-    lines = [HEADER.rstrip("\n")]
+    lines = [HEADER.rstrip("\n").replace("MERMAID_PLACEHOLDER", mermaid())]
     for i, s in enumerate(STAGES, 1):
         slow = " (slow)" if s.slow else ""
         lines.append(f"| {i} | `{s.name}`{slow} | {s.title} | {', '.join(s.requires) or 'none'} | "

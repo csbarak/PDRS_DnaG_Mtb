@@ -19,6 +19,11 @@
 !lab_validation_candidates.csv
 !lab_validation_candidates_T7.csv
 
+# Public NCBI reference genomes used by the genome stages
+# (M. tuberculosis H37Rv NC_000962.3, Enterobacteria phage T7 NC_001604.1)
+!genomes/
+!genomes/*.fna
+
 # Small reference files
 !Filtered_Oligo_Data.csv
 !update_oligo_filtered.csv
