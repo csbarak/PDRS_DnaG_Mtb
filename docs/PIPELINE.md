@@ -614,3 +614,32 @@ Takes the recognition word suggested by the designed sequences (center plus flan
 
 *Spacing of the recognition word along the genome. M. tuberculosis DnaG, full run of 2026-12-20.*
 
+## Flows outside the pipeline
+
+`mainClass.py --flow <name>` also accepts the flows below. They are not stages of the unified run and were not exercised by the end-to-end run, so treat them as less maintained.
+
+| Flow | What it is |
+|---|---|
+| `final_test` | Evaluates the locked model on the held-out test split. A one-time, deliberate action; the pipeline only ever runs it with `--val-only`. |
+| `optuna_tuning` | The XGBoost hyperparameter search (100 Optuna trials). Its result is stored as the locked parameters in `src/utils.py`; rerunning it gives a new search, not the original one. |
+| `baseline` | A single default XGBoost on the basic features. |
+| `baseline_comp` | Baseline model comparison without cross-validation (the pipeline uses `baseline_comp_withCV`). |
+| `bio_eda` | Extra exploratory plots of the biological features. |
+| `model_analysis` | SHAP and error analysis of a trained model. |
+| `quality_features_training` | Model trained on a quality-filtered feature subset. |
+| `top_k_important_features_training` | Model trained on the top-k features by importance. |
+| `select_tune` | Feature selection followed by hyperparameter tuning. |
+| `feature_ranking` | Ranks the top N features by several importance measures (`--top-n`). |
+| `assign_val_clusters` | Assigns validation probes to the clusters. The cluster stages now do this themselves. |
+| `cluster_training` | First version of the per-cluster models (the pipeline uses `improved_cluster`). |
+| `k-mer_window` | Sliding-window k-mer analysis along the 30-mer. |
+| `residuals` | Model residuals grouped by central trinucleotide, and a rescue-mutagenesis check. |
+| `all` | The older all-in-one sequence. Superseded by `run_pipeline.py`. |
+
+## Adding a primase
+
+1. Copy `config/primases/T7.yaml` to `config/primases/<NAME>.yaml` and set the dataset name, the raw GPR file, the sequence list and the QC thresholds.
+2. Point `analysis_config` at an analysis config (copy `config/T7_700_new_config.yaml`).
+3. Optional bench data go under `inputs:`; stages that need inputs you do not have are skipped or listed under `skip_stages`.
+4. Run `python run_pipeline.py --primase <NAME> --dry-run`, then without `--dry-run`. For a new primase the `split` stage writes the train/validation/test files into `data/`.
+

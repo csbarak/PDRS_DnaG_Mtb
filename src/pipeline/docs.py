@@ -5,7 +5,7 @@
 """
 import os
 
-from .stage_guide import FIGURES, GROUPS, GUIDE
+from .stage_guide import FIGURES, GROUPS, GUIDE, OTHER_FLOWS
 from .stages import BY_NAME, STAGES
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -117,6 +117,19 @@ def build() -> str:
                 rel = f"img/pipeline/{name}_{k}.jpg"
                 if os.path.exists(os.path.join(REPO, "docs", rel)):
                     lines += [f"![{caption}]({rel})", "", f"*{caption}. {FIGURE_SOURCE}*", ""]
+    lines += ["## Flows outside the pipeline", "",
+              "`mainClass.py --flow <name>` also accepts the flows below. They are not stages of the unified run "
+              "and were not exercised by the end-to-end run, so treat them as less maintained.", "",
+              "| Flow | What it is |", "|---|---|"]
+    lines += [f"| `{name}` | {text} |" for name, text in OTHER_FLOWS.items()]
+    lines += ["", "## Adding a primase", "",
+              "1. Copy `config/primases/T7.yaml` to `config/primases/<NAME>.yaml` and set the dataset name, the raw "
+              "GPR file, the sequence list and the QC thresholds.",
+              "2. Point `analysis_config` at an analysis config (copy `config/T7_700_new_config.yaml`).",
+              "3. Optional bench data go under `inputs:`; stages that need inputs you do not have are skipped or "
+              "listed under `skip_stages`.",
+              "4. Run `python run_pipeline.py --primase <NAME> --dry-run`, then without `--dry-run`. For a new "
+              "primase the `split` stage writes the train/validation/test files into `data/`.", ""]
     return "\n".join(lines) + "\n"
 
 

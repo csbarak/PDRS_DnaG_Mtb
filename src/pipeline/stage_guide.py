@@ -299,3 +299,27 @@ FIGURES = {
     'candidate_comparison': [('candidate_comparison/rl_template_validation.png', 'Gel, per-template product and prediction against measurement'), ('candidate_comparison/eda_vs_rl_rerank.png', 'Rank by center alone against rank after sequence design')],
     'kmer_genome_distribution': [('kmer_genome_distribution/genome_uniformity_k8.png', 'Uniformity of 8-mers along the genome')],
     'genome_recognition_frequency': [('genome_recognition_frequency/fixed_kmer_spacing.png', 'Spacing of the recognition word along the genome')]}
+
+
+# Flows that `mainClass.py --flow` accepts but that are not stages of the unified
+# run: earlier experiments, helpers, and the one-time test evaluation. They were
+# not exercised by the end-to-end run, so treat them as less maintained.
+OTHER_FLOWS = {
+    "final_test": "Evaluates the locked model on the held-out test split. A one-time, deliberate action; the "
+                  "pipeline only ever runs it with `--val-only`.",
+    "optuna_tuning": "The XGBoost hyperparameter search (100 Optuna trials). Its result is stored as the locked "
+                     "parameters in `src/utils.py`; rerunning it gives a new search, not the original one.",
+    "baseline": "A single default XGBoost on the basic features.",
+    "baseline_comp": "Baseline model comparison without cross-validation (the pipeline uses `baseline_comp_withCV`).",
+    "bio_eda": "Extra exploratory plots of the biological features.",
+    "model_analysis": "SHAP and error analysis of a trained model.",
+    "quality_features_training": "Model trained on a quality-filtered feature subset.",
+    "top_k_important_features_training": "Model trained on the top-k features by importance.",
+    "select_tune": "Feature selection followed by hyperparameter tuning.",
+    "feature_ranking": "Ranks the top N features by several importance measures (`--top-n`).",
+    "assign_val_clusters": "Assigns validation probes to the clusters. The cluster stages now do this themselves.",
+    "cluster_training": "First version of the per-cluster models (the pipeline uses `improved_cluster`).",
+    "k-mer_window": "Sliding-window k-mer analysis along the 30-mer.",
+    "residuals": "Model residuals grouped by central trinucleotide, and a rescue-mutagenesis check.",
+    "all": "The older all-in-one sequence. Superseded by `run_pipeline.py`.",
+}

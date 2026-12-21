@@ -188,3 +188,19 @@ def test_pipeline_doc_is_up_to_date():
     path = os.path.join(docs.REPO, "docs", "PIPELINE.md")
     with open(path, encoding="utf-8") as fh:
         assert fh.read() == docs.build(), "run: python -m src.pipeline.docs"
+
+
+def test_every_flow_is_a_stage_or_documented():
+    import os
+    import re
+    from src.pipeline import docs
+    from src.pipeline.stage_guide import OTHER_FLOWS
+    from src.pipeline.stages import STAGES
+    with open(os.path.join(docs.REPO, "mainClass.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    block = src[src.index("choices=["):src.index("default=", src.index("choices=["))]
+    choices = set(re.findall(r"""["']([\w\-]+)["']""", block))
+    dispatched = set(re.findall(r"""flow == ["']([\w\-]+)["']""", src))
+    assert choices == dispatched, "a --flow choice has no implementation, or the other way round"
+    staged = {s.flow for s in STAGES if s.flow}
+    assert choices == staged | set(OTHER_FLOWS)

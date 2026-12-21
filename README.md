@@ -2,7 +2,17 @@
 
 Bioinformatics pipeline for comparative analysis of DNA primase sequence recognition. Combines high-throughput protein binding microarray (PBM) data with machine learning (XGBoost, SHAP, MI) and reinforcement-learning sequence generation to decode the DNA recognition preferences of bacterial DNA primases.
 
-Primary organism: *Mycobacterium tuberculosis* DnaG. Additional primases analysed: *S. aureus*, *Y. pestis*, *B. anthracis*, *F. tularensis*, and bacteriophage T7 (pipeline-validation control).
+Primary organism: *Mycobacterium tuberculosis* DnaG, with bacteriophage T7 as a
+pipeline-validation control (the pipeline recovers T7's known GTC recognition
+site from the data alone). Other primases (*S. aureus*, *Y. pestis*,
+*B. anthracis*, *F. tularensis*) have been run in the lab; their data is not in
+this repository yet.
+
+One command runs the whole analysis for one primase:
+
+```bash
+python run_pipeline.py --primase MT
+```
 
 ## Installation
 
@@ -36,7 +46,7 @@ A single flow can still be run directly:
 
 ```bash
 python mainClass.py --flow eda --config config/DNASequenceAnalysisConfiguration.yaml
-python mainClass.py --flow eda stats baseline_comp_withCV
+python mainClass.py --flow eda stats baseline_comp_withCV --seed 42
 python mainClass.py --flow eda --config config/T7_700_new_config.yaml
 ```
 
@@ -71,34 +81,56 @@ PRIMASE_RESULTS=results pytest tests
 **The held-out test split is not touched by `run_pipeline.py`.** The final model
 is checked on the validation split only (`final_test --val-only`).
 
-## Flow catalogue
+## What a run produces
 
-The pipeline exposes ~40 flows covering preprocessing, EDA, feature engineering, modelling, sequence generation, and experimental-validation analyses. See [`FLOW_GUIDE.md`](FLOW_GUIDE.md) for what each flow does, what files it produces, and how the flows depend on each other.
+Every stage, what it does, which files to open afterwards and what a healthy
+run looks like, with figures from a full run, is in
+[`docs/PIPELINE.md`](docs/PIPELINE.md). That document is generated from the
+code, so it cannot drift from what actually runs.
 
-Headline flows used for the paper:
+Short version of the 28 stages:
 
-| Flow | Purpose |
+| Group | Stages |
 |---|---|
-| `eda` | Sequence-composition analysis (nucleotide, dinucleotide, k-mer correlations) |
-| `pca_clustering` | PCA + K-means (k=8) on k-mer space |
-| `optuna_tuning` | XGBoost hyperparameter search (100 trials) |
-| `baseline_comp_withCV` | Train + 5-fold CV comparison of Linear Regression / EBM / XGBoost on held-out validation set |
-| `model_comparison` | Full Linear / EBM / XGBoost comparison across feature subsets (produces Table 2) |
-| `shape_model` | Train the stacking-augmented model (372 features) and evaluate on validation set |
-| `cluster_diagnostics` | Per-cluster residual analysis (PBM dynamic-range ceiling) |
-| `generate_seq` | RL-based candidate sequence generation |
-| `experimental_validation` | 59-oligo genomic activity panel analysis |
-| `candidate_comparison` | RL Top-8 vs Worst-4 quantitative comparison |
+| From the array to a dataset | `qc`, `split` |
+| What the data looks like | `eda`, `stats`, `deep_eda`, `robust_centers` |
+| Features and clusters | `baseline_comp_withCV`, `enhanced_best`, `pca_clustering`, `cluster_viz` |
+| Models | `model_comparison`, `final_test_val`, `advanced_eda`, `feature_reduction`, `shape_eda`, `shape_model` |
+| Do the clusters matter? | `cluster_diagnostics`, `improved_cluster`, `cluster_weighted`, `cluster_id_onehot`, `cluster_id_ordinal` |
+| The two-signal model | `synthesis`, `center_validation` |
+| Sequence design and bench validation | `generate_seq`, `experimental_validation`, `candidate_comparison` |
+| Genome | `kmer_genome_distribution`, `genome_recognition_frequency` |
 
-**Train / validation split.** The 60/20/20 train/val/test split is precomputed and committed to the repo: `data/primase_{ORGANISM}_{NUMBER}_train_data.csv`, `..._val_data.csv`, `..._test_data.csv`. All training flows read these files directly (no on-the-fly resplitting), so re-running any flow with the same `--seed` and the same input CSVs yields identical models. To analyse a new primase, drop new train/val/test CSVs into `data/` and point a config YAML at them.
+A single flow can also be run on its own with `mainClass.py --flow <name>`.
+`mainClass.py` accepts a few further flows that are not part of the unified run
+(earlier experiments and the one-time test evaluation); they are listed at the
+end of `docs/PIPELINE.md`.
 
 ## Data
 
-PBM data, train/val/test splits, and QC outputs live under `data/`. The repo's `data/.gitignore` allowlists the train/val/test CSVs (`primase_*_train_data.csv`, `primase_*_val_data.csv`, `primase_*_test_data.csv`) and the `Primase_QC/` processed outputs. Large raw `*_gpr_files/` and intermediate `*_aggregated*.csv` files are excluded.
+Train, validation and test splits, QC outputs and the bench-validation files
+live under `data/`. Only the two primases of the manuscript, *M. tuberculosis*
+and the T7 control, are tracked in git; data of the other primases that have
+been run in the lab stay local until they are published. Large raw array files
+(`*_gpr_files/`) are never tracked, so a clone can run every stage except `qc`,
+which reports `NOT VERIFIED` and lets the run continue on the committed splits.
+
+**The split is frozen.** `data/primase_MT_500_{train,val,test}_data.csv` is the
+exact split the thesis used. The `split` stage regenerates it from the raw array
+file and compares, but never rewrites it.
 
 ## Configuration
 
-YAML configs in `config/` control which primase to analyse, output paths, hyperparameters, and per-flow parameters. The default is `config/DNASequenceAnalysisConfiguration.yaml` (MT DnaG primase).
+Two levels:
+
+- `config/primases/<NAME>.yaml` - one file per primase: raw array file, sequence
+  list, QC thresholds, bench-data inputs, which stages to skip. This is what
+  `run_pipeline.py --primase` reads, and adding a primase means adding one of
+  these (see the last section of `docs/PIPELINE.md`).
+- `config/DNASequenceAnalysisConfiguration.yaml` and
+  `config/T7_700_new_config.yaml` - the analysis settings (feature engineering,
+  model and flow parameters) that the profile points at and that
+  `mainClass.py --config` takes directly.
 
 ## Repository layout
 
@@ -106,32 +138,41 @@ YAML configs in `config/` control which primase to analyse, output paths, hyperp
 run_pipeline.py              One command per primase: runs every stage in order
 mainClass.py                 Dispatches a single --flow to manager methods
 src/
+  pipeline/                  The unified run: stage list, primase profiles,
+                             preprocessing stages, runner, doc generator
   core/
-    PrimaseDataWorkflow.py   Main manager class (mixins below)
-    workflows/               Mixin modules grouping related flows
-      eda_workflows.py
-      feature_workflows.py
-      model_workflows.py
-      sequence_workflows.py
-  preprocessing/             PBM QC, feature engineering, correlation filtering
-  modeling/                  XGBoost training, cluster-aware ensemble, RL
+    PrimaseDataWorkflow.py   Manager class; the flows live in the mixins below
+    workflows/               eda_, feature_, model_, sequence_, validation_,
+                             genome_frequency_workflows.py
+  preprocessing/             Array QC, feature engineering, correlation filtering
+  modeling/                  XGBoost training, cluster-aware models, RL design
   analysis/                  EDA, statistical tests, PCA, plotting
-  utils.py                   Shared utilities (seeds, journal-style plots)
-  pipeline/                  Stage list, primase profiles, runner (used by run_pipeline.py)
-config/                      Analysis configs; config/primases/ holds one profile per primase
-tests/                       Unit tests and thesis-number regression checks
-data/                        PBM data, train/val/test splits, QC outputs
-results/                     Per-primase analysis outputs (created at runtime)
-docs/                        Additional documentation
-FLOW_GUIDE.md                Detailed flow reference
+  utils.py                   Seeds, the locked XGBoost parameters, plot style
+config/                      Analysis configs; config/primases/ one profile per primase
+tests/                       Unit tests and the thesis-number regression
+scripts/                     Stand-alone figure and helper scripts
+data/                        Splits, QC outputs, bench-validation data
+docs/                        PIPELINE.md and its figures
+results/                     Analysis outputs (created at runtime)
 ```
 
 ## Documentation
 
-- [`FLOW_GUIDE.md`](FLOW_GUIDE.md) - every flow, its inputs, outputs, and dependencies
-- [`docs/junior_guide_flows.md`](docs/junior_guide_flows.md) - friendlier walk-through for new contributors
-- [`docs/PIPELINE.md`](docs/PIPELINE.md) - the unified run: stages, prerequisites, outputs (generated from the code)
-- [`REPRODUCE.md`](REPRODUCE.md) - which stage produces which figure and table
+- [`docs/PIPELINE.md`](docs/PIPELINE.md) - how to run it, what every stage does,
+  what to expect, with figures. Start here.
+- [`REPRODUCE.md`](REPRODUCE.md) - which stage produces which figure and table of
+  the manuscript.
+
+## Tests
+
+```bash
+pytest tests/test_pipeline_unit.py          # fast, no run needed
+PRIMASE_RESULTS=<results-dir> pytest tests   # also checks the numbers of a finished run
+python -m tests.thesis_report --results <results-dir>
+```
+
+The unit tests also fail if a stage is added without documenting it, or if
+`docs/PIPELINE.md` is out of date.
 
 ## Citation
 
