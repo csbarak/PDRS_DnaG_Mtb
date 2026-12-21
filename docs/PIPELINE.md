@@ -64,6 +64,7 @@ PRIMASE_RESULTS=<results-dir> pytest tests
 ```mermaid
 graph TD
   subgraph "1. From the array to a dataset"
+    db_export["db_export"]
     qc["qc"]
     split["split"]
   end
@@ -142,36 +143,37 @@ graph TD
 
 | # | Stage | What it does | Needs | Minutes | Feeds (thesis) | Randomness |
 |---|---|---|---|---|---|---|
-| 1 | `qc` | Array QC from the raw GenePix file: corners, controls, saturation, outlier filtering | none | 1 | Fig 1-4 (QC) | none |
-| 2 | `split` | Attach sequences, trim the 24-nt linker, MinMax-normalise, split 60/20/20 (rank modulo 5) | qc | 1 | Dataset sizes 15,102 / 5,034 / 5,033 | none |
-| 3 | `eda` | Exploratory analysis: score distribution, composition, logos, k-mer correlations, per-center statistics | none | 5 | Fig 6b, 7, 8, 9, 10, 13 | none |
-| 4 | `stats` | Enrichment tests for nucleotides and center motifs (also selects motif features for the models) | eda | 1 |  | none |
-| 5 | `deep_eda` | Center enrichment, center x flank interaction, positional correlations | eda | 1 |  | none |
-| 6 | `robust_centers` | Center robustness: mean binding of each center on GT-poor flanks | eda | 1 |  | none |
-| 7 | `baseline_comp_withCV` | Build structural + statistical feature matrices; baseline models with 5-fold CV | stats | 2 |  | seed 42 (hard-coded) |
-| 8 | `enhanced_best` | Write the 330-feature matrix that feature_reduction, shape_model and cluster_diagnostics load | baseline_comp_withCV | 2 |  | seed 42 (hard-coded) |
-| 9 | `pca_clustering` | k-mer encoding, PCA, choice of k, K-means clusters | none | 6 | Fig 14, 15a, 15c, Table 1 | K-means and PCA seed 42 |
-| 10 | `cluster_viz` | UMAP and PCA views of the clusters | pca_clustering | 2 | Fig 15b | UMAP layout can differ slightly between runs (picture only) |
-| 11 | `model_comparison` (slow) | XGBoost vs EBM, default vs tuned, 5-fold CV + validation (270 features) | stats | 153 | Table 2 | XGBoost rows reproduce exactly; the tuned-EBM row came from an unseeded search |
-| 12 | `final_test_val` | Locked model, train + validation sanity check. The held-out test set is NOT loaded | stats | 1 | Holdout R2 0.724, RMSE 0.120 | reproduces to 16 digits |
-| 13 | `advanced_eda` | Mutual information and SHAP feature ranking | baseline_comp_withCV | 1 | Table 3 | SHAP plot jitter only |
-| 14 | `feature_reduction` | Retrain on the top-N features by SHAP; performance vs feature count | enhanced_best | 2 | Fig 18 | seed 42 |
-| 15 | `shape_eda` | Stacking-geometry features (Roll, Twist, Slide, stacking energy) along the 30-mer | none | 1 | Fig 20 | none |
-| 16 | `shape_model` | Model with the 45 stacking features added (330 -> 372) | enhanced_best | 3 | Fig 16b | seed 42 |
-| 17 | `cluster_diagnostics` | Per-cluster prediction quality of the global model | enhanced_best, pca_clustering | 1 | Fig 17 | none |
-| 18 | `improved_cluster` | Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix | enhanced_best, pca_clustering | 3 | Fig 16a, Table 2 (XGBoost_Cluster row) | seed 42 |
-| 19 | `cluster_weighted` | Intervention: up-weight the two extreme clusters 2x | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
-| 20 | `cluster_id_onehot` | Intervention: add the cluster id as one-hot features | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
-| 21 | `cluster_id_ordinal` | Intervention: add the cluster rank as one ordinal feature | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
-| 22 | `synthesis` | Two-signal model: GC-step statistic, center x flank decomposition, directional GT reading | eda | 1 | Fig 22, 23, 24c; +11.3%, d=0.26 | none |
-| 23 | `generate_seq` (slow) | Greedy RL sequence design per center (maximisers and minimisers) | eda | 78 | Table 4, Fig 5c, Fig 26b | depends on the global random stream and on GPU vs CPU prediction |
-| 24 | `center_validation` | Top centers, enrichment vs robustness, all-64 center ranking, cross-primase comparison | eda, deep_eda, robust_centers | 1 | Fig 5a, 5b, 11, 12, 24b, 33 | none |
-| 25 | `experimental_validation` | 59 genomic oligos: candidate-center density vs measured binding and activity | eda | 1 | Fig 28, 29 | none |
-| 26 | `candidate_comparison` | RL top-8 vs worst-4 templates against bench activity | eda | 1 | Fig 31, 32, Table 5 | none |
-| 27 | `kmer_genome_distribution` | k-mer occurrences and uniformity along the genome vs PBM binding | none | 2 | defense talk only | explicit default_rng(0) |
-| 28 | `genome_recognition_frequency` | Spacing of the RL-derived recognition word along the genome | none | 5 | defense talk only | none |
+| 1 | `db_export` | Optional: pull one array from MongoDB and write it as a GenePix file for qc | none | 2 |  | none |
+| 2 | `qc` | Array QC from the raw GenePix file: corners, controls, saturation, outlier filtering | none | 1 | Fig 1-4 (QC) | none |
+| 3 | `split` | Attach sequences, trim the 24-nt linker, MinMax-normalise, split 60/20/20 (rank modulo 5) | qc | 1 | Dataset sizes 15,102 / 5,034 / 5,033 | none |
+| 4 | `eda` | Exploratory analysis: score distribution, composition, logos, k-mer correlations, per-center statistics | none | 5 | Fig 6b, 7, 8, 9, 10, 13 | none |
+| 5 | `stats` | Enrichment tests for nucleotides and center motifs (also selects motif features for the models) | eda | 1 |  | none |
+| 6 | `deep_eda` | Center enrichment, center x flank interaction, positional correlations | eda | 1 |  | none |
+| 7 | `robust_centers` | Center robustness: mean binding of each center on GT-poor flanks | eda | 1 |  | none |
+| 8 | `baseline_comp_withCV` | Build structural + statistical feature matrices; baseline models with 5-fold CV | stats | 2 |  | seed 42 (hard-coded) |
+| 9 | `enhanced_best` | Write the 330-feature matrix that feature_reduction, shape_model and cluster_diagnostics load | baseline_comp_withCV | 2 |  | seed 42 (hard-coded) |
+| 10 | `pca_clustering` | k-mer encoding, PCA, choice of k, K-means clusters | none | 6 | Fig 14, 15a, 15c, Table 1 | K-means and PCA seed 42 |
+| 11 | `cluster_viz` | UMAP and PCA views of the clusters | pca_clustering | 2 | Fig 15b | UMAP layout can differ slightly between runs (picture only) |
+| 12 | `model_comparison` (slow) | XGBoost vs EBM, default vs tuned, 5-fold CV + validation (270 features) | stats | 153 | Table 2 | XGBoost rows reproduce exactly; the tuned-EBM row came from an unseeded search |
+| 13 | `final_test_val` | Locked model, train + validation sanity check. The held-out test set is NOT loaded | stats | 1 | Holdout R2 0.724, RMSE 0.120 | reproduces to 16 digits |
+| 14 | `advanced_eda` | Mutual information and SHAP feature ranking | baseline_comp_withCV | 1 | Table 3 | SHAP plot jitter only |
+| 15 | `feature_reduction` | Retrain on the top-N features by SHAP; performance vs feature count | enhanced_best | 2 | Fig 18 | seed 42 |
+| 16 | `shape_eda` | Stacking-geometry features (Roll, Twist, Slide, stacking energy) along the 30-mer | none | 1 | Fig 20 | none |
+| 17 | `shape_model` | Model with the 45 stacking features added (330 -> 372) | enhanced_best | 3 | Fig 16b | seed 42 |
+| 18 | `cluster_diagnostics` | Per-cluster prediction quality of the global model | enhanced_best, pca_clustering | 1 | Fig 17 | none |
+| 19 | `improved_cluster` | Global XGBoost vs per-cluster XGBoost vs EBM on the 330-feature matrix | enhanced_best, pca_clustering | 3 | Fig 16a, Table 2 (XGBoost_Cluster row) | seed 42 |
+| 20 | `cluster_weighted` | Intervention: up-weight the two extreme clusters 2x | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
+| 21 | `cluster_id_onehot` | Intervention: add the cluster id as one-hot features | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
+| 22 | `cluster_id_ordinal` | Intervention: add the cluster rank as one ordinal feature | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
+| 23 | `synthesis` | Two-signal model: GC-step statistic, center x flank decomposition, directional GT reading | eda | 1 | Fig 22, 23, 24c; +11.3%, d=0.26 | none |
+| 24 | `generate_seq` (slow) | Greedy RL sequence design per center (maximisers and minimisers) | eda | 78 | Table 4, Fig 5c, Fig 26b | depends on the global random stream and on GPU vs CPU prediction |
+| 25 | `center_validation` | Top centers, enrichment vs robustness, all-64 center ranking, cross-primase comparison | eda, deep_eda, robust_centers | 1 | Fig 5a, 5b, 11, 12, 24b, 33 | none |
+| 26 | `experimental_validation` | 59 genomic oligos: candidate-center density vs measured binding and activity | eda | 1 | Fig 28, 29 | none |
+| 27 | `candidate_comparison` | RL top-8 vs worst-4 templates against bench activity | eda | 1 | Fig 31, 32, Table 5 | none |
+| 28 | `kmer_genome_distribution` | k-mer occurrences and uniformity along the genome vs PBM binding | none | 2 | defense talk only | explicit default_rng(0) |
+| 29 | `genome_recognition_frequency` | Spacing of the RL-derived recognition word along the genome | none | 5 | defense talk only | none |
 
-Total on the M. tuberculosis dataset: about 4.7 h (48 min with `--skip-slow`), measured on a 20-core laptop with an RTX 4060.
+Total on the M. tuberculosis dataset: about 4.7 h (50 min with `--skip-slow`), measured on a 20-core laptop with an RTX 4060.
 
 ## What each stage does and what to expect
 
@@ -179,7 +181,20 @@ File paths are relative to `<results-dir>/<dataset>_train_data/`. The expected v
 
 ### 1. From the array to a dataset
 
-#### 1. `qc`
+#### 1. `db_export`
+
+Optional, and off unless the primase profile has a `source.mongo` section. The lab keeps every scanned spot of every array in MongoDB, which is convenient for asking questions across organisms and scan gains. No stage reads that database directly, because a result that depends on the state of a live database cannot be regenerated later. This stage is the bridge: it runs one query and writes the answer as a GenePix file, which `qc` then reads like any array file copied from the scanner. The connection string comes from an environment variable the profile names, never from the profile itself.
+
+- **Runs:** `src/pipeline/preprocess.py`, about 2 min
+- **Needs first:** nothing
+- **Open afterwards:**
+  - `preprocessing/db_export_report.json` (query, server, document count, SHA-256 of the file)
+  - `preprocessing/from_db/` (the exported array)
+- **A healthy run:** Skipped for M. tuberculosis and T7 as configured here, because neither profile has a `source.mongo` section and both read the array file from disk.
+- **Good to know:** Needs `pip install pymongo`, which is not a dependency of the pipeline. If the report says `control_spots_present: false`, the database holds only the target probes and QC cannot run its corner, control and saturation checks on the export; re-import with `scripts/import_data_to_db.py --with-controls`.
+- **Counts as done when these exist:** `preprocessing/db_export_report.json`
+
+#### 2. `qc`
 
 Reads the raw GenePix (.gpr) file of one array at one scan gain and decides which probes can be trusted. It checks the corner and control spots, rejects the scan if too many spots are saturated, then drops probes whose replicates disagree (high standard deviation) or whose signal is an outlier.
 
@@ -187,7 +202,7 @@ Reads the raw GenePix (.gpr) file of one array at one scan gain and decides whic
 - **Needs first:** nothing
 - **Feeds:** Fig 1-4 (QC)
 - **Open afterwards:**
-  - `preprocessing/qc_report.json` (probe count, parameters, comparison with the reference table)
+  - `preprocessing/qc_report.json` (probe count, parameters, which array file was read, comparison with the reference table)
   - `preprocessing/*_controls_check.png, *_saturation_check.png, *_filtering.png`
 - **A healthy run:** 25,169 probes pass. `vs_reference.identical` is true: the table equals `data/Primase_QC/MT/MT_500_processed.csv`. Defect filtering is off for this dataset, as in the thesis.
 - **Good to know:** `NOT VERIFIED: QC skipped` means the raw .gpr file is not on this machine (it is not in git). The run continues on the committed split.
@@ -197,7 +212,7 @@ Reads the raw GenePix (.gpr) file of one array at one scan gain and decides whic
 
 *Probes kept and removed by the replicate-agreement and outlier filters. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 2. `split`
+#### 3. `split`
 
 Attaches the probe sequences, removes the 24-nt linker, averages replicates, scales the score to 0-1 (MinMax) and splits the probes 60/20/20 into train, validation and test by rank modulo 5, so the three sets have the same score distribution.
 
@@ -213,7 +228,7 @@ Attaches the probe sequences, removes the 24-nt linker, averages replicates, sca
 
 ### 2. What the data looks like
 
-#### 3. `eda`
+#### 4. `eda`
 
 First look at the training set: score distribution, base composition, sequence logos of strong and weak binders, correlation of every k-mer with binding, and statistics per central trinucleotide (positions 16-18 of the 30-mer).
 
@@ -237,7 +252,7 @@ First look at the training set: score distribution, base composition, sequence l
 
 *Sequence logo of the strongest binders. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 4. `stats`
+#### 5. `stats`
 
 Statistical enrichment tests: which nucleotides, dinucleotides and central motifs are over-represented among strong binders. The motifs that pass are later used as model features.
 
@@ -254,7 +269,7 @@ Statistical enrichment tests: which nucleotides, dinucleotides and central motif
 
 *Binding score by dinucleotide content. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 5. `deep_eda`
+#### 6. `deep_eda`
 
 Looks at position: how each nucleotide at each of the 30 positions correlates with binding, how the flanks differ between strong and weak binders, and whether the center and the flanks interact.
 
@@ -272,7 +287,7 @@ Looks at position: how each nucleotide at each of the 30 positions correlates wi
 
 *Correlation of each nucleotide with binding at each of the 30 positions. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 6. `robust_centers`
+#### 7. `robust_centers`
 
 Asks which centers bind well even when the flanks are poor in G and T, by splitting the probes into quartiles of flanking GT content.
 
@@ -291,7 +306,7 @@ Asks which centers bind well even when the flanks are poor in G and T, by splitt
 
 ### 3. Features and clusters
 
-#### 7. `baseline_comp_withCV`
+#### 8. `baseline_comp_withCV`
 
 Builds the first feature tables (structural: one-hot and k-mer encodings; statistical: composition and motif features; combined: 270 features) and trains baseline models, linear regression and XGBoost with default settings, with 5-fold cross-validation.
 
@@ -308,7 +323,7 @@ Builds the first feature tables (structural: one-hot and k-mer encodings; statis
 
 *Cross-validation scores of the baseline models. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 8. `enhanced_best`
+#### 9. `enhanced_best`
 
 Adds the engineered features (flank composition, positional and thermodynamic descriptors) and writes the 330-feature table that the later model stages share.
 
@@ -325,7 +340,7 @@ Adds the engineered features (flank composition, positional and thermodynamic de
 
 *Baseline features against the enhanced feature table. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 9. `pca_clustering`
+#### 10. `pca_clustering`
 
 Represents each probe by its k-mer counts, reduces dimensions with PCA, chooses the number of clusters with the elbow and silhouette criteria, and groups the probes with K-means.
 
@@ -348,7 +363,7 @@ Represents each probe by its k-mer counts, reduces dimensions with PCA, chooses 
 
 *Binding score per cluster. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 10. `cluster_viz`
+#### 11. `cluster_viz`
 
 Pictures of the clusters: UMAP and PCA projections coloured by cluster, a dendrogram and silhouette plots.
 
@@ -367,7 +382,7 @@ Pictures of the clusters: UMAP and PCA projections coloured by cluster, a dendro
 
 ### 4. Models
 
-#### 11. `model_comparison` (slow)
+#### 12. `model_comparison` (slow)
 
 The main model table. Trains XGBoost and EBM (an interpretable boosting model), each with default and with tuned hyperparameters, on the 270-feature table, with 5-fold cross-validation and the validation split. The XGBoost hyperparameters are the locked ones (`LOCKED_XGB_PARAMS` in `src/utils.py`); the EBM search (100 Optuna trials) is rerun, which is why this stage takes hours.
 
@@ -385,7 +400,7 @@ The main model table. Trains XGBoost and EBM (an interpretable boosting model), 
 
 *XGBoost and EBM, default and tuned. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 12. `final_test_val`
+#### 13. `final_test_val`
 
 Trains the final model (locked hyperparameters, 270 features) on the training split and scores it on the validation split. It is the sanity check that the locked model still gives the reported numbers. The test split is not loaded.
 
@@ -398,7 +413,7 @@ Trains the final model (locked hyperparameters, 270 features) on the training sp
 - **Good to know:** The log must say `VAL-ONLY mode: the test split will NOT be loaded or evaluated`. Opening the test set is a separate one-time decision and is not part of this pipeline.
 - **Counts as done when these exist:** `final_test/val_sanity_summary.csv`
 
-#### 13. `advanced_eda`
+#### 14. `advanced_eda`
 
 Ranks the features in two independent ways, mutual information with the score and SHAP values of the model, and compares the two rankings.
 
@@ -416,7 +431,7 @@ Ranks the features in two independent ways, mutual information with the score an
 
 *SHAP values of the leading features. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 14. `feature_reduction`
+#### 15. `feature_reduction`
 
 Retrains the model on only the top-N features of a consensus ranking, to see how few features carry the performance.
 
@@ -433,7 +448,7 @@ Retrains the model on only the top-N features of a consensus ranking, to see how
 
 *Performance against the number of features kept. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 15. `shape_eda`
+#### 16. `shape_eda`
 
 Computes DNA stacking-geometry descriptors (roll, twist, slide, stacking energy) for every dinucleotide step along the 30-mer and compares strong and weak binders.
 
@@ -450,7 +465,7 @@ Computes DNA stacking-geometry descriptors (roll, twist, slide, stacking energy)
 
 *Stacking profiles of strong and weak binders. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 16. `shape_model`
+#### 17. `shape_model`
 
 Adds the stacking features to the 330-feature table and retrains, to test whether DNA geometry adds information beyond sequence composition.
 
@@ -469,7 +484,7 @@ Adds the stacking features to the 330-feature table and retrains, to test whethe
 
 ### 5. Do the clusters matter for prediction?
 
-#### 17. `cluster_diagnostics`
+#### 18. `cluster_diagnostics`
 
 Scores the 330-feature model separately inside each cluster, to find which groups of probes are hard to predict. Validation probes are assigned to clusters with the saved PCA and K-means models; the log line `VALIDATION CLUSTER CACHE: REUSED / RECOMPUTED` says whether stored labels were trusted.
 
@@ -486,7 +501,7 @@ Scores the 330-feature model separately inside each cluster, to find which group
 
 *Measured against predicted score inside each cluster. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 18. `improved_cluster`
+#### 19. `improved_cluster`
 
 Compares one global XGBoost, one XGBoost per cluster, and EBM, on several feature counts.
 
@@ -503,7 +518,7 @@ Compares one global XGBoost, one XGBoost per cluster, and EBM, on several featur
 
 *Global model, per-cluster models and EBM. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 19. `cluster_weighted`
+#### 20. `cluster_weighted`
 
 Intervention 1: give the probes of the two extreme clusters double weight during training.
 
@@ -519,7 +534,7 @@ Intervention 1: give the probes of the two extreme clusters double weight during
 
 *Change in R2 per cluster after re-weighting. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 20. `cluster_id_onehot`
+#### 21. `cluster_id_onehot`
 
 Intervention 2: tell the model which cluster each probe belongs to, as eight yes/no features.
 
@@ -531,7 +546,7 @@ Intervention 2: tell the model which cluster each probe belongs to, as eight yes
 - **A healthy run:** Validation R2 changes by +0.0007: no real effect.
 - **Counts as done when these exist:** `cluster_id_feature_training/onehot/metrics_comparison.csv`
 
-#### 21. `cluster_id_ordinal`
+#### 22. `cluster_id_ordinal`
 
 Intervention 3: the same, with the cluster given as a single rank feature.
 
@@ -545,7 +560,7 @@ Intervention 3: the same, with the cluster given as a single rank feature.
 
 ### 6. The two-signal model
 
-#### 22. `synthesis`
+#### 23. `synthesis`
 
 Puts the two signals together. Signal 1 is the center: probes whose central trinucleotide contains a 5'-GC-3' step are compared with probes containing only the reverse step 5'-CG-3' (same bases, different stacking; the internal control) and with all other probes. Signal 2 is the GT content of the flanks. The stage tests each one and shows that they add up.
 
@@ -569,7 +584,7 @@ Puts the two signals together. Signal 1 is the center: probes whose central trin
 
 *Center signal and flanking GT signal together. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 24. `center_validation`
+#### 25. `center_validation`
 
 Ranks all 64 central trinucleotides by mean binding, compares the ranking with enrichment and robustness, and, when the profile names a second primase (`compare_with`), draws the two side by side.
 
@@ -594,7 +609,7 @@ Ranks all 64 central trinucleotides by mean binding, compares the ranking with e
 
 ### 7. Sequence design and bench validation
 
-#### 23. `generate_seq` (slow)
+#### 24. `generate_seq` (slow)
 
 Designs new 30-mers predicted to bind strongly or weakly. For each central trinucleotide, four search strategies (greedy, Boltzmann, genetic, knowledge-guided) change the flanks one step at a time and keep changes that raise the model's predicted score.
 
@@ -613,7 +628,7 @@ Designs new 30-mers predicted to bind strongly or weakly. For each central trinu
 
 *Median base composition of the designed sequences, per center and method. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 25. `experimental_validation`
+#### 26. `experimental_validation`
 
 Compares the array with the bench: 59 genomic oligos with measured primase activity are checked for how many candidate centers they contain and how that relates to binding and activity.
 
@@ -632,7 +647,7 @@ Compares the array with the bench: 59 genomic oligos with measured primase activ
 
 *Binding and activity of the 59 genomic oligos, by candidate center. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 26. `candidate_comparison`
+#### 27. `candidate_comparison`
 
 The direct test of the designed sequences: 8 predicted-best and 4 predicted-worst templates were synthesized and run on a gel. The stage reads the gel densitometry, compares the two groups and correlates predicted score with measured product.
 
@@ -657,7 +672,7 @@ The direct test of the designed sequences: 8 predicted-best and 4 predicted-wors
 
 ### 8. Genome
 
-#### 27. `kmer_genome_distribution`
+#### 28. `kmer_genome_distribution`
 
 Counts every k-mer along the genome and asks whether k-mers that bind strongly on the array are spread evenly along the chromosome.
 
@@ -675,7 +690,7 @@ Counts every k-mer along the genome and asks whether k-mers that bind strongly o
 
 *Uniformity of 8-mers along the genome. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 28. `genome_recognition_frequency`
+#### 29. `genome_recognition_frequency`
 
 Takes the recognition word suggested by the designed sequences (center plus flanks) and measures how often, and how regularly, it occurs along the genome.
 

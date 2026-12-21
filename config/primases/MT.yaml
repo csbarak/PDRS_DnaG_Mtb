@@ -11,6 +11,29 @@ analysis_config: config/DNASequenceAnalysisConfiguration.yaml
 # Split files are data/<dataset>_{train,val,test}_data.csv
 dataset: primase_MT_500
 
+# Optional: pull the array from the lab's MongoDB instead of reading a local
+# file. Uncomment to switch this primase over. The `db_export` stage runs the
+# query, writes a GenePix file into the results folder, and `qc` reads that file
+# instead of `preprocessing.gpr_file`. The connection string is never written
+# here: it is read from the environment variable named by `uri_env`.
+#
+#   pip install pymongo
+#   export PRIMASE_MONGO_URI='mongodb://user:password@host:27017'
+#
+# source:
+#   mongo:
+#     uri_env: PRIMASE_MONGO_URI
+#     database: primases
+#     collection: docks
+#     query:                       # one array: organism and scan gain
+#       Organism: Mt
+#       PMTGain: 500
+#     output: from_db/MT_500.gpr   # relative to the preprocessing folder of the run
+#
+# The collection must have been loaded with
+# `python scripts/import_data_to_db.py --with-controls <array.gpr>`, or the
+# export will have no control spots and the QC control checks cannot run.
+
 preprocessing:
   gpr_file: "data/MT_gpr_files/20250820_Mt_Sa_Ft_Ba_5uMprotein_488_500_50_results_1-4- Mt.gpr"
   qc_primase_name: MT          # the QC code special-cases the exact name 'T7'

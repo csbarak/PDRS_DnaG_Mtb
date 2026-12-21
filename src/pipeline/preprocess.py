@@ -75,8 +75,15 @@ def run_qc(profile, results_dir):
     pre = profile["preprocessing"]
     work = _work_dir(profile, results_dir)
     report_path = os.path.join(work, "qc_report.json")
-    gpr = pre.get("gpr_file")
-    report = {"step": "qc", "primase": profile["primase"], "gpr_file": gpr}
+    # A `db_export` stage in this same run takes precedence: it pulled the array
+    # from MongoDB and wrote it here, and that is the array QC should read.
+    from src.pipeline.db_export import exported_gpr
+    from_db = exported_gpr(profile, work)
+    gpr = from_db or pre.get("gpr_file")
+    report = {"step": "qc", "primase": profile["primase"], "gpr_file": gpr,
+              "gpr_source": "mongodb export" if from_db else "raw file on disk"}
+    if from_db:
+        print(f"Array source: exported from MongoDB by the db_export stage ({gpr})")
 
     if not gpr or not os.path.exists(gpr):
         # Raw arrays are not in git. A clone can still run everything downstream
@@ -242,11 +249,14 @@ def run_split(profile, results_dir):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Preprocessing stages of the unified primase pipeline")
     parser.add_argument("--primase", required=True)
-    parser.add_argument("--step", required=True, choices=["qc", "split"])
+    parser.add_argument("--step", required=True, choices=["db_export", "qc", "split"])
     parser.add_argument("--results-dir", default="results")
     args = parser.parse_args(argv)
     profile = load_profile(args.primase)
     os.environ["PRIMASE_RESULTS_BASE"] = os.path.join(args.results_dir, run_tag(profile))
+    if args.step == "db_export":
+        from src.pipeline.db_export import run_db_export
+        return run_db_export(profile, _work_dir(profile, args.results_dir))
     return run_qc(profile, args.results_dir) if args.step == "qc" else run_split(profile, args.results_dir)
 
 

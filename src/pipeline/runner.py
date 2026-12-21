@@ -146,6 +146,11 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
                     reason = f"input '{key}' not available ({inputs.get(key)})"
                     break
             if reason is None:
+                for dotted in stage.needs_profile:
+                    if not profiles.dotted_get(profile, dotted):
+                        reason = f"the {profile['primase']} profile has no '{dotted}' section"
+                        break
+            if reason is None:
                 for dotted in stage.needs_files:
                     value = profiles.dotted_get(cfg, dotted)
                     if not value or not os.path.exists(str(value)):

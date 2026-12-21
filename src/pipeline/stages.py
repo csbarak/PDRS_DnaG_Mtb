@@ -25,6 +25,7 @@ class Stage:
     requires: List[str] = field(default_factory=list)    # stages whose outputs must exist
     needs_inputs: List[str] = field(default_factory=list)  # profile `inputs:` keys that must point to files
     needs_files: List[str] = field(default_factory=list)   # effective-config keys (dotted) that must point to files
+    needs_profile: List[str] = field(default_factory=list)  # dotted keys the primase profile must define
     outputs: List[str] = field(default_factory=list)     # relative to results/<run_tag>/
     # extra outputs expected only when the profile provides that `inputs:` key
     outputs_with_input: Dict[str, List[str]] = field(default_factory=dict)
@@ -37,6 +38,13 @@ class Stage:
 
 STAGES: List[Stage] = [
     # ------------------------------------------------------------------ data
+    Stage(
+        name="db_export", kind="preprocess",
+        title="Optional: pull one array from MongoDB and write it as a GenePix file for qc",
+        needs_profile=["source.mongo"],
+        outputs=["preprocessing/db_export_report.json"],
+        est_minutes=2, thesis="", randomness="none",
+    ),
     Stage(
         name="qc", kind="preprocess",
         title="Array QC from the raw GenePix file: corners, controls, saturation, outlier filtering",

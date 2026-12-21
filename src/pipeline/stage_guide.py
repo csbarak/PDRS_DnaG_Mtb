@@ -12,7 +12,7 @@ names are the same.
 """
 
 GROUPS = [
-    ("1. From the array to a dataset", ["qc", "split"]),
+    ("1. From the array to a dataset", ["db_export", "qc", "split"]),
     ("2. What the data looks like", ["eda", "stats", "deep_eda", "robust_centers"]),
     ("3. Features and clusters", ["baseline_comp_withCV", "enhanced_best", "pca_clustering", "cluster_viz"]),
     ("4. Models", ["model_comparison", "final_test_val", "advanced_eda", "feature_reduction",
@@ -26,11 +26,28 @@ GROUPS = [
 ]
 
 GUIDE = {
+    "db_export": dict(
+        what="Optional, and off unless the primase profile has a `source.mongo` section. The lab keeps every "
+             "scanned spot of every array in MongoDB, which is convenient for asking questions across organisms "
+             "and scan gains. No stage reads that database directly, because a result that depends on the state "
+             "of a live database cannot be regenerated later. This stage is the bridge: it runs one query and "
+             "writes the answer as a GenePix file, which `qc` then reads like any array file copied from the "
+             "scanner. The connection string comes from an environment variable the profile names, never from "
+             "the profile itself.",
+        look_at=["preprocessing/db_export_report.json (query, server, document count, SHA-256 of the file)",
+                 "preprocessing/from_db/ (the exported array)"],
+        expect="Skipped for M. tuberculosis and T7 as configured here, because neither profile has a "
+               "`source.mongo` section and both read the array file from disk.",
+        if_wrong="Needs `pip install pymongo`, which is not a dependency of the pipeline. If the report says "
+                 "`control_spots_present: false`, the database holds only the target probes and QC cannot run "
+                 "its corner, control and saturation checks on the export; re-import with "
+                 "`scripts/import_data_to_db.py --with-controls`.",
+    ),
     "qc": dict(
         what="Reads the raw GenePix (.gpr) file of one array at one scan gain and decides which probes can be "
              "trusted. It checks the corner and control spots, rejects the scan if too many spots are saturated, "
              "then drops probes whose replicates disagree (high standard deviation) or whose signal is an outlier.",
-        look_at=["preprocessing/qc_report.json (probe count, parameters, comparison with the reference table)",
+        look_at=["preprocessing/qc_report.json (probe count, parameters, which array file was read, comparison with the reference table)",
                  "preprocessing/*_controls_check.png, *_saturation_check.png, *_filtering.png"],
         expect="25,169 probes pass. `vs_reference.identical` is true: the table equals "
                "`data/Primase_QC/MT/MT_500_processed.csv`. Defect filtering is off for this dataset, as in the thesis.",

@@ -112,6 +112,26 @@ A single flow can also be run on its own with `mainClass.py --flow <name>`.
 (earlier experiments and the one-time test evaluation); they are listed at the
 end of `docs/PIPELINE.md`.
 
+## Pulling an array from MongoDB
+
+The lab keeps every scanned spot of every array in MongoDB
+(`scripts/import_data_to_db.py`). No stage reads that database directly: a
+result that depends on the state of a live database cannot be regenerated
+later. The optional `db_export` stage is the bridge. Give a primase profile a
+`source.mongo` section (there is a commented example in
+`config/primases/MT.yaml`), and the stage runs one query, writes the answer as
+a GenePix file, and records the query, the server, the document count and the
+SHA-256 of what it wrote. Everything after it reads that file.
+
+```bash
+pip install pymongo                                   # optional dependency
+export PRIMASE_MONGO_URI='mongodb://user:pass@host:27017'
+python run_pipeline.py --primase MT --stages db_export qc split
+```
+
+Credentials are read from the environment variable the profile names; they are
+never written into the profile, the report or the log.
+
 ## Data
 
 Train, validation and test splits, QC outputs and the bench-validation files
