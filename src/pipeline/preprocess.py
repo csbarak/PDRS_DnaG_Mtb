@@ -101,6 +101,22 @@ def run_qc(profile, results_dir):
         print("NOT VERIFIED: QC skipped, the raw GPR file is not available; the committed split will be used.")
         return 0
 
+    # This dataset keeps only half the array: record what that half looks like
+    # next to the half being dropped, so the cost of the decision is on the
+    # record of every run and not only in a one-off analysis.
+    if pre.get("qc_primase_name") == "T7":
+        from src.preprocessing.Pbm_preprocessing_pipeline import half_array_comparison
+        try:
+            report["half_array"] = half_array_comparison(gpr)
+            h = report["half_array"]
+            print(f"Half-array check: medians differ by {h['median_difference_percent']}% between halves; "
+                  f"the halves share {h['shared_ids']} of {h['unique_ids_upper']:,} probe ids; "
+                  f"triplet composition differs by at most {h['max_triplet_share_difference_points']} "
+                  f"percentage points (balanced: {h['halves_are_compositionally_balanced']})")
+        except (ValueError, KeyError, OSError) as exc:
+            report["half_array"] = {"error": str(exc)}
+            print(f"NOT VERIFIED: the half-array check did not run: {exc}")
+
     defect_coords, defect_info = _load_defects(pre)
     out_csv = _qc_csv(profile, work)
     df = run_pipeline(

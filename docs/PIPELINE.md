@@ -225,7 +225,9 @@ Optional, and off unless the primase profile has a `source.mongo` section. The l
 
 Reads the raw GenePix (.gpr) file of one array at one scan gain and decides which probes can be trusted. It checks the corner and control spots, rejects the scan if too many spots are saturated, then drops probes whose replicates disagree (high standard deviation) or whose signal is an outlier.
 
-    For T7 only, it first keeps the upper half of the array (rows 1 to 170 of 340, exactly half the spots). That array had a problem in its lower half, where the median signal comes out close to twice the upper half's, so the two halves are not interchangeable and only the upper one is used. The rule is in `src/preprocessing/Pbm_preprocessing_pipeline.py` and fires on `qc_primase_name: T7` in the profile.
+    For T7 only, it first keeps the upper half of the array (rows 1 to 170 of 340, exactly half the spots). That array had a problem in its lower half: its median signal is 90.9% higher than the upper half's and 7.8% of its spots are saturated against 4.2%. The MT slide has the same layout and its two halves agree to 1.3%, so this is a fault of that one array and not of the design.
+
+    The two halves are not replicates of each other: they share 54 of about 87,600 probe ids, so dropping one drops those probes rather than averaging them away, and the T7 dataset therefore covers half the library that MT covers. That costs statistical power. It does not cost balance: each half carries all 64 centre triplets, the largest difference in any triplet's share between the halves is 0.15 percentage points, and the six replicate indices are spread evenly across both. Every run records these numbers under `half_array` in `qc_report.json`, measured on the array in hand rather than quoted from here. The rule is in `src/preprocessing/Pbm_preprocessing_pipeline.py` and fires on `qc_primase_name: T7` in the profile.
 
 - **Runs:** `src/pipeline/preprocess.py`, about 1 min
 - **Needs first:** nothing
