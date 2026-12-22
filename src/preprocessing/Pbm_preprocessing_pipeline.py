@@ -53,9 +53,15 @@ def load_gpr_file(gpr_file, primase_name=None, defect_coords=None):
     df = pd.read_csv(gpr_file, sep='\t', skiprows=header_line, encoding='latin1')
 
     if primase_name == 'T7':
+        # The T7 array had a problem in its lower half: the median signal there
+        # comes out close to twice the upper half's (17,907 vs 9,382 on
+        # 20250821_T7_..._700_70_results_1-4.gpr), so the two halves are not
+        # interchangeable. Only the upper half is used. This keeps rows 1 to 170
+        # of 340, exactly half of the 180,880 spots.
         max_row = df['Row'].max()
         middle_row = max_row / 2
         df = df[df['Row'] <= middle_row]
+        print(f"T7: keeping the upper half of the array, rows 1-{int(middle_row)} of {int(max_row)}")
 
     print(f"✓ Loaded {len(df):,} total spots")
     

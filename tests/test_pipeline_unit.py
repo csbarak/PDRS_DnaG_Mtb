@@ -1,4 +1,5 @@
 """Fast checks of the pipeline definition and its safety rules. No pipeline run needed."""
+import json
 import os
 import re
 import subprocess
@@ -245,3 +246,35 @@ def test_a_partial_run_links_to_the_right_doc_section(tmp_path):
     heading = f"#### {expected}. `generate_seq`"
     assert heading in open(os.path.join("docs", "PIPELINE.md"), encoding="utf-8").read(), \
         "the section the link points at really is generate_seq"
+
+
+def test_skipping_a_stage_does_not_erase_an_earlier_result(tmp_path):
+    """--skip-slow after an overnight run must not turn its OK into SKIPPED."""
+    from src.pipeline.runner import BLOCKED, FAILED, OK, SKIPPED, WARN, _write_reports
+
+    pipe = str(tmp_path)
+    counts = {OK: 1, WARN: 0, FAILED: 0, BLOCKED: 0, SKIPPED: 1}
+    _write_reports(pipe, {"primase": "T7", "started": "2026-12-21T02:00:00", "total_seconds": 2.0,
+                          "seed": 42, "results_dir": "runs/x", "counts": counts,
+                          "stages": [{"stage": "model_comparison", "status": OK, "seconds": 20552.0}]})
+    _write_reports(pipe, {"primase": "T7", "started": "2026-12-22T09:00:00", "total_seconds": 2.0,
+                          "seed": 42, "results_dir": "runs/x", "counts": counts,
+                          "stages": [{"stage": "eda", "status": OK, "seconds": 10.0},
+                                     {"stage": "model_comparison", "status": SKIPPED,
+                                      "reason": "slow stage, --skip-slow"}]})
+    rows = {r["stage"]: r for r in
+            json.load(open(os.path.join(pipe, "run_report.json"), encoding="utf-8"))["stages_in_this_folder"]}
+    assert rows["model_comparison"]["status"] == OK, "the real result survives the skip"
+    assert rows["model_comparison"]["seconds"] == 20552.0
+    assert rows["eda"]["status"] == OK
+
+
+def test_a_stage_skipped_and_never_run_still_appears(tmp_path):
+    from src.pipeline.runner import BLOCKED, FAILED, OK, SKIPPED, WARN, _write_reports
+
+    _write_reports(str(tmp_path), {
+        "primase": "T7", "started": "2026-12-22T09:00:00", "total_seconds": 1.0, "seed": 42,
+        "results_dir": "runs/x", "counts": {OK: 0, WARN: 0, FAILED: 0, BLOCKED: 0, SKIPPED: 1},
+        "stages": [{"stage": "db_export", "status": SKIPPED, "reason": "no source.mongo section"}]})
+    report = open(os.path.join(tmp_path, "RUN_REPORT.md"), encoding="utf-8").read()
+    assert "`db_export`" in report and "SKIPPED" in report

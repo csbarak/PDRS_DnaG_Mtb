@@ -11,7 +11,10 @@ dataset: primase_T7_700_new
 
 preprocessing:
   gpr_file: "data/T7_gpr_files/20250821_T7_Ms_Ec_Yp_5uMprotein_488_700_70_results_1-4.gpr"
-  qc_primase_name: T7          # exact name 'T7' keeps only the T7 half of the slide
+  # The exact name 'T7' switches on the half-array rule in
+  # src/preprocessing/Pbm_preprocessing_pipeline.py: this array had a problem in
+  # its lower half, so only the upper half (rows 1-170 of 340) is used.
+  qc_primase_name: T7
   gain: 700
   sequence_map: "data/me and Shankar Data from weitzman/258773010001/Agilent_data/087730_1755763858190/SequenceList/087730_D_SequenceList_20250429.txt"
   median_percentile: 95

@@ -246,7 +246,12 @@ def _merge_with_previous(pipe_dir: str, summary: Dict[str, Any]) -> List[Dict[st
     they had never happened.
     """
     rows = list(summary["stages"])
-    ran = {r["stage"] for r in rows}
+    # A stage this run skipped carries no information about the stage. If an
+    # earlier run in the same folder actually ran it, that row is the real one:
+    # otherwise `--skip-slow` after an overnight run would erase its results.
+    ran = {r["stage"] for r in rows if r.get("status") != SKIPPED}
+    rows = [r for r in rows if r.get("status") != SKIPPED]
+    skipped_now = [r for r in summary["stages"] if r.get("status") == SKIPPED]
     previous = os.path.join(pipe_dir, "run_report.json")
     if os.path.exists(previous):
         try:
@@ -258,6 +263,10 @@ def _merge_with_previous(pipe_dir: str, summary: Dict[str, Any]) -> List[Dict[st
             if r.get("stage") not in ran:
                 rows.append(dict(r, from_earlier_run=old.get("started", "an earlier run")))
                 ran.add(r.get("stage"))
+    for r in skipped_now:
+        if r["stage"] not in ran:
+            rows.append(r)
+            ran.add(r["stage"])
     order = {name: i for i, name in enumerate(BY_NAME)}
     return sorted(rows, key=lambda r: order.get(r.get("stage"), len(order)))
 

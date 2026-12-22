@@ -198,6 +198,8 @@ Optional, and off unless the primase profile has a `source.mongo` section. The l
 
 Reads the raw GenePix (.gpr) file of one array at one scan gain and decides which probes can be trusted. It checks the corner and control spots, rejects the scan if too many spots are saturated, then drops probes whose replicates disagree (high standard deviation) or whose signal is an outlier.
 
+    For T7 only, it first keeps the upper half of the array (rows 1 to 170 of 340, exactly half the spots). That array had a problem in its lower half, where the median signal comes out close to twice the upper half's, so the two halves are not interchangeable and only the upper one is used. The rule is in `src/preprocessing/Pbm_preprocessing_pipeline.py` and fires on `qc_primase_name: T7` in the profile.
+
 - **Runs:** `src/pipeline/preprocess.py`, about 1 min
 - **Needs first:** nothing
 - **Feeds:** Fig 1-4 (QC)

@@ -46,7 +46,12 @@ GUIDE = {
     "qc": dict(
         what="Reads the raw GenePix (.gpr) file of one array at one scan gain and decides which probes can be "
              "trusted. It checks the corner and control spots, rejects the scan if too many spots are saturated, "
-             "then drops probes whose replicates disagree (high standard deviation) or whose signal is an outlier.",
+             "then drops probes whose replicates disagree (high standard deviation) or whose signal is an outlier.\n\n"
+             "    For T7 only, it first keeps the upper half of the array (rows 1 to 170 of 340, exactly half the "
+             "spots). That array had a problem in its lower half, where the median signal comes out close to twice "
+             "the upper half's, so the two halves are not interchangeable and only the upper one is used. The rule "
+             "is in `src/preprocessing/Pbm_preprocessing_pipeline.py` and fires on `qc_primase_name: T7` in the "
+             "profile.",
         look_at=["preprocessing/qc_report.json (probe count, parameters, which array file was read, comparison with the reference table)",
                  "preprocessing/*_controls_check.png, *_saturation_check.png, *_filtering.png"],
         expect="25,169 probes pass. `vs_reference.identical` is true: the table equals "
