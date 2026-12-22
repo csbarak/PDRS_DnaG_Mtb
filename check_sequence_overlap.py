@@ -1,18 +1,35 @@
-import pandas as pd
+"""Report, and on request remove, sequences shared by a training and a test file.
+
+This script rewrites the training file in place. It used to do that the moment
+it was run, with both paths hard coded, so running it by mistake silently
+changed a data set. It now reports by default and only writes when asked:
+
+    python check_sequence_overlap.py --train t.csv --test v.csv
+    python check_sequence_overlap.py --train t.csv --test v.csv --write
+
+A backup next to the training file is still written before any change.
+"""
+
+import argparse
 import os
 import sys
 
-def remove_overlapping_sequences(train_file, test_file):
+import pandas as pd
+
+
+def remove_overlapping_sequences(train_file, test_file, write=False):
     """
-    Removes rows from training file that have the same sequence as any row in the test file.
-    No cleaning, no processing, just direct removal.
-    
+    Report rows of the training file whose sequence also appears in the test
+    file, and with write=True remove them from the training file in place.
+
     Parameters:
     -----------
     train_file : str
-        Path to the training file that will be modified
+        Path to the training file. Only modified when write is True.
     test_file : str
-        Path to the test file
+        Path to the test file. Never modified.
+    write : bool
+        False (default) reports and changes nothing.
     """
     print(f"Loading files...")
     
@@ -55,6 +72,11 @@ def remove_overlapping_sequences(train_file, test_file):
     
     print(f"Found {overlap_count} overlapping sequences")
     
+    if overlap_count > 0 and not write:
+        print("Reporting only. Pass --write to remove these rows from the "
+              "training file.")
+        return overlap_count
+
     if overlap_count > 0:
         # Make a backup of the original file
         backup_file = train_file + ".backup"
@@ -75,30 +97,40 @@ def remove_overlapping_sequences(train_file, test_file):
         print("No overlapping sequences found. No changes made.")
         return 0
 
-if __name__ == "__main__":
-    # File paths
-    project_path = os.path.dirname(os.path.abspath(__file__))
-    train_file = os.path.join(project_path, "data", "mtb_val_new.csv")
-    test_file = os.path.join(project_path, "data", "update_oligo_filtered.csv")
-    
-    # Check if files exist
-    if not os.path.exists(train_file):
-        print(f"Training file not found: {train_file}")
-        sys.exit(1)
-        
-    if not os.path.exists(test_file):
-        print(f"Test file not found: {test_file}")
-        sys.exit(1)
-    
-    # Simply remove overlapping sequences
-    overlap_count = remove_overlapping_sequences(train_file, test_file)
-    
-    # Print summary
-    if overlap_count > 0:
-        print("\nSUMMARY:")
-        print(f"* Removed {overlap_count} overlapping sequences from training file")
-        print("* The pipeline can now run without data leakage concerns")
-    else:
-        print("\nSUMMARY:")
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--train", required=True,
+                        help="training file; rewritten in place with --write")
+    parser.add_argument("--test", required=True,
+                        help="test file; never modified")
+    parser.add_argument("--write", action="store_true",
+                        help="actually remove the overlapping rows")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+
+    for label, path in (("Training", args.train), ("Test", args.test)):
+        if not os.path.exists(path):
+            print(f"{label} file not found: {path}")
+            return 1
+
+    overlap_count = remove_overlapping_sequences(args.train, args.test,
+                                                 write=args.write)
+
+    print("\nSUMMARY:")
+    if overlap_count == 0:
         print("* No overlapping sequences found between training and test files")
         print("* No changes were made to the training file")
+    elif args.write:
+        print(f"* Removed {overlap_count} overlapping sequences from the training file")
+        print("* The pipeline can now run without data leakage concerns")
+    else:
+        print(f"* Found {overlap_count} overlapping sequences")
+        print("* Nothing was changed. Run again with --write to remove them.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

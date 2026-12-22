@@ -833,13 +833,28 @@ class ExploratoryDataAnalysis:
         self,
         id_column: str = "ID",
         control_middle: str | None = None,
-        gt_threshold: str | float = "median",
+        gt_threshold: str | float | None = None,
         outdir: str = "gt_enrichment"
     ):
         """
-    Compare score distributions between GT‑rich and AC‑rich flanks.
-    Optionally exclude rows where the middle 3‑mer equals `control_middle`.
+    Compare score distributions between GT-rich and AG-rich flanks.
+    Optionally exclude rows where the middle 3-mer equals `control_middle`.
     Pass control_middle=None (default) to include ALL centers (no exclusion).
+
+    How a sequence is called GT-rich is set by `gt_threshold`:
+
+      None (default)  relative: GT-rich when the flanks hold at least as much
+                      GT as AG. Every sequence lands in one of the two groups.
+                      This is the rule behind the published numbers.
+      "median"        absolute: GT-rich when its GT fraction is at or above the
+                      median GT fraction of this data set.
+      a float         absolute, against that GT fraction, e.g. 0.3.
+
+    An absolute threshold leaves sequences in neither group, so the two groups
+    no longer cover the data and the counts are smaller. The parameter used to
+    be accepted and then ignored, so anything that passed a number was silently
+    getting the relative rule; `grouping_rule` in the summary now records which
+    rule actually ran.
 
         Saves outputs under <PRIMASE_RESULTS_BASE>/eda/<outdir>/:
         - summary_GT_vs_AC.csv
@@ -870,19 +885,29 @@ class ExploratoryDataAnalysis:
 
         gtfrac = flank.apply(self._flank_gt_frac)
         agfrac = flank.apply(self._flank_ag_frac)
-        thr = gtfrac.median() 
-        flank_group = np.where(gtfrac >= agfrac, "GT_rich", "AG_rich")
+        if gt_threshold is None:
+            rule = "relative: GT fraction >= AG fraction"
+            flank_group = np.where(gtfrac >= agfrac, "GT_rich", "AG_rich")
+        else:
+            thr = float(gtfrac.median()) if gt_threshold == "median" else float(gt_threshold)
+            rule = f"absolute: GT fraction >= {thr:g} (GT-rich) or <= {1 - thr:g} (AG-rich)"
+            flank_group = np.where(gtfrac >= thr, "GT_rich",
+                                   np.where(gtfrac <= 1 - thr, "AG_rich", "neither"))
+        print(f"background_enrichment_test: grouping by {rule}")
 
         x = scores[flank_group == "GT_rich"].to_numpy()
         y = scores[flank_group == "AG_rich"].to_numpy()
         if len(x) == 0 or len(y) == 0:
-            raise ValueError("One of the flank groups is empty after filtering")
+            raise ValueError(
+                f"One of the flank groups is empty after filtering ({rule}): "
+                f"{len(x)} GT-rich, {len(y)} AG-rich")
 
         u_stat, p_val = mannwhitneyu(x, y, alternative="two-sided")
         cd = self._cliffs_delta(x, y)
 
         summary = pd.DataFrame([{
             "level": "global",
+            "grouping_rule": rule,
             "N_GT_rich": int(len(x)),
             "N_AG_rich": int(len(y)),
             "mean_GT": float(np.mean(x)),

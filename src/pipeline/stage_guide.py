@@ -336,8 +336,7 @@ FIGURES = {
 OTHER_FLOWS = {
     "final_test": "Evaluates the locked model on the held-out test split. A one-time, deliberate action; the "
                   "pipeline only ever runs it with `--val-only`.",
-    "optuna_tuning": "The XGBoost hyperparameter search (100 Optuna trials). Its result is stored as the locked "
-                     "parameters in `src/utils.py`; rerunning it gives a new search, not the original one.",
+    "optuna_tuning": "The XGBoost hyperparameter search (100 Optuna trials by default; `--optuna-trials N` runs fewer, for checking that the flow works). The search is seeded, so the same trials come back every time. Its result is stored as the locked parameters in `src/utils.py`. The published numbers came from the original unseeded search, so rerunning it lands near those parameters but not exactly on them.",
     "baseline": "A single default XGBoost on the basic features.",
     "baseline_comp": "Baseline model comparison without cross-validation (the pipeline uses `baseline_comp_withCV`).",
     "bio_eda": "Extra exploratory plots of the biological features.",

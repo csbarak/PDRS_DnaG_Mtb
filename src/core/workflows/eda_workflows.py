@@ -112,7 +112,10 @@ class EdaWorkflowsMixin:
                 eda.plot_score_by_center_background_GT_AG(center=center, flanks=("GT","AG"))
                 eda.plot_background_boxplots_for_center(id_column="ID", center=center)
 
-            eda.background_enrichment_test(id_column="ID", gt_threshold=0.3)
+            # gt_threshold=None is the relative rule the published numbers used.
+            # This call passed 0.3 and the parameter was ignored, so it always
+            # ran the relative rule; saying so keeps the output what it was.
+            eda.background_enrichment_test(id_column="ID", gt_threshold=None)
             eda.aggregate_primase_center_backgrounds(min_count_per_cell=10)
 
             # Calculate and save nucleotide composition per sequence

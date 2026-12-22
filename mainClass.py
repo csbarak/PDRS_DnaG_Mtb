@@ -11,6 +11,8 @@ from src.core.PrimaseDataWorkflow import SequenceAnalysisManager
 from src.core.TestingClass import DNASequenceTester
 from src.utils import set_global_seeds, DEFAULT_SEED, locked_xgb_params
 
+DEFAULT_CONFIG = "config/DNASequenceAnalysisConfiguration.yaml"
+
 def main():
     parser = argparse.ArgumentParser(description="DNA Sequence Analysis Manager")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
@@ -29,7 +31,11 @@ def main():
                                "kmer_genome_distribution", "all"],
                       default= ["eda"],  
                       help="Flow(s) to run (can specify multiple)")
-    parser.add_argument("--config", default="config/DNASequenceAnalysisConfiguration.yaml", help="Path to config file")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="Path to config file")
+    parser.add_argument("--optuna-trials", type=int, default=100,
+                        help="Trials for the optuna_tuning flow. The published "
+                             "numbers used the default of 100; a small number "
+                             "is for checking that the flow runs.")
     parser.add_argument("--data", help="Path to data file (overrides config)")
     parser.add_argument("--val", help="Path to validation data file (overrides config)")
     parser.add_argument("--filter", help="Path to filter file for overlap checking (e.g., filtered_Oligo_Data.csv)")
@@ -63,26 +69,19 @@ def main():
     print(f"DEBUG: Looking for config file: {config_path}")
     
     if not os.path.exists(config_path):
-        print(f"WARNING: Config file not found at {config_path}")
-        print(f"DEBUG: Absolute path: {os.path.abspath(config_path)}")
-        
-        # Try to find config in alternative locations
-        alt_paths = [
-            "DNASequenceAnalysisConfiguration.yaml",
-            "../config/DNASequenceAnalysisConfiguration.yaml",
-            "../../config/DNASequenceAnalysisConfiguration.yaml"
-        ]
-        
-        for alt_path in alt_paths:
-            print(f"DEBUG: Trying alternative path: {alt_path}")
-            if os.path.exists(alt_path):
-                config_path = alt_path
-                print(f"SUCCESS: Found config at alternative path: {alt_path}")
-                break
+        # A missing config used to fall through to a built-in default, so a
+        # typo in --config ran the whole pipeline against the wrong settings
+        # and said SUCCESS. A path that is not there is now an error.
+        print(f"ERROR: Config file not found at {config_path}")
+        print(f"       Absolute path tried: {os.path.abspath(config_path)}")
+        print(f"       Working directory:   {os.getcwd()}")
+        if config_path == DEFAULT_CONFIG:
+            print("       This is the default. Run from the repository root, "
+                  "or pass --config with the path to your own file.")
         else:
-            print("WARNING: No config file found, using default configuration")
-    else:
-        print(f"SUCCESS: Config file found at: {config_path}")
+            print("       Check the spelling of the path you passed to --config.")
+        return 2
+    print(f"SUCCESS: Config file found at: {config_path}")
     
     # Initialize manager
     print(f"DEBUG: Initializing SequenceAnalysisManager with config: {config_path}")
@@ -183,7 +182,8 @@ def main():
             elif flow == "cluster_training":
                 result = manager.run_cluster_aware_training(use_enhanced_model=True, temperature=1.0)
             elif flow == "optuna_tuning":
-                result = manager.run_optuna_tuning(n_trials=100, feature_set='combined')
+                result = manager.run_optuna_tuning(n_trials=args.optuna_trials,
+                                                   feature_set='combined')
             elif flow == "advanced_eda":
                 result = manager.run_advanced_eda()
             elif flow == "deep_eda":

@@ -1776,185 +1776,196 @@ Top enriched:
 #         return report
 
 # MAIN TESTING CODE
-predicted_centers = ['CAG', 'GGA', 'GCA', 'CAA','GCC','AGC','CAT','GCG']
-experimental_DATA = "data/update_oligo_filtered_with_AU.csv"
-experimental_sequences = pd.read_csv(experimental_DATA)['Sequence'].tolist()
-experimental_Oligos_IDs = pd.read_csv(experimental_DATA)['Oligo No.'].tolist()
-experimental_AU = pd.read_csv(experimental_DATA)['Arbitrary Units'].tolist()
+def main():
+    """Run the whole motif validation and write it to validation_results/.
+
+    This block used to sit at module level, so importing anything from this
+    file read the data files, drew the figures and overwrote the results.
+    It only runs now when this file is run as a script.
+    """
+    predicted_centers = ['CAG', 'GGA', 'GCA', 'CAA','GCC','AGC','CAT','GCG']
+    experimental_DATA = "data/update_oligo_filtered_with_AU.csv"
+    experimental_sequences = pd.read_csv(experimental_DATA)['Sequence'].tolist()
+    experimental_Oligos_IDs = pd.read_csv(experimental_DATA)['Oligo No.'].tolist()
+    experimental_AU = pd.read_csv(experimental_DATA)['Arbitrary Units'].tolist()
 
 
-# Create validator with oligo IDs
-validator = MotifValidator(
-    predicted_centers, 
-    experimental_sequences,
-    oligo_ids=experimental_Oligos_IDs
-)
+    # Create validator with oligo IDs
+    validator = MotifValidator(
+        predicted_centers, 
+        experimental_sequences,
+        oligo_ids=experimental_Oligos_IDs
+    )
 
-# Basic analysis
-results = validator.analyze_centers()
-print("\n=== Validation Results ===")
-print(results)
+    # Basic analysis
+    results = validator.analyze_centers()
+    print("\n=== Validation Results ===")
+    print(results)
 
-# Compare to random background
-results_with_bg = validator.calculate_background_expectation()
-print("\n=== Results with Background Enrichment ===")
-print(results_with_bg)
+    # Compare to random background
+    results_with_bg = validator.calculate_background_expectation()
+    print("\n=== Results with Background Enrichment ===")
+    print(results_with_bg)
 
-# Summary
-print(validator.get_validation_summary())
+    # Summary
+    print(validator.get_validation_summary())
 
-# Co-occurrence
-co_occ = validator.get_co_occurrence()
-print("\n=== Co-occurrence Matrix ===")
-print(co_occ)
+    # Co-occurrence
+    co_occ = validator.get_co_occurrence()
+    print("\n=== Co-occurrence Matrix ===")
+    print(co_occ)
 
-# Example: Get oligos for specific center
-if 'CAG' in predicted_centers:
-    cag_oligos = validator.get_oligos_for_center('CAG')
-    print("\n=== Oligos containing CAG ===")
-    print(cag_oligos)
+    # Example: Get oligos for specific center
+    if 'CAG' in predicted_centers:
+        cag_oligos = validator.get_oligos_for_center('CAG')
+        print("\n=== Oligos containing CAG ===")
+        print(cag_oligos)
 
-# Top 5 flanking trimers from your correlation analysis
-flanking_trimers = ['GTT', 'TTG', 'TGT', 'TGC', 'GGT']
+    # Top 5 flanking trimers from your correlation analysis
+    flanking_trimers = ['GTT', 'TTG', 'TGT', 'TGC', 'GGT']
 
-# Analyze them
-flank_results = validator.analyze_additional_trimers(flanking_trimers, label='flanking')
-print("\n=== Flanking Trimers Analysis ===")
-print(flank_results[['trimer', 'sequences_with_trimer', 'percent_sequences', 
-                     'total_occurrences', 'enrichment_vs_background']])
+    # Analyze them
+    flank_results = validator.analyze_additional_trimers(flanking_trimers, label='flanking')
+    print("\n=== Flanking Trimers Analysis ===")
+    print(flank_results[['trimer', 'sequences_with_trimer', 'percent_sequences', 
+                         'total_occurrences', 'enrichment_vs_background']])
 
-# Compare centers vs flanking
-comparison = validator.compare_trimer_sets('centers', 'flanking')
-print("\n=== Combined: Centers + Flanking (sorted by enrichment) ===")
-print(comparison[['trimer', 'type', 'sequences_with_trimer', 'percent_sequences', 
-                  'enrichment_vs_background']].head(15))
+    # Compare centers vs flanking
+    comparison = validator.compare_trimer_sets('centers', 'flanking')
+    print("\n=== Combined: Centers + Flanking (sorted by enrichment) ===")
+    print(comparison[['trimer', 'type', 'sequences_with_trimer', 'percent_sequences', 
+                      'enrichment_vs_background']].head(15))
 
-# Co-occurrence between centers and flanking
-co_occ_sets = validator.get_co_occurrence_between_sets(
-    predicted_centers,  # ['CAG', 'GGA', 'GCA', 'CAA','GCC','AGC','CAT','GCG']
-    flanking_trimers    # ['GTT', 'TTG', 'TGT', 'TGC', 'GGT']
-)
-print("\n=== Top 15 Center-Flanking Co-occurrences (by enrichment) ===")
-print(co_occ_sets[['set1_trimer', 'set2_trimer', 'sequences_with_both', 
-                   'enrichment', 'percent_of_set1', 'percent_of_set2']].head(15))
+    # Co-occurrence between centers and flanking
+    co_occ_sets = validator.get_co_occurrence_between_sets(
+        predicted_centers,  # ['CAG', 'GGA', 'GCA', 'CAA','GCC','AGC','CAT','GCG']
+        flanking_trimers    # ['GTT', 'TTG', 'TGT', 'TGC', 'GGT']
+    )
+    print("\n=== Top 15 Center-Flanking Co-occurrences (by enrichment) ===")
+    print(co_occ_sets[['set1_trimer', 'set2_trimer', 'sequences_with_both', 
+                       'enrichment', 'percent_of_set1', 'percent_of_set2']].head(15))
 
-# Plot comparison
-fig = validator.plot_trimer_comparison('centers', 'flanking')
-plt.savefig('validation_results/centers_vs_flanking_comparison.png', dpi=300, bbox_inches='tight')
-plt.show()
-
-# Save results
-flank_results.to_csv('validation_results/flanking_trimers_analysis.csv', index=False)
-co_occ_sets.to_csv('validation_results/centers_flanks_cooccurrence.csv', index=False)
-
-# NEW: High AU analysis
-high_au_results = validator.analyze_high_activity_centers(
-    activity_values=experimental_AU,
-    activity_threshold=250,
-    activity_label='Arbitrary Units'
-)
-
-print("\n=== Centers in High AU Sequences (AU > 250) ===")
-print(high_au_results[['center', 'high_activity_count', 'high_activity_percent', 
-                       'enrichment_in_high', 'mean_activity']].to_string(index=False))
-
-print("\n=== TOP 3 Centers ===")
-for idx, row in high_au_results.head(3).iterrows():
-    print(f"\n{row['center']}:")
-    print(f"  High AU sequences: {row['high_activity_count']} ({row['high_activity_percent']:.1f}%)")
-    print(f"  Enrichment: {row['enrichment_in_high']:.2f}x")
-    print(f"  Mean AU: {row['mean_activity']:.1f}")
-    if len(row['high_oligos']) > 0:
-        print(f"  Top oligos: {[o['oligo_id'] for o in row['high_oligos'][:3]]}")
-
-# Plot
-# Save everything at once (includes the new high AU analysis)
-validator.save_all_results(output_dir='validation_results')
-
-# Or save just the activity plot separately
-validator.plot_activity_analysis()
-plt.savefig('validation_results/high_activity_custom.png', dpi=300, bbox_inches='tight')
-plt.show()
-
-
-# Export high AU oligos per center
-validator.export_high_activity_oligos('validation_results')
-
-# print("\n=== Files saved ===")
-
-# # Save everything!
-# validator.save_all_results(output_dir='validation_results')
-
-# # Show plots (optional - will be saved anyway)
-# validator.plot_validation_summary()
-# validator.plot_position_heatmap()
-# plt.show()
-
-# Add after all the existing analysis code, before validator.save_all_results()
-
-# print("\n" + "="*70)
-# print("RL QUALITY ASSESSMENT")
-# print("="*70)
-
-# # Test against random controls
-# random_comparison = validator.test_random_controls(n_random=8, random_seed=42)
-
-# # Compare top vs bottom
-# top_bottom_stats = validator.compare_top_vs_bottom(n=3)
-
-# # Generate and print quality report
-# report = validator.generate_quality_report()
-# print(report)
-
-# # Save report
-# with open('validation_results/rl_quality_assessment_report.txt', 'w', encoding='utf-8') as f:
-#     f.write(report)
-# print("\n✅ Quality report saved to: validation_results/rl_quality_assessment_report.txt")
-
-# # Plot comprehensive quality assessment
-# fig = validator.plot_rl_quality_assessment()
-# if fig is not None:
-#     plt.savefig('validation_results/rl_quality_assessment.png', dpi=300, bbox_inches='tight')
-#     print("✅ Quality assessment plot saved to: validation_results/rl_quality_assessment.png")
-#     plt.show()
-
-# # Save comparison data
-# random_comparison.to_csv('validation_results/rl_vs_random_comparison.csv', index=False)
-# print("✅ RL vs random comparison saved to: validation_results/rl_vs_random_comparison.csv")
-
-# # Now save everything
-# validator.save_all_results(output_dir='validation_results')
-
-print("\n" + "="*70)
-print("RL PIPELINE ASSESSMENT")
-print("="*70)
-
-# Make sure background is calculated
-if 'enrichment_vs_background' not in validator.validation_results.columns:
-    print("\nCalculating background expectation...")
-    validator.calculate_background_expectation()
-
-# Calculate success metrics (THE RIGHT WAY)
-success_metrics = validator.calculate_success_metrics()
-
-# Compare top vs bottom (for gradient analysis)
-top_bottom_stats = validator.compare_top_vs_bottom(n=3)
-
-# Generate report
-report = validator.generate_success_report()
-print(report)
-
-# Save report
-with open('validation_results/rl_success_report.txt', 'w', encoding='utf-8') as f:
-    f.write(report)
-print("\n✅ Success report saved to: validation_results/rl_success_report.txt")
-
-# Plot success metrics
-fig = validator.plot_success_metrics()
-if fig is not None:
-    plt.savefig('validation_results/rl_success_metrics.png', dpi=300, bbox_inches='tight')
-    print("✅ Success metrics plot saved to: validation_results/rl_success_metrics.png")
+    # Plot comparison
+    fig = validator.plot_trimer_comparison('centers', 'flanking')
+    plt.savefig('validation_results/centers_vs_flanking_comparison.png', dpi=300, bbox_inches='tight')
     plt.show()
 
-# Save everything
-validator.save_all_results(output_dir='validation_results')
+    # Save results
+    flank_results.to_csv('validation_results/flanking_trimers_analysis.csv', index=False)
+    co_occ_sets.to_csv('validation_results/centers_flanks_cooccurrence.csv', index=False)
+
+    # NEW: High AU analysis
+    high_au_results = validator.analyze_high_activity_centers(
+        activity_values=experimental_AU,
+        activity_threshold=250,
+        activity_label='Arbitrary Units'
+    )
+
+    print("\n=== Centers in High AU Sequences (AU > 250) ===")
+    print(high_au_results[['center', 'high_activity_count', 'high_activity_percent', 
+                           'enrichment_in_high', 'mean_activity']].to_string(index=False))
+
+    print("\n=== TOP 3 Centers ===")
+    for idx, row in high_au_results.head(3).iterrows():
+        print(f"\n{row['center']}:")
+        print(f"  High AU sequences: {row['high_activity_count']} ({row['high_activity_percent']:.1f}%)")
+        print(f"  Enrichment: {row['enrichment_in_high']:.2f}x")
+        print(f"  Mean AU: {row['mean_activity']:.1f}")
+        if len(row['high_oligos']) > 0:
+            print(f"  Top oligos: {[o['oligo_id'] for o in row['high_oligos'][:3]]}")
+
+    # Plot
+    # Save everything at once (includes the new high AU analysis)
+    validator.save_all_results(output_dir='validation_results')
+
+    # Or save just the activity plot separately
+    validator.plot_activity_analysis()
+    plt.savefig('validation_results/high_activity_custom.png', dpi=300, bbox_inches='tight')
+    plt.show()
+
+
+    # Export high AU oligos per center
+    validator.export_high_activity_oligos('validation_results')
+
+    # print("\n=== Files saved ===")
+
+    # # Save everything!
+    # validator.save_all_results(output_dir='validation_results')
+
+    # # Show plots (optional - will be saved anyway)
+    # validator.plot_validation_summary()
+    # validator.plot_position_heatmap()
+    # plt.show()
+
+    # Add after all the existing analysis code, before validator.save_all_results()
+
+    # print("\n" + "="*70)
+    # print("RL QUALITY ASSESSMENT")
+    # print("="*70)
+
+    # # Test against random controls
+    # random_comparison = validator.test_random_controls(n_random=8, random_seed=42)
+
+    # # Compare top vs bottom
+    # top_bottom_stats = validator.compare_top_vs_bottom(n=3)
+
+    # # Generate and print quality report
+    # report = validator.generate_quality_report()
+    # print(report)
+
+    # # Save report
+    # with open('validation_results/rl_quality_assessment_report.txt', 'w', encoding='utf-8') as f:
+    #     f.write(report)
+    # print("\n✅ Quality report saved to: validation_results/rl_quality_assessment_report.txt")
+
+    # # Plot comprehensive quality assessment
+    # fig = validator.plot_rl_quality_assessment()
+    # if fig is not None:
+    #     plt.savefig('validation_results/rl_quality_assessment.png', dpi=300, bbox_inches='tight')
+    #     print("✅ Quality assessment plot saved to: validation_results/rl_quality_assessment.png")
+    #     plt.show()
+
+    # # Save comparison data
+    # random_comparison.to_csv('validation_results/rl_vs_random_comparison.csv', index=False)
+    # print("✅ RL vs random comparison saved to: validation_results/rl_vs_random_comparison.csv")
+
+    # # Now save everything
+    # validator.save_all_results(output_dir='validation_results')
+
+    print("\n" + "="*70)
+    print("RL PIPELINE ASSESSMENT")
+    print("="*70)
+
+    # Make sure background is calculated
+    if 'enrichment_vs_background' not in validator.validation_results.columns:
+        print("\nCalculating background expectation...")
+        validator.calculate_background_expectation()
+
+    # Calculate success metrics (THE RIGHT WAY)
+    success_metrics = validator.calculate_success_metrics()
+
+    # Compare top vs bottom (for gradient analysis)
+    top_bottom_stats = validator.compare_top_vs_bottom(n=3)
+
+    # Generate report
+    report = validator.generate_success_report()
+    print(report)
+
+    # Save report
+    with open('validation_results/rl_success_report.txt', 'w', encoding='utf-8') as f:
+        f.write(report)
+    print("\n✅ Success report saved to: validation_results/rl_success_report.txt")
+
+    # Plot success metrics
+    fig = validator.plot_success_metrics()
+    if fig is not None:
+        plt.savefig('validation_results/rl_success_metrics.png', dpi=300, bbox_inches='tight')
+        print("✅ Success metrics plot saved to: validation_results/rl_success_metrics.png")
+        plt.show()
+
+    # Save everything
+    validator.save_all_results(output_dir='validation_results')
+
+
+if __name__ == "__main__":
+    main()
