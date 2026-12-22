@@ -14,6 +14,33 @@ python run_pipeline.py --primase MT --dry-run       # show what would run
 python run_pipeline.py --list                       # primases and stages
 ```
 
+## Carrying on instead of starting over
+
+A full run takes hours, and most of the time only part of it needs redoing. Ask
+the results folder what it already holds, then run only the rest:
+
+```bash
+python run_pipeline.py --primase MT --status        # what is done, missing, out of date
+python run_pipeline.py --primase MT --resume        # run only what is missing
+python run_pipeline.py --primase MT --resume --redo shape_model
+```
+
+`--status` runs nothing and writes nothing. A stage counts as done when the
+folder's report says it finished **and** the files it is supposed to write are
+on disk: the report alone would call a stage done after someone deleted its
+output, and the files alone would call a stage done when it failed half way
+and left some of them behind. Such a folder is shown as `PARTIAL`.
+
+Every run records the SHA-256 of the three split files it ran against, so
+`--status` can also say that a stage finished **against different data**, which
+happens when the split is regenerated or a folder is reused for another
+dataset. Those stages are listed as out of date, and `--resume --redo-downstream`
+recomputes them. The check is on content, not on modification time: checking
+out a branch or copying a folder changes timestamps without changing a single
+number, and a warning that goes off when nothing is wrong teaches the reader to
+ignore it. Nothing is ever recomputed without being asked: `--resume` reports
+what is out of date and leaves the decision to you.
+
 A primase is described by one file, `config/primases/<NAME>.yaml` (raw GPR file,
 sequence list, QC thresholds, optional bench data). Adding a primase means
 adding that file.

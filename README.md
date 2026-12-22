@@ -33,6 +33,8 @@ Run the whole analysis for one primase, from the raw array file to the last figu
 ```bash
 python run_pipeline.py --primase MT               # everything (about 4.7 h; two stages take most of it)
 python run_pipeline.py --primase MT --skip-slow   # about 50 min, without the two long stages
+python run_pipeline.py --primase MT --status      # what this results folder already holds
+python run_pipeline.py --primase MT --resume      # run only what is still missing
 python run_pipeline.py --primase MT --dry-run     # show what would run
 python run_pipeline.py --list                     # available primases and stages
 ```

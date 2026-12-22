@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 import yaml
 
 from src.pipeline import profiles
+from src.pipeline import resume as resume_mod
 from src.pipeline.stages import BY_NAME, STAGES, Stage
 
 OK, WARN, FAILED, SKIPPED, BLOCKED = "OK", "OK_WITH_WARNINGS", "FAILED", "SKIPPED", "BLOCKED"
@@ -90,7 +91,9 @@ def _scan_log(log_path: str, limit: int = 8) -> List[str]:
 
 def run(primase: str, results_dir: str = "results", stage_names: Optional[List[str]] = None,
         start: Optional[str] = None, until: Optional[str] = None, skip: Optional[List[str]] = None,
-        skip_slow: bool = False, seed: int = 42, dry_run: bool = False, stop_on_fail: bool = False) -> int:
+        skip_slow: bool = False, seed: int = 42, dry_run: bool = False, stop_on_fail: bool = False,
+        resume: bool = False, redo: Optional[List[str]] = None, redo_downstream: bool = False,
+        status_only: bool = False) -> int:
     profile = profiles.load_profile(primase)
     tag = profiles.run_tag(profile)
     base = os.path.join(results_dir, tag)
@@ -114,6 +117,23 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
         except profiles.ProfileError:
             compare_cfg = None
 
+    inputs_for_outputs = dict(profile.get("inputs") or {}, compare_config=compare_cfg)
+    state_rows = resume_mod.folder_state(profile, base, pipe_dir, _outputs_state, inputs_for_outputs)
+    if status_only:
+        print(resume_mod.describe(state_rows, base))
+        return 0
+
+    redo = set(redo or [])
+    stale = [r["stage"] for r in state_rows if r["stale_split"]]
+    if redo_downstream:
+        redo |= set(stale)
+    already_done = {r["stage"] for r in state_rows if r["done"]} - redo
+    if resume and stale and not redo_downstream:
+        print("Out of date: these finished against a different split from the one in place now, "
+              "so their numbers come from different data:")
+        print("  " + ", ".join(stale))
+        print("  They are treated as done. Pass --redo-downstream to recompute them.\n")
+
     skip = list(skip or [])
     selected = _select(stage_names, start, until, skip, skip_slow, profile)
     profile_skips = set(profile.get("skip_stages") or [])
@@ -126,6 +146,7 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
     print(f"Config:  {cfg_path}")
     print(f"Stages:  {len(selected)} selected, seed {seed}\n")
 
+    split_sha = resume_mod.split_fingerprint(profile)
     records: List[Dict[str, Any]] = []
     status_of: Dict[str, str] = {}
     t_run = time.time()
@@ -135,6 +156,8 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
         reason = None
         if stage.name in skip:
             reason = "skipped on the command line (--skip)"
+        elif resume and stage.name in already_done:
+            reason = "already done in this folder (--resume)"
         elif stage.name in profile_skips:
             reason = f"listed under skip_stages in the {profile['primase']} profile"
         elif skip_slow and stage.slow:
@@ -179,6 +202,7 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
             print(f"[{idx:>2}/{len(selected)}] {stage.name:<28} BLOCKED  {rec['reason']}")
             continue
 
+        rec["split_sha"] = split_sha
         cmd = _command(stage, profile, cfg_path, results_dir, seed, compare_cfg)
         rec["command"] = " ".join(f'"{c}"' if " " in c else c for c in cmd)
         log_path = os.path.join(log_dir, f"{STAGES.index(stage) + 1:02d}_{stage.name}.log")
@@ -224,7 +248,7 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
         "primase": profile["primase"], "run_tag": tag, "results_dir": base, "seed": seed,
         "started": datetime.datetime.fromtimestamp(t_run).isoformat(timespec="seconds"),
         "total_seconds": round(time.time() - t_run, 1),
-        "effective_config": cfg_path, "stages": records,
+        "effective_config": cfg_path, "stages": records, "split_sha": split_sha,
         "counts": {s: sum(1 for r in records if r.get("status") == s) for s in (OK, WARN, FAILED, SKIPPED, BLOCKED)},
     }
     if not dry_run:

@@ -46,6 +46,14 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true", help="print the commands without running them")
     parser.add_argument("--stop-on-fail", action="store_true", help="stop at the first failed stage")
     parser.add_argument("--list", action="store_true", help="list primases and stages, then exit")
+    parser.add_argument("--status", action="store_true",
+                        help="print what the results folder already holds and exit, without running anything")
+    parser.add_argument("--resume", action="store_true",
+                        help="run only what this results folder is still missing")
+    parser.add_argument("--redo", nargs="+", default=[], metavar="STAGE",
+                        help="with --resume: run these stages again even though they are done")
+    parser.add_argument("--redo-downstream", action="store_true",
+                        help="with --resume: also run again every stage that finished against a different split")
     args = parser.parse_args(argv)
 
     if args.list:
@@ -63,7 +71,9 @@ def main(argv=None):
     try:
         return runner.run(primase=args.primase, results_dir=args.results_dir, stage_names=args.stages,
                           start=args.start, until=args.until, skip=args.skip, skip_slow=args.skip_slow,
-                          seed=args.seed, dry_run=args.dry_run, stop_on_fail=args.stop_on_fail)
+                          seed=args.seed, dry_run=args.dry_run, stop_on_fail=args.stop_on_fail,
+                          resume=args.resume, redo=args.redo, redo_downstream=args.redo_downstream,
+                          status_only=args.status)
     except profiles.ProfileError as exc:
         print(f"ERROR: {exc}")
         return 2
