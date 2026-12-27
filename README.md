@@ -162,6 +162,35 @@ A full default run takes about 4.5 h; two stages account for most of it. Every r
 | changing the code | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) - architecture, where new analysis belongs, look-alike quantities |
 | running the optional analyses | [docs/OPTIONAL_INFRASTRUCTURE.md](docs/OPTIONAL_INFRASTRUCTURE.md) - genome scanning, MongoDB |
 | auditing a changed value | [docs/internal/SCIENTIFIC_CHANGELOG.md](docs/internal/SCIENTIFIC_CHANGELOG.md) - the internal audit record |
+| reading the research as a walkthrough | [notebooks/README.md](notebooks/README.md) - eight Jupyter notebooks, outputs saved, readable without running anything |
+
+## Research notebooks
+
+[`notebooks/`](notebooks/) holds a chronological walkthrough of the analysis: eight
+Jupyter notebooks that state a research question, call the project's own functions from
+`src/`, show the numbers and figures those calls produce, and interpret them with their
+limitations. **The outputs are saved in the notebooks**, so they can be read on GitHub
+without installing or running anything.
+
+| # | Notebook | Topic |
+|---|---|---|
+| 01 | [Data and Quality Control](notebooks/01_Data_and_Quality_Control.ipynb) | array composition, replicate aggregation, QC, the frozen split |
+| 02 | [T7 Positive Control](notebooks/02_T7_Positive_Control.ipynb) | recovering the known GTC recognition trinucleotide |
+| 03 | [Central GC Recognition](notebooks/03_Central_GC_Recognition.ipynb) | the strict GC step, the CG-only control, group statistics |
+| 04 | [GT and Flanking Context](notebooks/04_GT_and_Flanking_Context.ipynb) | four distinct GT quantities, non-monotonic flanking marginals |
+| 05 | [Features and Clustering](notebooks/05_Features_and_Clustering.ipynb) | 336 k-mer counts, ATGC ordering, k = 8, the label correction |
+| 06 | [Machine Learning](notebooks/06_Machine_Learning.ipynb) | cross-validation, four distinct refits, feature importance |
+| 07 | [Sequence Optimization](notebooks/07_Sequence_Optimization.ipynb) | steepest-ascent hill climbing, candidates, seed stability |
+| 08 | [Experimental Validation](notebooks/08_Experimental_Validation.ipynb) | the 12 prospectively designed templates, kept separate from the retrospective 59 genomic oligonucleotides, which the design did not produce |
+
+Every result is labelled **RECOMPUTED**, **ARCHIVE-VERIFIED** or **EXISTING FIGURE**, so
+a freshly computed number is never mistaken for an archived one. A missing artifact is
+reported rather than substituted. Notebooks 01, 03, 04 and 08 run on committed data
+alone; the rest read archived result trees via `PRIMASE_RESULTS` and `PRIMASE_RUNS`.
+
+Optional dependencies: `pip install -r requirements-notebooks.txt`. Reading them needs
+nothing. The notebooks add no scientific code: they call the same functions the pipeline
+does, and the reserved split is not opened by any of them.
 
 ## Data availability
 

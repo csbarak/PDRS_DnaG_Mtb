@@ -1,5 +1,9 @@
 # Scientific function reference
 
+For the same material as a narrative walkthrough with executed outputs, see
+[notebooks/README.md](../notebooks/README.md). The notebooks call the functions
+catalogued here and show what they return.
+
 Which function computes which reported result, where it lives, what it expects, and how
 to run it. Every entry was read off the implementation; nothing here is a proposed or
 planned API.

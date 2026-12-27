@@ -1,5 +1,9 @@
 # Reproducibility mapping
 
+Several of the values in this table are recomputed from committed data, and checked
+against the archived outputs, in the research notebooks:
+[notebooks/README.md](../notebooks/README.md).
+
 Every quantitative claim in the two manuscripts, traced to the function that computes it, the
 data it reads, the file it writes and the command that regenerates it.
 

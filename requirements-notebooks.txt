@@ -1,0 +1,16 @@
+# Optional dependencies for the research notebooks in notebooks/.
+#
+# These are NOT needed to run the pipeline or the test suite. requirements.txt covers
+# that, and this file deliberately does not change it. Install these only to re-execute
+# the notebooks; to read them, including their saved outputs, you need nothing at all.
+#
+#   pip install -r requirements-notebooks.txt
+
+jupyterlab>=4.0
+nbformat>=5.9
+nbconvert>=7.0
+ipykernel>=6.25
+
+# Used by notebooks/_nbsupport.py to downsample an oversized figure for embedding.
+# Without it the figure is embedded at full resolution; nothing breaks.
+Pillow>=10.0
