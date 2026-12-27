@@ -1,118 +1,86 @@
-# Primases-Project
+# DNA primase sequence recognition
 
-Bioinformatics pipeline for comparative analysis of DNA primase sequence recognition. Combines high-throughput protein binding microarray (PBM) data with machine learning (XGBoost, SHAP, MI) and greedy local search over sequence space to decode the DNA recognition preferences of bacterial DNA primases.
-
-Primary organism: *Mycobacterium tuberculosis* DnaG, with bacteriophage T7 as a
-pipeline-validation control (the pipeline recovers T7's known GTC recognition
-site from the data alone). Other primases (*S. aureus*, *Y. pestis*,
-*B. anthracis*, *F. tularensis*) have been run in the lab; their data is not in
-this repository yet.
-
-One command runs the whole analysis for one primase:
+How does a bacterial DNA primase choose where to start a primer? This repository holds the
+computational analysis behind that question for *Mycobacterium tuberculosis* DnaG: protein
+binding microarray measurements, the models trained on them, the sequences those models
+designed, and the bench experiments that tested the predictions.
 
 ```bash
 python run_pipeline.py --primase MT
 ```
 
-## Documentation
+## The question
 
-Start with the document that matches why you are here.
+DnaG primase must find a start site on single-stranded DNA. A short recognition
+trinucleotide is known to matter, but it does not explain which sites are actually used:
+identical trinucleotides behave very differently depending on what surrounds them.
 
-| If you are | Read | It gives you |
-|---|---|---|
-| **reviewing the science** | [docs/REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md) | the workflow, the principal findings with the function behind each, safe per-finding commands, and an honest reproducibility status |
-| **checking a specific number** | [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) | every quantitative claim traced to function, input, output, command and verification status |
-| **reproducing a figure or table** | [REPRODUCE.md](REPRODUCE.md) | figure-by-figure and table-by-table commands |
-| **following the pipeline** | [docs/PIPELINE.md](docs/PIPELINE.md) | all 29 stages in order, with inputs, outputs and expected results (generated from the stage definitions) |
-| **auditing a change in a reported value** | [docs/internal/SCIENTIFIC_CHANGELOG.md](docs/internal/SCIENTIFIC_CHANGELOG.md) | the internal audit record: what changed during manuscript preparation, and why |
-| **changing the code** | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | the mixin architecture, where new analysis belongs, the look-alike quantities that must not be conflated, and the known open issues |
+This analysis separates the two contributions and measures each one:
 
-The reserved test split is never evaluated by `run_pipeline.py`, and no reproduction step
-requires it. Validation R-squared is a selection-time figure, not an independent test score.
+- **The centre.** A 5'-GC-3' dinucleotide step in the central trinucleotide raises binding
+  by **11.3%** (p = 5.2e-24, Cohen's d = 0.26). A CG-only centre, the internal control, is
+  **null** (+0.3%, p = 0.757), so the effect belongs to the GC step and not to G and C
+  merely being adjacent. Enrichment, not a requirement: GC is not obligatory.
+- **The flanks.** GT-rich flanking context amplifies binding across roughly a 5-fold range,
+  independently of and additively with the centre signal.
 
-## Installation
+![GC step, CG-only control and all other centers](docs/img/pipeline/synthesis_1.jpg)
 
-Requires Python 3.10.
+*GC step, CG-only control and all other centres. M. tuberculosis DnaG, full run of
+2026-12-20.*
 
-```bash
-git clone https://github.com/galeng1/Primases-Project.git
-cd Primases-Project
-pip install -r requirements.txt
+*M. tuberculosis* DnaG is the subject. Bacteriophage **T7 is the positive control**: the
+pipeline recovers T7's known GTC recognition site from the data alone, without being told
+to look for it.
+
+## The data
+
+Protein binding microarray, *M. tuberculosis* DnaG at 5 µM, three PMT gains (500, 600, 700
+nm), scanned as GenePix `.gpr`.
+
+| | |
+|---|---|
+| Raw spots per array | 180,880 |
+| Designed library | 175,104 (29,184 unique probes x 6 replicates) |
+| After replicate aggregation | 29,184 |
+| After quality control | **25,169** |
+| Frozen split (train / validation / reserved) | **15,102 / 5,034 / 5,033** |
+
+Each probe is a 30-mer: 15 nt of 5' flank, a 3 nt centre, 12 nt of 3' flank. The library is
+asymmetric by design, so a 5'/3' difference in the results is confounded with the design
+and does not establish a reading direction.
+
+The three PMT gains are **separate measurement conditions, not replicates**, and are never
+pooled.
+
+## The workflow
+
+```mermaid
+flowchart TD
+    A["Raw GenePix array<br/>180,880 spots"] --> B["qc<br/>corners, controls, saturation,<br/>replicate aggregation, outlier filtering"]
+    B --> C["split<br/>deterministic 3:1:1 by rank<br/>15,102 / 5,034 / 5,033"]
+    C --> D["eda · stats · deep_eda · robust_centers<br/>composition, per-centre statistics,<br/>enrichment with BH correction"]
+    C --> E["features and clusters<br/>k-mer counts, stacking descriptors,<br/>MinMaxScaler to KMeans k=8"]
+    D --> F["models<br/>XGBoost, locked hyperparameters, seed 42<br/>validation R2 0.7240"]
+    E --> F
+    E --> G["cluster-specific models<br/>one model per cluster"]
+    F --> H["synthesis · center_validation<br/>the two-signal result"]
+    G --> H
+    H --> I["generate_seq<br/>model-guided greedy optimisation<br/>over sequence space"]
+    I --> J["experimental_validation<br/>12 designed templates, primer extension<br/>Spearman rho +0.622, p 0.031"]
+    I --> K["candidate_comparison<br/>59 genomic oligonucleotides<br/>Mann-Whitney p 0.0096"]
+
+    L["reserved split<br/>5,033 probes"]:::sealed
+    classDef sealed fill:#fff,stroke:#c00,stroke-dasharray:4 3,color:#c00
 ```
 
-All dependencies are pinned to the versions used to produce the manuscript figures. Different versions may shift numeric outputs even with the same random seed.
+The **reserved split is sealed**: no stage of this workflow opens, inspects or evaluates it.
+Reported model performance is **validation** performance, a selection-time figure, and is
+never described as independent test performance.
 
-## Quickstart
-
-Run the whole analysis for one primase, from the raw array file to the last figure:
-
-```bash
-python run_pipeline.py --primase MT               # everything (about 4.7 h; two stages take most of it)
-python run_pipeline.py --primase MT --skip-slow   # about 50 min, without the two long stages
-python run_pipeline.py --primase MT --status      # what this results folder already holds
-python run_pipeline.py --primase MT --resume      # run only what is still missing
-python run_pipeline.py --primase MT --dry-run     # show what would run
-python run_pipeline.py --list                     # available primases and stages
-```
-
-Each primase is described by one file in `config/primases/`. The stages, their
-order, their prerequisites and the files each one must produce are listed in
-[`docs/PIPELINE.md`](docs/PIPELINE.md). Every run writes a report
-(`<results>/<dataset>_train_data/_pipeline/RUN_REPORT.md`) and one log per stage.
-
-A single flow can still be run directly:
-
-```bash
-python mainClass.py --flow eda --config config/DNASequenceAnalysisConfiguration.yaml
-python mainClass.py --flow eda stats baseline_comp_withCV --seed 42
-python mainClass.py --flow eda --config config/T7_700_new_config.yaml
-```
-
-## Reproducibility
-
-What reproduces, and how closely:
-
-- **Deterministic steps** (QC, the train/validation/test split, EDA statistics,
-  the GC-step statistic, clustering, the bench-validation statistics) reproduce
-  the reported numbers exactly.
-- **Seeded models** (XGBoost with the locked hyperparameters, seed 42) reproduce
-  on the same library versions (`requirements.txt`). A few baseline rows of
-  the model table differ from the reported values in the third decimal.
-- **Corrected since the thesis:** the per-cluster validation R2 values and the
-  cluster-intervention deltas were originally computed with outdated validation
-  cluster labels. The pipeline now derives the labels from the saved clustering,
-  so these numbers differ from the reported ones (the overall R2 does not).
-  `python -m tests.thesis_report` lists every such difference.
-- **Not reproducible by construction:** the original Optuna hyperparameter search
-  was run without a fixed seed, so the search itself cannot be replayed. Its
-  result is stored as the locked parameters (`LOCKED_XGB_PARAMS` in
-  `src/utils.py`), which is what every flow uses. Sequence optimization on a
-  GPU also varies slightly between runs.
-
-**Verified on 2026-12-21.** The branch was cloned from GitHub into an empty
-directory and run with `--skip-slow`: 24 stages finished OK, `qc` and `split`
-reported `NOT VERIFIED` because the raw array file is not in git, nothing
-failed, and all 68 comparable numbers were identical to the run in the original
-working copy. The genome-stage outputs were byte-identical.
-
-Check a finished run against the numbers in the thesis:
-
-```bash
-python -m tests.thesis_report --results results
-PRIMASE_RESULTS=results pytest tests
-```
-
-**The held-out test split is not touched by `run_pipeline.py`.** The final model
-is checked on the validation split only (`final_test --val-only`).
-
-## What a run produces
-
-Every stage, what it does, which files to open afterwards and what a healthy
-run looks like, with figures from a full run, is in
-[`docs/PIPELINE.md`](docs/PIPELINE.md). That document is generated from the
-code, so it cannot drift from what actually runs.
-
-Short version of the 28 stages:
+The default workflow is **26 stages** in 7 groups. [`docs/PIPELINE.md`](docs/PIPELINE.md)
+lists every one with its inputs, outputs and expected result, and is generated from the
+stage definitions so it cannot drift from what runs.
 
 | Group | Stages |
 |---|---|
@@ -120,104 +88,128 @@ Short version of the 28 stages:
 | What the data looks like | `eda`, `stats`, `deep_eda`, `robust_centers` |
 | Features and clusters | `baseline_comp_withCV`, `enhanced_best`, `pca_clustering`, `cluster_viz` |
 | Models | `model_comparison`, `final_test_val`, `advanced_eda`, `feature_reduction`, `shape_eda`, `shape_model` |
-| Do the clusters matter? | `cluster_diagnostics`, `improved_cluster`, `cluster_weighted`, `cluster_id_onehot`, `cluster_id_ordinal` |
+| Do the clusters matter for prediction? | `cluster_diagnostics`, `improved_cluster`, `cluster_weighted`, `cluster_id_onehot`, `cluster_id_ordinal` |
 | The two-signal model | `synthesis`, `center_validation` |
 | Sequence design and bench validation | `generate_seq`, `experimental_validation`, `candidate_comparison` |
-| Genome | `kmer_genome_distribution`, `genome_recognition_frequency` |
 
-A single flow can also be run on its own with `mainClass.py --flow <name>`.
-`mainClass.py` accepts a few further flows that are not part of the unified run
-(earlier experiments and the one-time test evaluation); they are listed at the
-end of `docs/PIPELINE.md`.
+Three further stages are **optional**: whole-genome scanning and a MongoDB export. They
+reproduce no reported result, are left out of a default run, and are documented in
+[`docs/OPTIONAL_INFRASTRUCTURE.md`](docs/OPTIONAL_INFRASTRUCTURE.md).
 
-## Pulling an array from MongoDB
+## Sequence design
 
-The lab keeps every scanned spot of every array in MongoDB
-(`scripts/import_data_to_db.py`). No stage reads that database directly: a
-result that depends on the state of a live database cannot be regenerated
-later. The optional `db_export` stage is the bridge. Give a primase profile a
-`source.mongo` section (there is a commented example in
-`config/primases/MT.yaml`), and the stage runs one query, writes the answer as
-a GenePix file, and records the query, the server, the document count and the
-SHA-256 of what it wrote. Everything after it reads that file.
+The designed sequences come from **steepest-ascent hill climbing against the frozen
+model**, not from reinforcement learning. Every single-nucleotide neighbour of the free
+positions is enumerated (27 free positions x 3 substitutions = 81, with the centre fixed),
+scored, and the best taken only if it strictly improves; the search stops at a local
+optimum. The historical names `simple_rl` and `RL_Median` are kept so archived output
+stays readable.
+
+Twelve designed templates were synthesised and tested by primer extension. Predicted
+binding and measured activity correlate at **Spearman rho = +0.622, p = 0.031**
+(permutation p = 0.034, bootstrap 95% CI [-0.004, +0.936]). With 12 templates that
+interval is wide, and the result is stated with the interval rather than without it.
+
+## Installation
+
+Python 3.10.
 
 ```bash
-pip install pymongo                                   # optional dependency
-export PRIMASE_MONGO_URI='mongodb://user:pass@host:27017'
-python run_pipeline.py --primase MT --stages db_export qc split
+git clone https://github.com/galeng1/Primases-Project.git
+cd Primases-Project
+pip install -r requirements.txt
 ```
 
-Credentials are read from the environment variable the profile names; they are
-never written into the profile, the report or the log.
+Versions are pinned to those used for the manuscript figures; other versions can shift
+numeric output even with the same seed. No database and no `pymongo` are needed.
 
-## Data
+## Reproducing a result
 
-Train, validation and test splits, QC outputs and the bench-validation files
-live under `data/`. Only the two primases of the manuscript, *M. tuberculosis*
-and the T7 control, are tracked in git; data of the other primases that have
-been run in the lab stay local until they are published. Large raw array files
-(`*_gpr_files/`) are never tracked, so a clone can run every stage except `qc`,
-which reports `NOT VERIFIED` and lets the run continue on the committed splits.
+```bash
+python run_pipeline.py --primase MT --status      # what this results folder holds
+python run_pipeline.py --primase MT --resume      # run only what is missing
+python run_pipeline.py --primase MT --skip-slow   # about 41 min, without the two long stages
+python run_pipeline.py --primase MT --dry-run     # show what would run
 
-**The split is frozen.** `data/primase_MT_500_{train,val,test}_data.csv` is the
-exact split the thesis used. The `split` stage regenerates it from the raw array
-file and compares, but never rewrites it.
-
-## Configuration
-
-Two levels:
-
-- `config/primases/<NAME>.yaml` - one file per primase: raw array file, sequence
-  list, QC thresholds, bench-data inputs, which stages to skip. This is what
-  `run_pipeline.py --primase` reads, and adding a primase means adding one of
-  these (see the last section of `docs/PIPELINE.md`).
-- `config/DNASequenceAnalysisConfiguration.yaml` and
-  `config/T7_700_new_config.yaml` - the analysis settings (feature engineering,
-  model and flow parameters) that the profile points at and that
-  `mainClass.py --config` takes directly.
-
-## Repository layout
-
+python -m tests.thesis_report --results <results-dir>   # run vs the reported numbers
+PRIMASE_RESULTS=<results-dir> pytest tests
 ```
-run_pipeline.py              One command per primase: runs every stage in order
-mainClass.py                 Dispatches a single --flow to manager methods
-src/
-  pipeline/                  The unified run: stage list, primase profiles,
-                             preprocessing stages, runner, doc generator
-  core/
-    PrimaseDataWorkflow.py   Manager class; the flows live in the mixins below
-    workflows/               eda_, feature_, model_, sequence_, validation_,
-                             genome_frequency_workflows.py
-  preprocessing/             Array QC, feature engineering, correlation filtering
-  modeling/                  XGBoost training, cluster-aware models, sequence design
-  analysis/                  EDA, statistical tests, PCA, plotting
-  utils.py                   Seeds, the locked XGBoost parameters, plot style
-config/                      Analysis configs; config/primases/ one profile per primase
-tests/                       Unit tests and the thesis-number regression
-scripts/                     Stand-alone figure and helper scripts
-data/                        Splits, QC outputs, bench-validation data
-docs/                        PIPELINE.md and its figures
-results/                     Analysis outputs (created at runtime)
-```
+
+A full default run takes about 4.5 h; two stages account for most of it. Every run writes
+`<results>/<dataset>_train_data/_pipeline/RUN_REPORT.md` and one log per stage.
 
 ## Documentation
 
-- [`docs/PIPELINE.md`](docs/PIPELINE.md) - how to run it, what every stage does,
-  what to expect, with figures. Start here.
-- [`REPRODUCE.md`](REPRODUCE.md) - which stage produces which figure and table of
-  the manuscript.
+| If you are | Read |
+|---|---|
+| reviewing the science | [docs/REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md) - workflow, principal findings, per-finding commands, honest reproducibility status |
+| looking for the code behind a result | [docs/FUNCTION_REFERENCE.md](docs/FUNCTION_REFERENCE.md) - 21 topics, each function with its inputs, assumptions and command |
+| checking a specific number | [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) - every claim traced to function, input, output, command, verification status |
+| reproducing a figure or table | [REPRODUCE.md](REPRODUCE.md) - figure by figure, table by table |
+| following the pipeline | [docs/PIPELINE.md](docs/PIPELINE.md) - every stage, generated from the code |
+| changing the code | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) - architecture, where new analysis belongs, look-alike quantities |
+| running the optional analyses | [docs/OPTIONAL_INFRASTRUCTURE.md](docs/OPTIONAL_INFRASTRUCTURE.md) - genome scanning, MongoDB |
+| auditing a changed value | [docs/internal/SCIENTIFIC_CHANGELOG.md](docs/internal/SCIENTIFIC_CHANGELOG.md) - the internal audit record |
+
+## Data availability
+
+Tracked here: the frozen splits, quality-control outputs and bench-validation files for
+*M. tuberculosis* and the T7 control, under `data/`.
+
+Not tracked: raw array files (`data/*_gpr_files/`, about 1.9 GB) and the data of other
+primases run in the lab (*S. aureus*, *Y. pestis*, *B. anthracis*, *F. tularensis*,
+*M. smegmatis*, *E. coli*, *V. cholerae*), which stay local until published. Raw arrays are
+available from the authors on request.
+
+A clone therefore runs every stage except `qc` and `split`, which report `NOT VERIFIED` and
+let the run continue from the committed splits. Point the pipeline at raw data you hold
+locally through the primase profile or an environment variable; no absolute path is
+committed.
+
+**The split is frozen.** `data/primase_MT_500_{train,val,test}_data.csv` is the exact split
+behind every reported number. The `split` stage regenerates and compares it, and never
+rewrites it.
+
+## Reproducibility, honestly
+
+- **Deterministic steps** - quality control, the split, EDA statistics, the GC-step
+  statistic, clustering, the bench-validation statistics - reproduce the reported numbers
+  exactly.
+- **Seeded models** reproduce on the pinned library versions. A few baseline rows of the
+  model table differ in the third decimal.
+- **The Optuna search cannot be replayed.** It was originally run without a fixed seed. Its
+  outcome is stored as locked parameters (`LOCKED_XGB_PARAMS` in `src/utils.py`), which is
+  what every flow uses, so the *fit* reproduces even though the *search* does not.
+- **One historical value is not fully explained.** A cluster-specific validation R² of
+  0.045 in an early run has not been reproduced. The defect behind it is understood and
+  fixed: validation cluster labels had gone stale. With the correct labels the figure is
+  0.7166, a complete historical run gives 0.7095, and the thesis reports 0.703. The
+  residual gap is recorded rather than explained away. See
+  [docs/CLUSTER_LABEL_VERIFICATION.md](docs/CLUSTER_LABEL_VERIFICATION.md).
+- **From-raw reproduction needs the raw arrays**, which are not in this repository. With a
+  clone alone, `qc` and `split` verify against the committed splits instead of rebuilding
+  from the instrument files.
+- **Validation R² is not test performance.** The reserved split is sealed; `run_final_test`
+  refuses to evaluate it unless explicitly unsealed with an environment variable.
+
+`python -m tests.thesis_report` lists every difference between a finished run and the
+reported numbers, including those described above.
 
 ## Tests
 
 ```bash
-pytest tests/test_pipeline_unit.py          # fast, no run needed
-PRIMASE_RESULTS=<results-dir> pytest tests   # also checks the numbers of a finished run
-python -m tests.thesis_report --results <results-dir>
+pytest tests/test_pipeline_unit.py                      # fast, no run needed
+PRIMASE_RESULTS=<results-dir> pytest tests              # also checks a finished run
 ```
 
-The unit tests also fail if a stage is added without documenting it, or if
-`docs/PIPELINE.md` is out of date.
+The suite fails if a stage is added without documentation, if `docs/PIPELINE.md` is stale,
+if the function reference cites something that no longer exists, if a genome or database
+stage reappears in the default workflow, or if the reserved split is opened.
 
 ## Citation
 
-Manuscript in preparation. Update with citation once accepted.
+Manuscript in preparation. This section will carry the citation once it is accepted.
+
+## License
+
+See [LICENSE](LICENSE).
