@@ -218,3 +218,114 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ---------------------------------------------------------------------------
+# Families defined by scientific question
+#
+# The default grouping above takes one file to be one family. That is a
+# structural convention, not a scientific one. The grouping below instead
+# collects the tests that answer a single question, which is what the error
+# rate should be controlled over. It is stricter wherever a question spans
+# several files.
+#
+# Each entry maps a family name to the result files it draws its tests from,
+# relative to the run directory. A file listed nowhere keeps its own name as
+# its family, so nothing is silently dropped.
+# ---------------------------------------------------------------------------
+
+SCIENTIFIC_FAMILIES = {
+    # One question: which central trinucleotides are preferred?
+    "centre_scan": [
+        "eda/gt_enrichment/stratified_middle3_tests.csv",
+    ],
+    # One question: which compositional features distinguish strong binders?
+    "composition_enrichment": [
+        "statistical_tests/nucleotide_enrichment_test.csv",
+        "statistical_tests/dinucleotide_enrichment_test.csv",
+        "statistical_tests/motif_presence_enrichment_test.csv",
+        "eda/nucleotide_high_vs_low_comparison.csv",
+        "eda/gt_enrichment/summary_GT_vs_AG.csv",
+    ],
+    # One question per k: which k-mers mark cluster identity? The claim is
+    # about the clusters as a set, so the eight clusters are pooled.
+    "cluster_kmer_k2": [f"cluster_analysis/cluster_{i}_kmer2_enrichment.csv" for i in range(8)],
+    "cluster_kmer_k3": [f"cluster_analysis/cluster_{i}_kmer3_enrichment.csv" for i in range(8)],
+    "cluster_kmer_k4": [f"cluster_analysis/cluster_{i}_kmer4_enrichment.csv" for i in range(8)],
+    # One question: do the designed centres explain the measured panel?
+    "designed_centre_panel": [
+        "experimental_validation/per_center_enrichment.csv",
+    ],
+    # One question, two pre-specified contrasts against the same comparator.
+    "centre_step_contrasts": [
+        "synthesis_analysis/gc_step_statistics.csv",
+    ],
+}
+
+
+def run_by_family(results_dir, families=None, method="bh", alpha=DEFAULT_ALPHA,
+                  write=False, q_col=Q_COLUMN, flag_col=FLAG_COLUMN):
+    """Correct by scientific family rather than by file.
+
+    Tests are pooled across the files of a family, adjusted together, and the
+    adjusted values written back to the file each test came from. A file in no
+    family forms a family of its own.
+    """
+    if not os.path.isdir(results_dir):
+        raise FileNotFoundError(f"no such results directory: {results_dir}")
+    families = SCIENTIFIC_FAMILIES if families is None else families
+
+    tables = find_test_tables(results_dir)
+    rel = {os.path.relpath(p, results_dir).replace(os.sep, "/"): p for p in tables}
+
+    assigned = {}
+    for fam, members in families.items():
+        for m in members:
+            if m in rel:
+                assigned[m] = fam
+    for name in rel:
+        assigned.setdefault(name, name)
+
+    grouped = {}
+    for name, fam in assigned.items():
+        grouped.setdefault(fam, []).append(name)
+
+    rows = []
+    for fam in sorted(grouped):
+        members = sorted(grouped[fam])
+        frames = {m: pd.read_csv(rel[m]) for m in members}
+        pooled, origin = [], []
+        for m, df in frames.items():
+            p = pd.to_numeric(df[P_COLUMN], errors="coerce")
+            for idx, val in p.items():
+                if pd.notna(val):
+                    pooled.append(val)
+                    origin.append((m, idx))
+        if not pooled:
+            continue
+        q = adjust(pooled, method=method)
+        for (m, idx), qv in zip(origin, q):
+            df = frames[m]
+            if q_col not in df.columns:
+                df[q_col] = np.nan
+                df[flag_col] = pd.NA
+            df.at[idx, q_col] = qv
+            df.at[idx, flag_col] = bool(qv <= alpha)
+        p_arr = np.asarray(pooled)
+        rows.append({
+            "family": fam,
+            "files": len(members),
+            "n_tests": int(p_arr.size),
+            "n_p_below_alpha": int((p_arr <= alpha).sum()),
+            "n_q_below_alpha": int((q <= alpha).sum()),
+            "min_p": float(p_arr.min()),
+            "min_q": float(q.min()),
+        })
+        if write:
+            for m, df in frames.items():
+                df.to_csv(rel[m], index=False)
+
+    summary = pd.DataFrame(rows)
+    if write and not summary.empty:
+        summary.to_csv(os.path.join(results_dir, SUMMARY_NAME), index=False)
+    return summary

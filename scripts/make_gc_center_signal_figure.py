@@ -129,7 +129,7 @@ def main():
 
     txt = (f"GC step vs neither:  $\\Delta$ = {delta_gc:+.3f} ({pct_gc:+.1f}%)\n"
            f"CG step vs neither:  $\\Delta$ = {delta_cg:+.3f} ({pct_cg:+.1f}%), n.s.\n"
-           f"Same base composition, different stacking geometry")
+           f"GC and CG centres share the same base composition")
     ax.text(0.975, 0.035, txt, transform=ax.transAxes, fontsize=8.6,
             va="bottom", ha="right",
             bbox=dict(boxstyle="round", facecolor="#fffbe6", edgecolor="#d9c98a"))

@@ -56,7 +56,8 @@ worst4 = long_k[10:14]
 top8_mean, worst4_mean = top8.mean(), worst4.mean()
 ratio = top8_mean / worst4_mean
 # one-sided: directional hypothesis (predicted Top 8 > predicted Worst 4)
-_, mwu_p = mannwhitneyu(top8, worst4, alternative="greater")
+_, mwu_p = mannwhitneyu(top8, worst4, alternative="two-sided")
+_, mwu_p_one = mannwhitneyu(top8, worst4, alternative="greater")
 
 # panel C: predicted RL score per template (TOP -> RL_Median, WORST -> Predicted_Score)
 c = pd.read_csv(CAND)
@@ -68,7 +69,7 @@ rho, sp_p = spearmanr(xc, yc)
 
 print(f"Top 8 mean = {top8_mean*1000:,.0f} AU ({top8_mean:.0f}k)")
 print(f"Worst 4 mean = {worst4_mean*1000:,.0f} AU ({worst4_mean:.0f}k)")
-print(f"ratio = {ratio:.2f}x | Mann-Whitney p = {mwu_p:.3f} | Spearman rho = {rho:+.2f} p = {sp_p:.3f}")
+print(f"ratio = {ratio:.2f}x | MWU two-sided p = {mwu_p:.3f} (one-sided {mwu_p_one:.3f}) | Spearman rho = {rho:+.2f} p = {sp_p:.3f}")
 
 # ---- figure ----
 fig = plt.figure(figsize=(16, 6.05), dpi=165)
@@ -92,7 +93,7 @@ for s in ("top", "right"): axB.spines[s].set_visible(False)
 axB.text(0.5, 0.94, f"{ratio:.1f}× higher in Top 8", transform=axB.transAxes, ha="center",
          fontsize=20, fontweight="bold", color=INK)
 axB.plot([0.30, 0.70], [0.887, 0.887], transform=axB.transAxes, color=INK, lw=2)
-axB.text(0.5, 0.85, f"(Mann-Whitney  p = {mwu_p:.3f})", transform=axB.transAxes, ha="center",
+axB.text(0.5, 0.85, f"(Mann-Whitney two-sided  p = {mwu_p:.3f})", transform=axB.transAxes, ha="center",
          fontsize=14, fontweight="bold", color=INK)
 # mean lines (each spans only its own group -> no cross-panel overflow)
 axB.hlines(top8_mean, 1.5, 9.5, color=TEAL, ls="--", lw=2.4)
@@ -124,7 +125,7 @@ for xi, yi, lab in zip(xc, yc, ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", 
     axC.annotate(lab, (xi, yi), textcoords="offset points", xytext=off[lab], fontsize=10, color=col, fontweight="bold")
 m, b = np.polyfit(xc, yc, 1)
 xs = np.linspace(0.2, 0.8, 50); axC.plot(xs, m * xs + b, "--", color="#999999", lw=1.8, zorder=1)
-axC.set_xlim(0.2, 0.8); axC.set_xlabel("Predicted RL Median binding score", fontsize=13)
+axC.set_xlim(0.2, 0.8); axC.set_xlabel("Predicted binding score", fontsize=13)
 axC.set_ylabel("Long-product intensity (k a.u.)", fontsize=13)
 axC.set_title("Model prediction vs gel quantification", fontsize=15, fontweight="bold", color=INK, pad=10)
 axC.grid(True, color=GRID, linewidth=0.8); axC.set_axisbelow(True)

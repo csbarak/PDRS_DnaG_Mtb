@@ -174,3 +174,58 @@ def test_the_cli_exits_two_on_a_bad_directory(tmp_path, capsys):
     code = mt.main(["--results-dir", str(tmp_path / "nope")])
     assert code == 2
     assert "ERROR" in capsys.readouterr().out
+
+
+# ------------------------------------------------- families by scientific question
+
+@pytest.fixture
+def family_dir(tmp_path):
+    a = tmp_path / "scanA"
+    a.mkdir()
+    pd.DataFrame({"k": ["x", "y"], "p_value": [0.01, 0.04]}).to_csv(a / "one.csv", index=False)
+    pd.DataFrame({"k": ["z", "w"], "p_value": [0.02, 0.9]}).to_csv(a / "two.csv", index=False)
+    b = tmp_path / "other"
+    b.mkdir()
+    pd.DataFrame({"k": ["q"], "p_value": [0.03]}).to_csv(b / "alone.csv", index=False)
+    return tmp_path
+
+
+FAMS = {"pooled": ["scanA/one.csv", "scanA/two.csv"]}
+
+
+def test_pooling_uses_the_combined_test_count(family_dir):
+    s = mt.run_by_family(str(family_dir), families=FAMS)
+    pooled = s[s.family == "pooled"].iloc[0]
+    assert pooled["n_tests"] == 4
+    assert pooled["files"] == 2
+    # 4 tests, not 2 per file: 0.01*4/1 = 0.04 is the smallest adjusted value
+    assert pooled["min_q"] == pytest.approx(0.04)
+
+
+def test_a_file_in_no_family_stands_alone(family_dir):
+    s = mt.run_by_family(str(family_dir), families=FAMS)
+    solo = s[s.family == "other/alone.csv"].iloc[0]
+    assert solo["n_tests"] == 1
+    assert solo["min_q"] == pytest.approx(0.03)
+
+
+def test_pooling_is_at_least_as_strict_as_per_file(family_dir):
+    per_file = mt.run(str(family_dir))
+    pooled = mt.run_by_family(str(family_dir), families=FAMS)
+    assert pooled["n_q_below_alpha"].sum() <= per_file["n_q_below_alpha"].sum()
+
+
+def test_family_write_puts_values_back_in_each_source_file(family_dir):
+    mt.run_by_family(str(family_dir), families=FAMS, write=True)
+    one = pd.read_csv(family_dir / "scanA" / "one.csv")
+    two = pd.read_csv(family_dir / "scanA" / "two.csv")
+    assert "q_value" in one.columns and "q_value" in two.columns
+    assert one["q_value"].iloc[0] == pytest.approx(0.04)
+    # 0.02 ranked second of four: 0.02 * 4 / 2 = 0.04
+    assert two["q_value"].iloc[0] == pytest.approx(0.04)
+
+
+def test_the_declared_families_name_real_result_files():
+    members = [m for v in mt.SCIENTIFIC_FAMILIES.values() for m in v]
+    assert len(members) == len(set(members)), "a file appears in two families"
+    assert all(m.endswith(".csv") for m in members)
