@@ -131,3 +131,63 @@ def test_0_724_is_the_baseline_and_the_gain_is_small():
     assert augmented - baseline < 0.01, (
         "a gain this size does not support describing the augmentation as a large improvement"
     )
+
+
+# --------------------------------------------------------------------------------------
+# The four validation R-squared values are DIFFERENT refits, not rounding variants.
+# --------------------------------------------------------------------------------------
+
+VAL_SANITY = os.path.join(REPO, "results", "primase_MT_500_train_data", "final_test",
+                          "val_sanity_summary.csv")
+SHAPE_SUMMARY = os.path.join(SHAPE, "summary.csv")
+SELECTION = os.path.join(REPO, "results", "primase_MT_500_train_data",
+                         "improved_cluster_training", "feature_selection_comparison.csv")
+
+
+@pytest.mark.skipif(not os.path.exists(SHAPE_SUMMARY), reason="shape summary absent")
+def test_shape_summary_states_the_feature_arithmetic_itself():
+    """The pipeline's own output records 330 / 45 / 43 / 372, independent of my arithmetic."""
+    d = pd.read_csv(SHAPE_SUMMARY).iloc[0]
+    assert int(d["baseline_features"]) == N_BASELINE
+    assert int(d["shape_features_computed"]) == N_SHAPE_BLOCK
+    assert int(d["shape_features_kept"]) == 43
+    assert int(d["total_augmented_features"]) == N_AUGMENTED
+    assert float(d["baseline_val_r2"]) == pytest.approx(0.7247, abs=5e-4)
+    assert float(d["augmented_val_r2"]) == pytest.approx(0.7304, abs=5e-4)
+    assert float(d["delta_r2"]) == pytest.approx(0.0057, abs=5e-4)
+
+
+@pytest.mark.skipif(not os.path.exists(VAL_SANITY), reason="val sanity summary absent")
+def test_0_7240_is_a_270_feature_refit_not_a_rounding_of_0_7247():
+    """The clearest evidence that these are separate calculations: different feature counts."""
+    d = pd.read_csv(VAL_SANITY).iloc[0]
+    assert float(d["val_r2"]) == pytest.approx(0.7240, abs=5e-5)
+    assert int(d["n_features"]) == 270, (
+        "0.7240 comes from a 270-feature fit with the locked hyperparameters; if this count "
+        "changes, the mapping in docs/REPRODUCIBILITY.md needs updating with it"
+    )
+    assert int(d["n_train"]) == 15_102 and int(d["n_val"]) == N_VALIDATION
+    assert float(d["cv_r2"]) == pytest.approx(0.7103, abs=5e-4)
+
+
+@pytest.mark.skipif(
+    not (os.path.exists(VAL_SANITY) and os.path.exists(SHAPE_SUMMARY)),
+    reason="both summaries needed",
+)
+def test_the_two_baseline_figures_are_genuinely_different_fits():
+    sanity = pd.read_csv(VAL_SANITY).iloc[0]
+    shape = pd.read_csv(SHAPE_SUMMARY).iloc[0]
+    assert int(sanity["n_features"]) != int(shape["baseline_features"]), (
+        "0.7240 and 0.7247 would now be the same feature set, so the claim that they are "
+        "separate refits no longer holds"
+    )
+    assert float(sanity["val_r2"]) != float(shape["baseline_val_r2"])
+
+
+@pytest.mark.skipif(not os.path.exists(SELECTION), reason="selection comparison absent")
+def test_the_global_model_reaches_0_723_at_330_features():
+    d = pd.read_csv(SELECTION)
+    row = d[(d["model"] == "XGB_Global") & (d["features"] == "all_330")]
+    assert len(row) == 1
+    assert float(row["val_r2"].iloc[0]) == pytest.approx(0.7230, abs=5e-4)
+    assert int(row["n_features"].iloc[0]) == N_BASELINE

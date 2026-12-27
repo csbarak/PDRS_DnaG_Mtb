@@ -95,6 +95,25 @@ Verified feature by feature against `X_train_augmented.csv` and
 one of the drops to the augmented block. The catalog's 381 is the designed count before the
 baseline's own filtering.
 
+**Four DISTINCT refits, not rounding variants of one.** Each uses a different feature set
+and/or different hyperparameters, so the values must not be interchanged:
+
+| Validation R² | Features | Model / flow | Source file |
+|---|---|---|---|
+| 0.7230 | 330 | `XGB_Global`, `all_330`, MI+SHAP consensus ranking | `improved_cluster_training/feature_selection_comparison.csv` |
+| **0.7240** | **270** | locked Optuna params, validation sanity check | `final_test/val_sanity_summary.csv` |
+| **0.7247** | **330** | shape-augmented comparison, BASELINE arm | `shape_augmented_model/summary.csv` |
+| **0.7304** | **372** | shape-augmented comparison, AUGMENTED arm | `shape_augmented_model/summary.csv` |
+
+0.7240 and 0.7247 are the pair most often conflated, and they are not the same calculation:
+the first fits **270** features with the locked hyperparameters (train R² 0.9515, CV R²
+0.7103 ± 0.0051), the second fits **330** as the comparison baseline (CV R² 0.7110). Treating
+either as a rounding of the other misstates which model is being discussed.
+
+`shape_augmented_model/summary.csv` also confirms the feature arithmetic from the pipeline's
+own output: `baseline_features` 330, `shape_features_computed` 45, `shape_features_kept` 43,
+`total_augmented_features` 372, `delta_r2` 0.005718.
+
 **Two cautions.**
 
 1. **0.724 is the baseline, not the augmented model.** Quoting it as the augmented score
