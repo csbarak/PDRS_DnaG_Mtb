@@ -134,7 +134,7 @@ selection. Neither is an independent test score, and neither may be described as
 | # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
 |---|---|---|---|---|---|---|---|
 | 3.1 | +11.3%, p = 5.2e-24, d = 0.26 | strict 5'-GC-3' centres vs centres with neither step | `_gc_step_three_group_statistics` (`src/core/workflows/eda_workflows.py:2310`) | train split | `synthesis_analysis/` | `--stages synthesis` | yes, p = 5.16e-24 |
-| 3.2 | null | CG-only centres vs neither (+0.3%, p = 0.757) | same | same | same | `--stages synthesis` | yes |
+| 3.2 | no significant difference detected | CG-only centres vs neither (+0.3%, p = 0.757) | same | same | same | `--stages synthesis` | yes |
 | 3.3 | +6.4% | pooled GC-**or**-CG vs neither | same | same | same | `--stages synthesis` | yes |
 
 **Group definitions.** Strict 5'-GC-3' = 8 trinucleotides (GCA, GCC, GCG, GCT, AGC, CGC, GGC,
@@ -316,7 +316,7 @@ supplementary documents.
 | Designed-library decomposition incl. the 720 | no | no | no | no | 1 (new; see 10.1) |
 | Deterministic split 15,102 / 5,034 / 5,033 | yes | yes | yes | yes | 1 |
 | Strict GC step +11.3%, p = 5.2e-24, d = 0.26 | yes | yes | yes | yes | 2 |
-| CG-only null control | yes | yes | yes | yes | 2 |
+| CG-only internal control (no significant difference detected) | yes | yes | yes | yes | 2 |
 | Whole-probe GT frequency r = 0.52 | yes | yes | yes | yes | 3 |
 | Flanking G+T, non-monotonic, ratio 4.84 | yes | yes | yes | yes | 3 |
 | Validation R² 0.7247 (330 features) | yes | yes | yes | yes | 4 |

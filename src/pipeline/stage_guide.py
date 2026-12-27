@@ -20,7 +20,7 @@ GROUPS = [
     ("5. Do the clusters matter for prediction?", ["cluster_diagnostics", "improved_cluster", "cluster_weighted",
                                                     "cluster_id_onehot", "cluster_id_ordinal"]),
     ("6. The two-signal model", ["synthesis", "center_validation"]),
-    ("7. Sequence design and bench validation", ["generate_seq", "experimental_validation",
+    ("7. Sequence design and bench experiments", ["generate_seq", "experimental_validation",
                                                  "candidate_comparison"]),
     ("8. Genome", ["kmer_genome_distribution", "genome_recognition_frequency"]),
 ]
@@ -230,8 +230,9 @@ GUIDE = {
     "synthesis": dict(
         what="Puts the two signals together. Signal 1 is the center: probes whose central trinucleotide contains a "
              "5'-GC-3' step are compared with probes containing only the reverse step 5'-CG-3' (same bases, "
-             "different stacking; the internal control) and with all other probes. Signal 2 is the GT content of "
-             "the flanks. The stage tests each one and shows that they add up.",
+             "different stacking; the internal control) and with all other probes. Signal 2 is the G+T content of "
+             "the flanks. The stage tests each association separately and reports them side by side. "
+               "It does not establish that the two contributions are independent or additive.",
         look_at=["synthesis_analysis/gc_step_statistics.csv", "synthesis_analysis/gc_center_signal.png",
                  "synthesis_analysis/two_signal_model.png", "synthesis_analysis/directional_gt_reading.png"],
         expect="GC step (n = 1,776, 8 centers) vs neither (n = 11,875): mean 0.588 vs 0.528, +11.3%, two-sided "

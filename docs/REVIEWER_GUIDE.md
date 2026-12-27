@@ -95,9 +95,9 @@ archive-verified row tells you the number is faithfully recorded, not that it wa
 |---|---|---|---|---|---|
 | 1 | **T7 recognition control** recovers the known GTC preference | optimizer reaches 93-97% G+T | `run_eda_analysis`, `run_generate_sequences` | `--flow eda generate_seq --config config/T7_700_new_config.yaml` | recomputed |
 | 2 | **Strict central GC step** raises binding | +11.3%, p = 5.2e-24, d = 0.26 | `_gc_step_three_group_statistics` | `--stages synthesis` | recomputed |
-| 3 | **CG-only internal control** is null | +0.3%, p = 0.757 | same function, third group | `--stages synthesis` | recomputed |
+| 3 | **CG-only internal control**: no statistically significant difference from the neither-step group was detected | +0.3%, p = 0.757 | same function, third group | `--stages synthesis` | recomputed |
 | 4 | **Whole-probe GT frequency** is the strongest single correlate | Pearson r = 0.52, Spearman ρ = 0.43 | `run_eda_analysis` (`dinuc_GT`) | `--stages eda` | recomputed |
-| 5 | **Flanking G+T composition** contributes alongside the centre | marginal range ratio 4.84, non-monotonic | `run_synthesis_analysis` | `--stages synthesis` | recomputed |
+| 5 | **Flanking G+T composition** is also associated with binding | marginal range ratio 4.84 (a ratio of ranges, not an effect size), non-monotonic | `run_synthesis_analysis` | `--stages synthesis` | recomputed |
 | 6 | **Centre x flank decomposition** | see panel | `run_synthesis_analysis` | `--stages synthesis` | recomputed |
 | 7 | **Predictive model** | validation R² 0.7247 (330 features) | `run_shape_augmented_model` | `--stages shape_model` | archive-verified |
 | 7a | **Locked-params sanity check** | validation R² 0.7240 (**270** features; a separate fit, not 7 rounded) | `run_final_test` with `--val-only` | `--stages final_test_val` | archive-verified |

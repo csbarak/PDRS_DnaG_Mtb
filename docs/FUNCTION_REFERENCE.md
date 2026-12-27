@@ -12,8 +12,9 @@ Two conventions used throughout:
 
 - **Probe geometry.** A probe is a 30-mer: 15 nt of 5' flank, a 3 nt centre, 12 nt of
   3' flank. The centre is `Sequence[15:18]` in zero-based Python, which is biological
-  positions 16-18. The library is asymmetric by design; that asymmetry does **not** by
-  itself establish directional recognition.
+  positions 16-18. The two flanks are of unequal length, so a 5'/3' difference in the
+  results is confounded with that difference and does **not** by itself establish
+  directional recognition.
 - **Two score quantities, never mixed.** `Predicted_Score` is the model's prediction for
   one sequence and exists for all 12 validation templates. `RL_Median` is the median over
   optimisation restarts for one centre and is **NaN for the 4 minimisation controls**.
@@ -105,8 +106,9 @@ extreme median or spread.
 
 - **Definition:** a probe's score is the median across its replicate medians; filtering
   keeps probes below the 95th percentile of median and the 90th of standard deviation.
-- **Assumption:** the three PMT gains (500, 600, 700) are **separate measurement
-  conditions, not replicates**, and are never pooled.
+- **Assumption:** the three PMT gain settings (500, 600, 700) are **separate measurement
+  conditions, not replicates**, and are never pooled. The gain is a unitless instrument
+  setting; the 488 nm in the filenames is the laser wavelength, not the gain.
 
 ### `load_defect_coordinates`
 [`:1758`](../src/preprocessing/Pbm_preprocessing_pipeline.py#L1758)
@@ -247,8 +249,11 @@ The reported centre signal: the three-group comparison.
   GCA, GCC, GCG, GCT, AGC, CGC, GGC, TGC. CGC and GCG contain GC and belong here.
   **CG-only is 6**; neither is **50**. 8 + 6 + 50 = 64.
 - **Result.** Strict GC vs neither: **+11.3%, p = 5.2e-24, Cohen's d = 0.26**.
-  CG-only vs neither: **+0.3%, p = 0.757**, i.e. null. The CG group is the internal
-  control that shows the effect is the GC step and not merely G and C adjacency.
+  CG-only vs neither: **+0.3%, p = 0.757** — **no statistically significant difference
+  from the neither-step group was detected**. That is a failure to detect a difference at
+  this sample size, not a demonstration that none exists, so it is not called a null
+  result. The CG group is the internal control: the measured association is with the GC
+  step specifically, rather than with G and C merely being adjacent.
 - **Do not state that GC is obligatory.** It is an enrichment, not a requirement.
 - **Pinned by** [`tests/test_center_definitions.py`](../tests/test_center_definitions.py)
   and [`tests/test_gt_enrichment_grouping.py`](../tests/test_gt_enrichment_grouping.py).
@@ -294,9 +299,9 @@ GT versus AG background distributions.
 
 Per-background statistics and per-position base composition.
 
-- **Interpretation limit.** The library has 15 nt of 5' flank and 12 nt of 3' flank. Any
-  5'/3' difference in these outputs is confounded with that design asymmetry and does not
-  establish a reading direction.
+- **Interpretation limit.** The library has 15 nt of 5' flank and 12 nt of 3' flank. The
+  two flanks are of unequal length, so any 5'/3' difference in these outputs is confounded
+  with that difference and does not establish a reading direction.
 
 ### `background_enrichment_test`
 [`src/analysis/EDAClass.py:832`](../src/analysis/EDAClass.py#L832)
@@ -311,8 +316,11 @@ Enrichment of a background class among high scorers, with Cliff's delta
 
 Brings the centre signal and the flanking signal together: the two-signal result.
 
-- **Claim it supports.** A centre 5'-GC-3' step and flanking GT amplification are
-  **independent and additive**, with a roughly 5-fold range across flanking context.
+- **What it supports, and what it does not.** Both the centre 5'-GC-3' step and the
+  flanking G+T composition are **associated with binding**. This analysis does **not**
+  establish that the two contributions are independent, additive, or mutually
+  compensating. What it reports is the two associations and their marginal ranges, side
+  by side.
 - **Out:** `synthesis_analysis/gc_step_statistics.csv`.
 
 ```bash
@@ -562,8 +570,12 @@ families rather than across everything at once.
 deviation with `ddof=1`; rank-biserial is `2U/(n1*n2) - 1`; Cliff's delta is at
 [`EDAClass.py:825`](../src/analysis/EDAClass.py#L825).
 
-**On the 4.9 marginal-range ratio:** it is a ratio of marginal ranges, not a biological
-effect size, and is not presented as one.
+**On the approximately 4.9 marginal-range ratio:** it is the ratio of the flanking marginal
+range to the central marginal range (recomputed here as 4.84). It is **not** an effect-size
+comparison, **not** a five-fold increase in binding, and **not** evidence that flanking
+composition has a five-fold stronger biological effect. Two marginal ranges measured over
+different numbers of positions are not comparable as effect sizes, and the ratio carries no
+statistical test.
 
 ## 21. Figure generation
 

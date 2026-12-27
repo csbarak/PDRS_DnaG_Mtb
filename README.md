@@ -17,12 +17,15 @@ identical trinucleotides behave very differently depending on what surrounds the
 
 This analysis separates the two contributions and measures each one:
 
-- **The centre.** A 5'-GC-3' dinucleotide step in the central trinucleotide raises binding
-  by **11.3%** (p = 5.2e-24, Cohen's d = 0.26). A CG-only centre, the internal control, is
-  **null** (+0.3%, p = 0.757), so the effect belongs to the GC step and not to G and C
-  merely being adjacent. Enrichment, not a requirement: GC is not obligatory.
-- **The flanks.** GT-rich flanking context amplifies binding across roughly a 5-fold range,
-  independently of and additively with the centre signal.
+- **The centre.** Probes whose central trinucleotide contains a 5'-GC-3' dinucleotide step
+  show binding **11.3%** higher than probes with neither a GC nor a CG step
+  (p = 5.2e-24, Cohen's d = 0.26). For a CG-only centre, the internal control, **no
+  statistically significant difference from the neither-step group was detected**
+  (+0.3%, p = 0.757). This is an association across probes, not a requirement: a GC step
+  is enriched among strong binders, not obligatory for binding.
+- **The flanks.** G+T-rich flanking composition is also associated with higher binding.
+  Both properties are associated with binding; this analysis does not establish that their
+  contributions are independent, additive, or mutually compensating.
 
 ![GC step, CG-only control and all other centers](docs/img/pipeline/synthesis_1.jpg)
 
@@ -35,8 +38,8 @@ to look for it.
 
 ## The data
 
-Protein binding microarray, *M. tuberculosis* DnaG at 5 µM, three PMT gains (500, 600, 700
-nm), scanned as GenePix `.gpr`.
+Protein binding microarray, *M. tuberculosis* DnaG at 5 µM, scanned on a GenePix 4400 at
+488 nm with three PMT gain settings (500, 600 and 700), written as GenePix `.gpr`.
 
 | | |
 |---|---|
@@ -46,12 +49,12 @@ nm), scanned as GenePix `.gpr`.
 | After quality control | **25,169** |
 | Frozen split (train / validation / reserved) | **15,102 / 5,034 / 5,033** |
 
-Each probe is a 30-mer: 15 nt of 5' flank, a 3 nt centre, 12 nt of 3' flank. The library is
-asymmetric by design, so a 5'/3' difference in the results is confounded with the design
-and does not establish a reading direction.
+Each probe is a 30-mer: 15 nt of 5' flank, a 3 nt centre, 12 nt of 3' flank. The two
+flanks are of unequal length, so a 5'/3' difference in the results is confounded with that
+difference and does not establish a reading direction.
 
-The three PMT gains are **separate measurement conditions, not replicates**, and are never
-pooled.
+The three PMT gain settings are **separate measurement conditions, not replicates**, and
+are never pooled.
 
 ## The workflow
 
@@ -66,9 +69,9 @@ flowchart TD
     E --> G["cluster-specific models<br/>one model per cluster"]
     F --> H["synthesis · center_validation<br/>the two-signal result"]
     G --> H
-    H --> I["generate_seq<br/>model-guided greedy optimisation<br/>over sequence space"]
-    I --> J["experimental_validation<br/>12 designed templates, primer extension<br/>Spearman rho +0.622, p 0.031"]
-    I --> K["candidate_comparison<br/>59 genomic oligonucleotides<br/>Mann-Whitney p 0.0096"]
+    H --> I["generate_seq<br/>model-guided greedy optimisation<br/>8 maximizers + 4 minimization controls"]
+    I --> K["candidate_comparison<br/>the 12 designed templates at the bench<br/>Spearman rho +0.622, p 0.031"]
+    C --> J["experimental_validation<br/>retrospective: 59 genomic oligonucleotides<br/>Mann-Whitney p 0.0096"]
 
     L["reserved split<br/>5,033 probes"]:::sealed
     classDef sealed fill:#fff,stroke:#c00,stroke-dasharray:4 3,color:#c00
@@ -90,7 +93,7 @@ stage definitions so it cannot drift from what runs.
 | Models | `model_comparison`, `final_test_val`, `advanced_eda`, `feature_reduction`, `shape_eda`, `shape_model` |
 | Do the clusters matter for prediction? | `cluster_diagnostics`, `improved_cluster`, `cluster_weighted`, `cluster_id_onehot`, `cluster_id_ordinal` |
 | The two-signal model | `synthesis`, `center_validation` |
-| Sequence design and bench validation | `generate_seq`, `experimental_validation`, `candidate_comparison` |
+| Sequence design and bench experiments | `generate_seq` and `candidate_comparison` (the 12 designed templates); `experimental_validation` (the retrospective 59 genomic oligonucleotides, which the design did not produce) |
 
 Three further stages are **optional**: whole-genome scanning and a MongoDB export. They
 reproduce no reported result, are left out of a default run, and are documented in
@@ -105,10 +108,19 @@ scored, and the best taken only if it strictly improves; the search stops at a l
 optimum. The historical names `simple_rl` and `RL_Median` are kept so archived output
 stays readable.
 
-Twelve designed templates were synthesised and tested by primer extension. Predicted
-binding and measured activity correlate at **Spearman rho = +0.622, p = 0.031**
-(permutation p = 0.034, bootstrap 95% CI [-0.004, +0.936]). With 12 templates that
-interval is wide, and the result is stated with the interval rather than without it.
+Twelve designed templates, eight maximizers and four minimization controls, were
+synthesised and tested by primer extension (`candidate_comparison`). Predicted binding and
+measured activity correlate at **Spearman rho = +0.622, p = 0.031** (permutation p = 0.034,
+bootstrap 95% CI [-0.004, +0.936]). With 12 templates that interval is wide, and the result
+is stated with the interval rather than without it. This is a prospective test of
+predictions, and the correlation is an association between predicted binding and measured
+activity rather than a demonstration of mechanism.
+
+A separate, **retrospective** analysis (`experimental_validation`) covers a panel of 59
+oligonucleotides taken from the *M. tuberculosis* genome. That panel predates this work and
+was **not** produced by the sequence design above; it tests whether the centre signal is
+visible in sequences the design never touched (Mann-Whitney p = 0.0096,
+rank-biserial +0.394).
 
 ## Installation
 
@@ -162,9 +174,28 @@ primases run in the lab (*S. aureus*, *Y. pestis*, *B. anthracis*, *F. tularensi
 available from the authors on request.
 
 A clone therefore runs every stage except `qc` and `split`, which report `NOT VERIFIED` and
-let the run continue from the committed splits. Point the pipeline at raw data you hold
-locally through the primase profile or an environment variable; no absolute path is
-committed.
+let the run continue from the committed splits.
+
+To run from raw arrays you hold, point the primase profile at them. The committed profiles
+use relative paths, and the profile loader expands `$VAR`, `${VAR}` and `~` in path values,
+so raw data can stay outside the working copy without a machine-specific path being
+committed:
+
+```bash
+export PRIMASE_RAW_DIR=/mnt/external/primase_raw
+```
+
+```yaml
+# config/primases/MT.yaml
+preprocessing:
+  gpr_file:     ${PRIMASE_RAW_DIR}/MT_gpr_files/20250820_..._488_500_50_results_1-4- Mt.gpr
+  sequence_map: ${PRIMASE_RAW_DIR}/Agilent_data/.../087730_D_SequenceList_20250429.txt
+```
+
+An undefined variable is left as written rather than expanding to nothing, so a missing
+setting shows up as `${PRIMASE_RAW_DIR}/...` in the error instead of a path at the
+filesystem root. The expandable keys and this behaviour are covered by
+[`tests/test_external_data_paths.py`](tests/test_external_data_paths.py).
 
 **The split is frozen.** `data/primase_MT_500_{train,val,test}_data.csv` is the exact split
 behind every reported number. The `split` stage regenerates and compares it, and never

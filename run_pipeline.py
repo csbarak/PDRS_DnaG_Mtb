@@ -4,13 +4,17 @@ One command for the whole analysis of one primase.
 
     python run_pipeline.py --primase MT
 
-runs every stage in order, from the raw array file to the genome analysis:
-QC, split, EDA, statistics, features, clustering, models, stacking features,
-two-signal analysis, RL sequence design, bench validation, genome analysis.
+runs the manuscript workflow in order, from the raw array file to the bench
+validation: QC, split, EDA, statistics, features, clustering, models, stacking
+descriptors, two-signal analysis, sequence design, bench validation.
+
+Whole-genome scanning and the MongoDB export are optional. They reproduce no
+reported result and do not run here; name one with --stages, or pass
+--include-optional. See docs/OPTIONAL_INFRASTRUCTURE.md.
 
     python run_pipeline.py --list                       # stages and primases
     python run_pipeline.py --primase MT --dry-run       # show the commands only
-    python run_pipeline.py --primase MT --skip-slow     # leave out the two long stages (model comparison, RL design)
+    python run_pipeline.py --primase MT --skip-slow     # leave out the two long stages (model comparison, sequence design)
     python run_pipeline.py --primase MT --stages eda stats synthesis
     python run_pipeline.py --primase MT --from model_comparison
     python run_pipeline.py --primase T7 --results-dir runs/check

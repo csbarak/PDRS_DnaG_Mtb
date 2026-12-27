@@ -126,7 +126,7 @@ graph TD
     synthesis["synthesis"]
     center_validation["center_validation"]
   end
-  subgraph "7. Sequence design and bench validation"
+  subgraph "7. Sequence design and bench experiments"
     generate_seq["generate_seq<br/><i>slow</i>"]
     experimental_validation["experimental_validation"]
     candidate_comparison["candidate_comparison"]
@@ -596,7 +596,7 @@ Intervention 3: the same, with the cluster given as a single rank feature.
 
 #### 23. `synthesis`
 
-Puts the two signals together. Signal 1 is the center: probes whose central trinucleotide contains a 5'-GC-3' step are compared with probes containing only the reverse step 5'-CG-3' (same bases, different stacking; the internal control) and with all other probes. Signal 2 is the GT content of the flanks. The stage tests each one and shows that they add up.
+Puts the two signals together. Signal 1 is the center: probes whose central trinucleotide contains a 5'-GC-3' step are compared with probes containing only the reverse step 5'-CG-3' (same bases, different stacking; the internal control) and with all other probes. Signal 2 is the G+T content of the flanks. The stage tests each association separately and reports them side by side. It does not establish that the two contributions are independent or additive.
 
 - **Runs:** `mainClass.py --flow synthesis`, about 1 min
 - **Needs first:** `eda`
@@ -641,7 +641,7 @@ Ranks all 64 central trinucleotides by mean binding, compares the ranking with e
 
 *Leading centers of the two primases side by side. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-### 7. Sequence design and bench validation
+### 7. Sequence design and bench experiments
 
 #### 24. `generate_seq` (slow)
 

@@ -19,6 +19,44 @@ class ProfileError(Exception):
     """A profile is missing, malformed, or points at files that do not exist."""
 
 
+# Keys whose value is a filesystem path. Only these are expanded, so a sequence,
+# a motif or any other string that happens to contain "$" is left alone.
+_PATH_KEYS = frozenset((
+    # the raw instrument data, which is what usually lives outside the repository
+    "gpr_file", "sequence_map", "input_folder",
+    # configuration and reference artifacts
+    "analysis_config", "file", "reference_qc_csv",
+    # bench inputs
+    "experimental_csv", "candidates_csv", "gel_densitometry_csv",
+    # splits and optional inputs
+    "data_path", "val_data_path", "test_data_path", "genome_fasta", "output_base",
+))
+
+
+def _expand_paths(node, key=None):
+    """
+    Expand ``$VAR``, ``${VAR}`` and ``~`` in the profile's path values.
+
+    Raw arrays are large and are deliberately kept outside the repository, often on
+    another disk. Without this, pointing a profile at them means editing a tracked
+    configuration file and committing a machine-specific absolute path. With it, the
+    profile can say ``${PRIMASE_RAW_DIR}/MT_gpr_files/...`` and the path is resolved
+    per machine.
+
+    A value with no variable and no ``~`` expands to itself, so profiles that spell
+    out a relative path keep working unchanged. An undefined variable is left as
+    written rather than silently becoming an empty path, so the stage that needs the
+    file reports the unexpanded name instead of looking in the filesystem root.
+    """
+    if isinstance(node, dict):
+        return {k: _expand_paths(v, k) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_expand_paths(v, key) for v in node]
+    if isinstance(node, str) and key in _PATH_KEYS:
+        return os.path.expanduser(os.path.expandvars(node))
+    return node
+
+
 def available_profiles() -> List[str]:
     if not os.path.isdir(PROFILE_DIR):
         return []
@@ -39,6 +77,7 @@ def load_profile(primase: str) -> Dict[str, Any]:
         )
     with open(path, "r", encoding="utf-8") as fh:
         profile = yaml.safe_load(fh) or {}
+    profile = _expand_paths(profile)
     for key in ("primase", "analysis_config", "dataset"):
         if not profile.get(key):
             raise ProfileError(f"{path}: required key '{key}' is missing")
