@@ -74,7 +74,8 @@ not be described as one.
 | 2.1 | 381 | designed features in the catalog (336 base + 45 augmented block) | `scripts/generate_feature_catalog.py` | the block list in that script | `docs/feature_catalog.csv` | `python scripts/generate_feature_catalog.py` | yes |
 | 2.2 | 330 | features actually fitted by the baseline | `run_improved_cluster_training` (`src/core/workflows/model_workflows.py`) | train split | `improved_cluster_training/consensus_ranking_330.csv` | `--stages improved_cluster` | yes |
 | 2.3 | 372 | features fitted by the shape-augmented model | `run_shape_augmented_model` (`model_workflows.py:5085`) | train + validation splits | `shape_augmented_model/X_train_augmented.csv` | `--stages shape_model` | yes |
-| 2.4 | **R² = 0.724** | **baseline** validation R² | `run_shape_augmented_model`; also `final_test --val-only` | validation split | `shape_augmented_model/predictions.csv` | `--stages shape_model` | yes, 0.7247 |
+| 2.4 | **R² = 0.7247** | **baseline** validation R², 330 features | `run_shape_augmented_model` | validation split | `shape_augmented_model/summary.csv`, `predictions.csv` | `--stages shape_model` | archive-verified |
+| 2.4a | **R² = 0.7240** | locked-params validation sanity check, **270 features** (a SEPARATE fit, not 2.4 rounded) | `run_final_test` with `--val-only` | validation split | `final_test/val_sanity_summary.csv` | `--stages final_test_val` | archive-verified |
 | 2.5 | R² = 0.7304 | shape-augmented validation R² (gain +0.0057) | same | same | same | `--stages shape_model` | yes |
 
 **Feature arithmetic**, stated the way the manuscripts and CV state it, which is the precise

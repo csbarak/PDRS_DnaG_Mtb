@@ -132,7 +132,7 @@ STAGES: List[Stage] = [
         title="Locked model, train + validation sanity check. The held-out test set is NOT loaded",
         requires=["stats"],
         outputs=["final_test/val_sanity_summary.csv"],
-        est_minutes=1, thesis="Validation R2 0.724, RMSE 0.120 (baseline, 330 features)",
+        est_minutes=1, thesis="Validation R2 0.7240, RMSE 0.1200 (locked params, 270 features)",
         randomness="reproduces to 16 digits",
     ),
     Stage(

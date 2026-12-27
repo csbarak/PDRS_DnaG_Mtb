@@ -156,7 +156,7 @@ GUIDE = {
              "the validation split. It is the sanity check that the locked model still gives the reported numbers. "
              "The test split is not loaded.",
         look_at=["final_test/val_sanity_summary.csv"],
-        expect="Validation R2 0.7240, CV R2 0.7103 +/- 0.0051, RMSE 0.1200. Reproduces to the last digit.",
+        expect="Validation R2 0.7240 on 270 features, CV R2 0.7103 +/- 0.0051, RMSE 0.1200. Reproduces to the last digit. NOT the same fit as the 330-feature 0.7247 baseline in shape_model: different feature count, so the two are separate results and not rounding variants of one.",
         if_wrong="The log must say `VAL-ONLY mode: the test split will NOT be loaded or evaluated`. Opening the test "
                  "set is a separate one-time decision and is not part of this pipeline.",
     ),

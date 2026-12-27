@@ -23,7 +23,7 @@ R² is a selection-time figure, not an independent test estimate.
 
 ```
   (1) PBM experiment                 single-stranded DNA protein binding microarray,
-      180,880 spots                  M. tuberculosis DnaG at 750 nM; T7 as control
+      180,880 spots                  M. tuberculosis DnaG at 5 uM; T7 as control
           |
   (2) Quality control                corner/control/saturation checks, replicate
       25,169 probes                  aggregation and outlier filtering
@@ -45,6 +45,8 @@ R² is a selection-time figure, not an independent test estimate.
       12 templates                   8 maximizers + 4 minimization controls
           |
   (8) Experimental evaluation        in vitro primer synthesis, gel densitometry
+                                     at 750 nM enzyme (a DIFFERENT assay and a
+                                     different concentration from the PBM above)
           |
   (9) Genome-wide and comparative    k-mer distribution across genomes; MT vs SA, Yp, BA, T7
 ```
@@ -62,13 +64,27 @@ Stages 1 to 3 are data preparation; 4 to 6 are the model and the statistics it s
 
 A correlation between the second and the third is the prospective test. Neither is the first.
 
+**Enzyme concentrations belong to their own assay.** The PBM ran at **5 uM** protein (the
+source records are named `..._5uMprotein_...`). The primer-synthesis gels ran at **750 nM**,
+with a second gel at 1.5 uM that is not in this repository. Do not carry a gel concentration
+back onto the PBM, or treat the two gel concentrations as replicates of each other.
+
 ---
 
 ## 2. Principal findings, with the function that computes each
 
-Every row is reproducible with the command given. "Verified" is the status as of the
-2026-12-27 audit; the full table with inputs and outputs is in
-[REPRODUCIBILITY.md](REPRODUCIBILITY.md).
+Every row is reproducible with the command given. The full table with inputs and outputs is
+in [REPRODUCIBILITY.md](REPRODUCIBILITY.md). The status column takes exactly two values, and
+the difference matters:
+
+- **recomputed** — the audit recalculated the value from data in this repository and got the
+  reported number. The statistics are in this class.
+- **archive-verified** — the value was read back from the archived output the pipeline wrote
+  and matches, but re-deriving it means **retraining the model**, which the audit did not do.
+  Every model performance figure is in this class.
+
+A reviewer who wants an independent check should start with a recomputed row; an
+archive-verified row tells you the number is faithfully recorded, not that it was refitted.
 
 | # | Finding | Result | Function | Command | Status |
 |---|---|---|---|---|---|
@@ -78,8 +94,9 @@ Every row is reproducible with the command given. "Verified" is the status as of
 | 4 | **Whole-probe GT frequency** is the strongest single correlate | Pearson r = 0.52, Spearman ρ = 0.43 | `run_eda_analysis` (`dinuc_GT`) | `--stages eda` | recomputed |
 | 5 | **Flanking G+T composition** contributes alongside the centre | marginal range ratio 4.84, non-monotonic | `run_synthesis_analysis` | `--stages synthesis` | recomputed |
 | 6 | **Centre x flank decomposition** | see panel | `run_synthesis_analysis` | `--stages synthesis` | recomputed |
-| 7 | **Predictive model** | validation R² 0.7247 (330 features) | `run_shape_augmented_model`, `run_final_test` | `--stages shape_model` | recomputed |
-| 8 | **Augmented feature set** adds little | 0.7247 -> 0.7304 (+0.0057) | `run_shape_augmented_model` | `--stages shape_model` | recomputed |
+| 7 | **Predictive model** | validation R² 0.7247 (330 features) | `run_shape_augmented_model` | `--stages shape_model` | archive-verified |
+| 7a | **Locked-params sanity check** | validation R² 0.7240 (**270** features; a separate fit, not 7 rounded) | `run_final_test` with `--val-only` | `--stages final_test_val` | archive-verified |
+| 8 | **Augmented feature set** adds little | 0.7247 -> 0.7304 (+0.0057) | `run_shape_augmented_model` | `--stages shape_model` | archive-verified |
 | 9 | **Twelve designed templates** | 8 maximizers + 4 controls | `run_generate_sequences` | `--stages generate_seq` | stochastic, see §4 |
 | 10 | **Primer synthesis evaluation** | group mean ratio 3.33; MWU two-sided p = 0.073 | `_rl_template_validation` | `--stages candidate_comparison` | recomputed |
 | 11 | **Predicted vs measured synthesis** | ρ = +0.622, p = 0.031, n = 12 | `_rl_template_validation` | `--stages candidate_comparison` | recomputed |
@@ -107,7 +124,7 @@ python run_pipeline.py --primase MT --status             # what has already run
 | 2, 3, 5, 6 | `synthesis` | train split | `synthesis_analysis/` + `gc_step_statistics.csv` | no | ~1 min |
 | 4 | `eda` | train split | `eda/` tables and figures | no | few min |
 | 7, 8 | `shape_model` | train + validation splits | `shape_augmented_model/summary.csv`, `predictions.csv` | **yes** | long |
-| 7 (check only) | `final_test_val` | train + validation splits | `final_test/val_sanity_summary.csv` | yes, locked params | ~1 min, reproduces to 16 digits |
+| 7a | `final_test_val` | train + validation splits | `final_test/val_sanity_summary.csv` | yes, locked params | ~1 min, reproduces to 16 digits |
 | 9 | `generate_seq` | trained model | `candidate_generation/` | **yes** | long, GPU-dependent |
 | 10, 11, 12 | `candidate_comparison` | gel densitometry + candidates table | `rl_template_validation*.csv/.png`, `eda_vs_rl_rerank.csv` | no | ~1 min |
 | 13 | `experimental_validation` | `data/experimental_59_oligos.csv` | `retrospective_gc_step_59oligos.csv` | no | ~1 min |

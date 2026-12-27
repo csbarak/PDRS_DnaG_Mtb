@@ -182,7 +182,7 @@ graph TD
 | 10 | `pca_clustering` | k-mer encoding, PCA, choice of k, K-means clusters | none | 6 | Fig 14, 15a, 15c, Table 1 | K-means and PCA seed 42 |
 | 11 | `cluster_viz` | UMAP and PCA views of the clusters | pca_clustering | 2 | Fig 15b | UMAP layout can differ slightly between runs (picture only) |
 | 12 | `model_comparison` (slow) | XGBoost vs EBM, default vs tuned, 5-fold CV + validation (270 features) | stats | 153 | Table 2 | XGBoost rows reproduce exactly; the tuned-EBM row came from an unseeded search |
-| 13 | `final_test_val` | Locked model, train + validation sanity check. The held-out test set is NOT loaded | stats | 1 | Validation R2 0.724, RMSE 0.120 (baseline, 330 features) | reproduces to 16 digits |
+| 13 | `final_test_val` | Locked model, train + validation sanity check. The held-out test set is NOT loaded | stats | 1 | Validation R2 0.7240, RMSE 0.1200 (locked params, 270 features) | reproduces to 16 digits |
 | 14 | `advanced_eda` | Mutual information and SHAP feature ranking | baseline_comp_withCV | 1 | Table 3 | SHAP plot jitter only |
 | 15 | `feature_reduction` | Retrain on the top-N features by SHAP; performance vs feature count | enhanced_best | 2 | Fig 18 | seed 42 |
 | 16 | `shape_eda` | Stacking-geometry features (Roll, Twist, Slide, stacking energy) along the 30-mer | none | 1 | Fig 20 | none |
@@ -437,10 +437,10 @@ Trains the final model (locked hyperparameters, 270 features) on the training sp
 
 - **Runs:** `mainClass.py --flow final_test --val-only`, about 1 min
 - **Needs first:** `stats`
-- **Feeds:** Validation R2 0.724, RMSE 0.120 (baseline, 330 features)
+- **Feeds:** Validation R2 0.7240, RMSE 0.1200 (locked params, 270 features)
 - **Open afterwards:**
   - `final_test/val_sanity_summary.csv`
-- **A healthy run:** Validation R2 0.7240, CV R2 0.7103 +/- 0.0051, RMSE 0.1200. Reproduces to the last digit.
+- **A healthy run:** Validation R2 0.7240 on 270 features, CV R2 0.7103 +/- 0.0051, RMSE 0.1200. Reproduces to the last digit. NOT the same fit as the 330-feature 0.7247 baseline in shape_model: different feature count, so the two are separate results and not rounding variants of one.
 - **Good to know:** The log must say `VAL-ONLY mode: the test split will NOT be loaded or evaluated`. Opening the test set is a separate one-time decision and is not part of this pipeline.
 - **Counts as done when these exist:** `final_test/val_sanity_summary.csv`
 
