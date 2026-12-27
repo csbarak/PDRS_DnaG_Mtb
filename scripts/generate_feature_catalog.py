@@ -64,7 +64,11 @@ CATALOG = [
      "Mean, std, max and min of the per-step dinucleotide flexibility index."),
     ("Composition", "palindrome_score", 1, "full 30-mer",
      "Fraction of positions matching the reverse complement of the sequence."),
-    # ---- PART 4: Dinucleotide stacking geometry -- 45 ----
+    # ---- PART 4: The shape-augmented block -- 45 ----
+    # 44 of these are dinucleotide stacking geometry; the 45th, center_has_GC_step, is a
+    # binary SEQUENCE indicator, not a geometric descriptor. It is grouped here because it
+    # enters the model in the same augmentation step, so the gain the augmented model shows
+    # over the 330-feature baseline cannot be attributed to geometry alone.
     ("Stacking", "Roll_summaries", 11, "full / center / 5'-3' flanks",
      "Roll-angle summaries: mean, std, min, max, range, center, center steps 15-16 and 16-17, "
      "5' flank, 3' flank, and 5'-vs-3' asymmetry (Olson-1998 dinucleotide values)."),
@@ -75,7 +79,9 @@ CATALOG = [
     ("Stacking", "Stacking_energy_summaries", 11, "full / center / 5'-3' flanks",
      "Base-stacking free-energy summaries (same 11 statistics as Roll)."),
     ("Stacking", "center_has_GC_step", 1, "center",
-     "1 if a GC dinucleotide step occurs at the center (positions 15-17 or 16-18), else 0."),
+     "Binary SEQUENCE indicator, not a geometric descriptor: 1 if a GC dinucleotide step "
+     "occurs at the center (positions 15-17 or 16-18), else 0. Counted in this block because "
+     "it is added in the same augmentation step as the 44 stacking summaries."),
 ]
 
 
@@ -96,9 +102,17 @@ def main():
     print(f"Wrote {out_path}")
     for cat, n in totals.items():
         print(f"  {cat}: {n}")
-    print(f"  TOTAL: {grand} features "
-          f"({totals.get('Encoding', 0) + totals.get('Composition', 0)} base + "
-          f"{totals.get('Stacking', 0)} stacking); ~330 retained after correlation filtering.")
+    base = totals.get("Encoding", 0) + totals.get("Composition", 0)
+    print(f"  TOTAL: {grand} designed features ({base} base + "
+          f"{totals.get('Stacking', 0)} in the augmented block).")
+    print("  As actually fitted on M. tuberculosis 500 nM:")
+    print("    baseline            330 features  (validation R2 = 0.7247)")
+    print("    shape-augmented     372 features  (validation R2 = 0.7304)")
+    print("    330 + 45 = 375, less 3 dropped by correlation filtering "
+          "(Stacking_mean, Slide_max, avg_mw_per_base) = 372.")
+    print("  Both figures are the 5,034-probe VALIDATION split, which was used for model\n"
+          "  selection. The 5,033-probe reserved split stays unopened, so neither is an\n"
+          "  independent test score.")
 
 
 if __name__ == "__main__":
