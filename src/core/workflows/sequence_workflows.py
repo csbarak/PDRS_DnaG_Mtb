@@ -2937,13 +2937,26 @@ class SequenceWorkflowsMixin:
         nan = pd.Series(np.nan, index=cand_df.index)
         rl_med = pd.to_numeric(cand_df[cols["rl_median"]], errors="coerce") if "rl_median" in cols else nan
         pred = pd.to_numeric(cand_df[cols["predicted_score"]], errors="coerce") if "predicted_score" in cols else nan
-        # One scale for every template: see the note in the docstring. rl_med is read
-        # only to assert the shape of the table that made the mixed vector possible.
+        # TWO quantities, carried side by side and never blended into one vector.
+        #
+        #   predicted_score : per-sequence model prediction, defined for all 12 templates.
+        #                     This is the ONLY score used for any statistic spanning the
+        #                     maximizers and the minimization controls together.
+        #   rl_median       : centre-level median across optimization restarts. Defined for
+        #                     the 8 maximizers and NaN for the 4 controls, so it can never
+        #                     span all 12. It is kept because the centre-level OPTIMIZATION
+        #                     RANKING is defined on it (see _eda_vs_rl_rerank), and the two
+        #                     orderings genuinely differ: CAG is 1st by rl_median and 3rd by
+        #                     predicted_score.
+        #
+        # Blending them (rl_median where present, predicted_score otherwise) produced the
+        # withdrawn rho = 0.573. Do not reintroduce that vector.
         if "predicted_score" not in cols:
             raise ValueError("candidates table has no `Predicted_Score` column; "
                              "it is the only score defined for every template")
         c["predicted_score"] = pred.values
         c["predicted_source"] = "Predicted_Score"
+        c["rl_median"] = rl_med.values
         if c["predicted_score"].isna().any():
             missing = c.loc[c["predicted_score"].isna(), "center"].tolist()
             raise ValueError(f"candidates table: no Predicted_Score for templates at {missing}")
@@ -2972,7 +2985,8 @@ class SequenceWorkflowsMixin:
         c["measured_long_au"] = au_by_label.reindex(c["lane_label"]).values
         c["template"] = c["lane_label"]
         out_cols = ["template", "center", "group", "rank_in_group", "predicted_score",
-                    "predicted_source", "measured_long_au"] + (["sequence"] if "sequence" in c.columns else [])
+                    "predicted_source", "rl_median",
+                    "measured_long_au"] + (["sequence"] if "sequence" in c.columns else [])
         table = c[out_cols].copy()
         table.to_csv(os.path.join(output_path, "rl_template_validation.csv"), index=False)
 
@@ -3142,8 +3156,18 @@ class SequenceWorkflowsMixin:
             EDA rank  - rank (1 = best) of the central trinucleotide by MEAN
                         binding score over all training probes with that center,
                         among every center present in the training data.
-            RL rank   - rank (1 = best) of the template's predicted RL median
-                        among the synthesized top templates.
+            RL rank   - rank (1 = best) of the template's centre-level RL_MEDIAN among
+                        the synthesized top templates. This analysis is DEFINED on the
+                        centre-level optimization median, not on the per-sequence
+                        prediction, and the two give different orders:
+
+                            by rl_median        CAG GGA GCA CAA GCC AGC CAT GCG
+                            by predicted_score  GGA GCA CAG CAT CAA GCG AGC GCC
+
+                        The 12-template correlation in _rl_template_validation uses
+                        predicted_score, because rl_median is NaN for the 4 minimization
+                        controls. That is a different question about a different
+                        population; do not unify the two.
             delta     - EDA rank minus RL rank (positive = moved up under RL).
             measured  - long-product AU from the gel densitometry.
             gc_step   - center contains the strict 5'-GC-3' dinucleotide.
@@ -3170,7 +3194,18 @@ class SequenceWorkflowsMixin:
         if unknown:
             raise ValueError(f"centers {unknown} of the synthesized templates do not occur at "
                              f"positions {cs}:{ce} of the training probes")
-        top["rl_rank"] = top["predicted_score"].rank(ascending=False, method="first").astype(int)
+        # Centre-level optimization ranking, which is what this analysis is defined on:
+        # rank by RL_Median, NOT by the per-sequence predicted_score. The two differ (CAG is
+        # 1st here and 3rd by predicted_score). The 12-template correlation in
+        # _rl_template_validation uses predicted_score; this does not, and must not.
+        if "rl_median" not in top.columns:
+            raise ValueError("the bench table carries no `rl_median`; the centre-level "
+                             "optimization ranking cannot be computed without it")
+        if top["rl_median"].isna().any():
+            blank = top.loc[top["rl_median"].isna(), "center"].tolist()
+            raise ValueError(f"maximizer centers {blank} have no RL_Median; the centre-level "
+                             f"ranking is undefined for them")
+        top["rl_rank"] = top["rl_median"].rank(ascending=False, method="first").astype(int)
         top["eda_rank"] = eda["eda_rank"].reindex(top["center"]).values
         top["eda_mean_binding"] = eda["mean"].reindex(top["center"]).values
         top["eda_n_probes"] = eda["size"].reindex(top["center"]).values
@@ -3181,7 +3216,7 @@ class SequenceWorkflowsMixin:
                                 "robust", "flanking-rescuable")
         top = top.sort_values("rl_rank").reset_index(drop=True)
         table = top[["rl_rank", "template", "center", "gc_step", "eda_rank", "eda_mean_binding",
-                     "eda_n_probes", "predicted_score", "delta_rank", "measured_long_au",
+                     "eda_n_probes", "rl_median", "predicted_score", "delta_rank", "measured_long_au",
                      "measured_kau", "class"]]
         table.to_csv(os.path.join(output_path, "eda_vs_rl_rerank.csv"), index=False)
         for _, r in table.iterrows():
