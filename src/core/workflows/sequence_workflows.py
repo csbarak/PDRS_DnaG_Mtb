@@ -20,6 +20,7 @@ from sklearn.decomposition import PCA
 from scipy.stats import mannwhitneyu, spearmanr
 from scipy import stats
 from src.preprocessing.CorrelationFilterClass import CorrelationFilter
+from src.analysis.correlation_robustness import correlation_robustness
 
 import os
 import time
@@ -37,6 +38,7 @@ from sklearn.decomposition import PCA
 from scipy.stats import mannwhitneyu, spearmanr
 from scipy import stats
 from src.preprocessing.CorrelationFilterClass import CorrelationFilter
+from src.analysis.correlation_robustness import correlation_robustness
 
 
 class SequenceWorkflowsMixin:
@@ -2858,7 +2860,7 @@ class SequenceWorkflowsMixin:
                                    (long-product intensity, arbitrary units).
             gel_panel_image      : pre-labelled gel picture, drawn as panel (a).
         plus the candidates table already loaded by run_candidate_comparison
-        (Type, Rank, Center, RL_Median / Predicted_Score).
+        (Type, Rank, Center, Predicted_Score).
 
         Lane matching is BY LABEL, not by row position. Convention of the
         densitometry file: maximizers are labelled Top<Rank>; minimizers continue
@@ -2866,8 +2868,15 @@ class SequenceWorkflowsMixin:
         template must have exactly one lane and every Top*/Worst* lane must
         belong to a template, otherwise this raises.
 
-        Predicted score per template = RL_Median when the candidates file has
-        it, else Predicted_Score (the minimizers have no RL_Median).
+        Predicted score per template = Predicted_Score, for all templates.
+
+        This is deliberately uniform. RL_Median is a centre-level median across
+        optimisation episodes and is NaN for every minimisation control, so a
+        vector that used it where available would measure the eight maximizers
+        and the four controls on two different scales, and the correlation would
+        partly report the offset between those scales. Predicted_Score is the
+        per-sequence model prediction, defined for all twelve templates, and is
+        the quantity this comparison is about.
 
         Writes rl_template_validation.csv, rl_template_validation_stats.csv and
         rl_template_validation.png. Returns the per-template table, or None when
@@ -2907,10 +2916,16 @@ class SequenceWorkflowsMixin:
         nan = pd.Series(np.nan, index=cand_df.index)
         rl_med = pd.to_numeric(cand_df[cols["rl_median"]], errors="coerce") if "rl_median" in cols else nan
         pred = pd.to_numeric(cand_df[cols["predicted_score"]], errors="coerce") if "predicted_score" in cols else nan
-        c["predicted_rl_median"] = rl_med.where(rl_med.notna(), pred).values
-        c["predicted_source"] = np.where(rl_med.notna().values, "RL_Median", "Predicted_Score")
-        if c["predicted_rl_median"].isna().any():
-            raise ValueError("candidates table: a template has neither RL_Median nor Predicted_Score")
+        # One scale for every template: see the note in the docstring. rl_med is read
+        # only to assert the shape of the table that made the mixed vector possible.
+        if "predicted_score" not in cols:
+            raise ValueError("candidates table has no `Predicted_Score` column; "
+                             "it is the only score defined for every template")
+        c["predicted_score"] = pred.values
+        c["predicted_source"] = "Predicted_Score"
+        if c["predicted_score"].isna().any():
+            missing = c.loc[c["predicted_score"].isna(), "center"].tolist()
+            raise ValueError(f"candidates table: no Predicted_Score for templates at {missing}")
 
         c["group"] = np.where(c["type"].isin(["TOP", "MAXIMIZE"]), "top",
                      np.where(c["type"].isin(["WORST", "BOTTOM", "MINIMIZE"]), "worst", "other"))
@@ -2935,7 +2950,7 @@ class SequenceWorkflowsMixin:
             raise ValueError(f"{dens_path}: lanes {unmatched} match no template in the candidates table")
         c["measured_long_au"] = au_by_label.reindex(c["lane_label"]).values
         c["template"] = c["lane_label"]
-        out_cols = ["template", "center", "group", "rank_in_group", "predicted_rl_median",
+        out_cols = ["template", "center", "group", "rank_in_group", "predicted_score",
                     "predicted_source", "measured_long_au"] + (["sequence"] if "sequence" in c.columns else [])
         table = c[out_cols].copy()
         table.to_csv(os.path.join(output_path, "rl_template_validation.csv"), index=False)
@@ -2951,7 +2966,7 @@ class SequenceWorkflowsMixin:
         # (this is the p reported in the thesis). The two-sided p is saved too.
         u_stat, p_greater = mannwhitneyu(top, worst, alternative="greater")
         _, p_two = mannwhitneyu(top, worst, alternative="two-sided")
-        rho, p_rho = spearmanr(table["predicted_rl_median"], table["measured_long_au"])
+        rho, p_rho = spearmanr(table["predicted_score"], table["measured_long_au"])
         stats_rows = [
             ("n_top", n_top, "templates in the predicted-top group"),
             ("n_worst", n_worst, "templates in the predicted-worst group"),
@@ -2961,10 +2976,38 @@ class SequenceWorkflowsMixin:
             ("mwu_U", float(u_stat), "Mann-Whitney U statistic of the top group"),
             ("mwu_p_one_sided_greater", float(p_greater), "alternative: top > worst"),
             ("mwu_p_two_sided", float(p_two), "alternative: top != worst"),
-            ("spearman_rho", float(rho), "predicted RL median vs measured long AU, all templates"),
+            ("spearman_rho", float(rho), "predicted score vs measured long AU, all templates"),
             ("spearman_p_two_sided", float(p_rho), ""),
             ("spearman_n", int(len(table)), ""),
         ]
+        # Twelve points do not support a parametric p on their own, so the supplementary
+        # robustness panel reports a bootstrap interval and a permutation null beside it.
+        # They are allowed to disagree: see correlation_robustness.
+        rob = correlation_robustness(
+            table["predicted_score"].to_numpy(float),
+            table["measured_long_au"].to_numpy(float),
+        )
+        stats_rows += [
+            ("spearman_ci_low", rob.ci_low, "bootstrap percentile 2.5, seed %d" % rob.seed),
+            ("spearman_ci_high", rob.ci_high, "bootstrap percentile 97.5"),
+            ("spearman_ci_includes_zero", bool(rob.ci_includes_zero), ""),
+            ("spearman_p_permutation_two_sided", rob.p_perm_two_sided, "add-one estimator"),
+            ("spearman_p_permutation_one_sided", rob.p_perm_one_sided, ""),
+            ("bootstrap_resamples_kept", rob.n_bootstrap_kept, "of %d" % rob.n_bootstrap_requested),
+            ("permutations", rob.n_permutations, ""),
+        ]
+        # The association among the maximizers alone is a different, weaker quantity than the
+        # overall association, and is reported separately rather than folded into it.
+        _m = table["group"] == "top"
+        if int(_m.sum()) >= 3:
+            rho_max, p_max = spearmanr(table.loc[_m, "predicted_score"],
+                                       table.loc[_m, "measured_long_au"])
+            stats_rows += [
+                ("spearman_rho_within_maximizers", float(rho_max),
+                 "maximizers only, excludes the design-group contrast"),
+                ("spearman_p_within_maximizers", float(p_max), ""),
+                ("spearman_n_within_maximizers", int(_m.sum()), ""),
+            ]
         # dtype=object keeps the counts as integers and the floats at full precision
         pd.DataFrame(stats_rows, columns=["metric", "value", "note"], dtype=object).to_csv(
             os.path.join(output_path, "rl_template_validation_stats.csv"), index=False)
@@ -3029,17 +3072,17 @@ class SequenceWorkflowsMixin:
         # panel (c): predicted score vs measured intensity
         for g, colour, lab in (("top", TEAL, f"Top {n_top}"), ("worst", ORANGE, f"Worst {n_worst}")):
             sub = table[table["group"] == g]
-            ax_c.scatter(sub["predicted_rl_median"], sub["measured_long_au"] / 1000.0, s=130,
+            ax_c.scatter(sub["predicted_score"], sub["measured_long_au"] / 1000.0, s=130,
                          color=colour, edgecolor="#123", zorder=3, label=lab)
             # templates of a group sit close together: stagger the labels around the points
             offsets = [(8, 5), (-9, 5), (8, -11), (-9, -11)]
             for i, (_, r) in enumerate(sub.sort_values("measured_long_au").iterrows()):
                 dx, dy = offsets[i % len(offsets)]
                 ax_c.annotate(f"{short[r['template']]} {r['center']}",
-                              (r["predicted_rl_median"], r["measured_long_au"] / 1000.0),
+                              (r["predicted_score"], r["measured_long_au"] / 1000.0),
                               textcoords="offset points", xytext=(dx, dy), fontsize=8.5,
                               color=colour, ha="left" if dx > 0 else "right")
-        xs_all = table["predicted_rl_median"].to_numpy(float)
+        xs_all = table["predicted_score"].to_numpy(float)
         ys_all = table["measured_long_au"].to_numpy(float) / 1000.0
         slope, intercept = np.polyfit(xs_all, ys_all, 1)
         pad = 0.08 * (xs_all.max() - xs_all.min())
@@ -3104,7 +3147,7 @@ class SequenceWorkflowsMixin:
         if unknown:
             raise ValueError(f"centers {unknown} of the synthesized templates do not occur at "
                              f"positions {cs}:{ce} of the training probes")
-        top["rl_rank"] = top["predicted_rl_median"].rank(ascending=False, method="first").astype(int)
+        top["rl_rank"] = top["predicted_score"].rank(ascending=False, method="first").astype(int)
         top["eda_rank"] = eda["eda_rank"].reindex(top["center"]).values
         top["eda_mean_binding"] = eda["mean"].reindex(top["center"]).values
         top["eda_n_probes"] = eda["size"].reindex(top["center"]).values
@@ -3115,8 +3158,8 @@ class SequenceWorkflowsMixin:
                                 "robust", "flanking-rescuable")
         top = top.sort_values("rl_rank").reset_index(drop=True)
         table = top[["rl_rank", "template", "center", "gc_step", "eda_rank", "eda_mean_binding",
-                     "eda_n_probes", "predicted_rl_median", "delta_rank", "measured_long_au",
-                     "measured_kau", "class"]].rename(columns={"predicted_rl_median": "rl_median"})
+                     "eda_n_probes", "predicted_score", "delta_rank", "measured_long_au",
+                     "measured_kau", "class"]]
         table.to_csv(os.path.join(output_path, "eda_vs_rl_rerank.csv"), index=False)
         for _, r in table.iterrows():
             print(f"  RL #{r['rl_rank']} {r['center']}: EDA #{r['eda_rank']} "

@@ -13,7 +13,7 @@ Inputs (all under ../data/):
         the labelled gel image used as panel A.
   data/lab_validation_candidates.csv
         the 12 RL-designed templates with their predicted RL median
-        binding score (TOP uses RL_Median, WORST uses Predicted_Score).
+        binding score (Predicted_Score for every template).
 
 Output:
   figures/fig_exp_validation_quantified.jpg
@@ -59,11 +59,16 @@ ratio = top8_mean / worst4_mean
 _, mwu_p = mannwhitneyu(top8, worst4, alternative="two-sided")
 _, mwu_p_one = mannwhitneyu(top8, worst4, alternative="greater")
 
-# panel C: predicted RL score per template (TOP -> RL_Median, WORST -> Predicted_Score)
+# Panel C: one score definition for all twelve templates.
+# RL_Median is a centre-level median across optimisation episodes and is NaN for every
+# control, so using it where available would put the eight maximizers and the four
+# controls on two different scales. Predicted_Score is the per-sequence prediction and
+# is defined for all twelve.
 c = pd.read_csv(CAND)
 top = c[c["Type"] == "TOP"].sort_values("Rank")
 wor = c[c["Type"] == "WORST"].sort_values("Rank")
-xc = np.concatenate([top["RL_Median"].to_numpy(float), wor["Predicted_Score"].to_numpy(float)])
+assert wor["RL_Median"].isna().all(), "controls unexpectedly carry a centre-level median"
+xc = np.concatenate([top["Predicted_Score"].to_numpy(float), wor["Predicted_Score"].to_numpy(float)])
 yc = np.concatenate([top8, worst4])
 rho, sp_p = spearmanr(xc, yc)
 
