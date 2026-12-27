@@ -1,6 +1,10 @@
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib import __version__ as _mpl_version
+# boxplot(labels=...) became boxplot(tick_labels=...) in Matplotlib 3.9 and the old
+# name is dropped in 3.11. Pick the right one so the figure renders either side of that.
+_MPL_TICK_LABELS = tuple(int(x) for x in _mpl_version.split(".")[:2]) >= (3, 9)
 import seaborn as sns
 import logomaker
 import os
@@ -966,7 +970,8 @@ class ExploratoryDataAnalysis:
 
         # Boxplot
         plt.figure(figsize=(6, 5))
-        plt.boxplot([x, y], labels=["GT-rich", "AG-rich"], showfliers=False)
+        _labels = {"tick_labels" if _MPL_TICK_LABELS else "labels": ["GT-rich", "AG-rich"]}
+        plt.boxplot([x, y], showfliers=False, **_labels)
         plt.ylabel("Score")
         plt.title("Scores by background group")
         plt.tight_layout()

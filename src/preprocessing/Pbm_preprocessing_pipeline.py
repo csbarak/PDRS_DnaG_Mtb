@@ -846,7 +846,7 @@ def aggregate_replicates(df):
     print("="*70)
     
     # Filter to only sequences with Rep pattern
-    df_reps = df[df['ID'].str.contains('_Rep\d+$', na=False, regex=True)].copy()
+    df_reps = df[df['ID'].str.contains(r'_Rep\d+$', na=False, regex=True)].copy()
     
     # Extract base sequence (remove _RepX)
     df_reps['base_seq'] = df_reps['ID'].str.replace(r'_Rep\d+$', '', regex=True)
