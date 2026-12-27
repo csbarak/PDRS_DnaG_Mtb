@@ -63,11 +63,18 @@ def main(argv=None):
         print("Primases:", ", ".join(profiles.available_profiles()) or "(none)")
         print("\nStages, in run order:")
         for i, s in enumerate(STAGES, 1):
-            slow = "  [slow]" if s.slow else ""
-            print(f"  {i:>2}. {s.name:<28} ~{s.est_minutes:>4.0f} min{slow}  {s.title}")
-        total = sum(s.est_minutes for s in STAGES)
-        print(f"\nEstimated total for M. tuberculosis: about {total / 60:.1f} h "
-              f"({sum(s.est_minutes for s in STAGES if not s.slow):.0f} min with --skip-slow)")
+            marks = ("  [slow]" if s.slow else "") + ("  [optional]" if s.optional else "")
+            print(f"  {i:>2}. {s.name:<28} ~{s.est_minutes:>4.0f} min{marks}  {s.title}")
+        default = [s for s in STAGES if not s.optional]
+        optional = [s for s in STAGES if s.optional]
+        total = sum(s.est_minutes for s in default)
+        print(f"\nThe default workflow is the {len(default)} stages not marked [optional]: "
+              f"about {total / 60:.1f} h for M. tuberculosis "
+              f"({sum(s.est_minutes for s in default if not s.slow):.0f} min with --skip-slow).")
+        if optional:
+            print(f"[optional] reproduces no reported result and is left out unless named with "
+                  f"--stages or requested with --include-optional: "
+                  f"{', '.join(s.name for s in optional)}.")
         return 0
     if not args.primase:
         parser.error("--primase is required (or use --list)")
