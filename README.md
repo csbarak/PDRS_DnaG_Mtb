@@ -99,7 +99,7 @@ reproduce no reported result, are left out of a default run, and are documented 
 ## Sequence design
 
 The designed sequences come from **steepest-ascent hill climbing against the frozen
-model**, not from reinforcement learning. Every single-nucleotide neighbour of the free
+model**, not reinforcement learning, whatever the archived column names suggest. Every single-nucleotide neighbour of the free
 positions is enumerated (27 free positions x 3 substitutions = 81, with the centre fixed),
 scored, and the best taken only if it strictly improves; the search stops at a local
 optimum. The historical names `simple_rl` and `RL_Median` are kept so archived output
