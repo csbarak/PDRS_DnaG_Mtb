@@ -30,7 +30,7 @@ of `run_*` methods plus private helpers:
 | `feature_workflows.py` | feature construction and reduction |
 | `sequence_workflows.py` | candidate generation and the bench-validation comparison |
 | `validation_workflows.py` | experimental validation, the 59-oligo analysis |
-| `genome_frequency_workflows.py` | genome k-mer scans |
+| `genome_frequency_workflows.py` | genome k-mer scans. **Optional**: exploratory, reproduces no reported result, and excluded from the default workflow ([OPTIONAL_INFRASTRUCTURE.md](OPTIONAL_INFRASTRUCTURE.md)) |
 
 Because they are mixins, `self` inside any of them is the one workflow object, and
 `self.config`, `self._path(...)` and the loaded data are shared. That is why a method in

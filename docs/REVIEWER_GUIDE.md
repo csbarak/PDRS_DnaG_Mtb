@@ -48,11 +48,16 @@ R² is a selection-time figure, not an independent test estimate.
                                      at 750 nM enzyme (a DIFFERENT assay and a
                                      different concentration from the PBM above)
           |
-  (9) Genome-wide and comparative    k-mer distribution across genomes; MT vs SA, Yp, BA, T7
 ```
 
 Stages 1 to 3 are data preparation; 4 to 6 are the model and the statistics it supports;
-7 and 8 are the prospective test; 9 places the result in context.
+7 and 8 are the prospective test. That is the whole of the reported work.
+
+Whole-genome scanning and comparisons with the other primases run in the lab are **not**
+part of it. They are exploratory, they support no reported claim, and they do not run in
+a default workflow; see [OPTIONAL_INFRASTRUCTURE.md](OPTIONAL_INFRASTRUCTURE.md). The
+retrospective panel of 59 genomic oligonucleotides in stage 8 is a bench experiment on
+genome-derived 36-mers, not a scan of a genome.
 
 **Three quantities that are easy to conflate, and are kept distinct throughout:**
 
