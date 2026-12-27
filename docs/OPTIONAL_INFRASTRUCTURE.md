@@ -9,8 +9,8 @@ without a genome FASTA or a database, and the exploratory work is worth continui
 
 | Stage | Why it is separated | Needs |
 |---|---|---|
-| `kmer_genome_distribution` | Whole-genome scanning is exploratory; reported in no manuscript | a genome FASTA |
-| `genome_recognition_frequency` | Same | a genome FASTA and a candidates CSV |
+| `kmer_genome_distribution` | Whole-genome scanning is exploratory; reported in no manuscript | nothing extra |
+| `genome_recognition_frequency` | Same | a candidates CSV from `generate_seq` |
 | `db_export` | MongoDB was built after the validation experiment | `pymongo`, a reachable database |
 
 A regression test enforces the separation:
@@ -34,26 +34,27 @@ unpublished comparative analyses of additional primases.
 
 ## Running the genome analyses
 
-Both stages need a genome FASTA, which is not in the repository. Point to it through
-the primase profile rather than editing code, and keep it outside the repository:
+The reference genomes are in the repository and already wired by relative path, so these
+stages run without any further setup:
 
-```yaml
-# config/primases/MT.yaml
-kmer_genome_distribution:
-  k_values: [5, 6, 8]
-  genome_fasta: ${PRIMASE_GENOME_FASTA}     # set the variable; do not hardcode a path
-genome_recognition_frequency:
-  genome_fasta: ${PRIMASE_GENOME_FASTA}
-  candidates_csv: results/<run>/generate_seq/rl_candidates.csv
-```
+| File | Accession | Size |
+|---|---|---|
+| [`data/genomes/MT_H37Rv.fna`](../data/genomes/MT_H37Rv.fna) | NC_000962.3, *M. tuberculosis* H37Rv | 4.5 MB |
+| [`data/genomes/T7.fna`](../data/genomes/T7.fna) | NC_001604.1, phage T7 | 40 KB |
+
+Both are public reference sequences, not unpublished laboratory data. The paths live in
+`config/DNASequenceAnalysisConfiguration.yaml` and `config/T7_700_new_config.yaml` as
+relative paths; no absolute path is committed. To scan a different genome, point those
+keys at your own file rather than editing code.
 
 ```bash
-export PRIMASE_GENOME_FASTA=/path/to/GCF_000195955.2_ASM19595v2_genomic.fna
-
 python run_pipeline.py --primase MT --stages kmer_genome_distribution
 python run_pipeline.py --primase MT --stages genome_recognition_frequency
 python run_pipeline.py --primase MT --include-optional        # all optional stages
 ```
+
+`genome_recognition_frequency` also needs a candidates CSV, which `generate_seq` produces,
+so run that stage first or point the key at an existing run's output.
 
 Implementation: [`src/core/workflows/genome_frequency_workflows.py`](../src/core/workflows/genome_frequency_workflows.py).
 
