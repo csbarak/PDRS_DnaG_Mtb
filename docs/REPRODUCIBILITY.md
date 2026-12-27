@@ -25,11 +25,33 @@ action that no stage performs.
 | # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
 |---|---|---|---|---|---|---|---|
 | 1.1 | 180,880 | raw spot records on the array | `PbmPreprocessingPipeline` (`src/preprocessing/Pbm_preprocessing_pipeline.py`) | raw GenePix `.gpr` | `MT_500_processed_pipeline_summary.csv` row "Raw Sequences" | `--stages qc` | yes |
-| 1.2 | 175,824 / 1,806 / 3,250 | designed / control / dark-corner and unassigned spots | same | same | corner and control check PNGs | `--stages qc` | yes, sums to 180,880 |
+| 1.2 | 175,824 / 1,806 / 3,250 | empty-Name / named-control / dark-corner and unassigned spots | same | same | corner and control check PNGs | `--stages qc` | yes, sums to 180,880 |
+| 1.2a | 175,104 + 720 | of the empty-Name spots: designed library (29,184 x 6) + 12 ERCC spike-ins x 60 | `tests/test_pbm_counts_and_splits.py` reads the GPR directly | `data/MT_gpr_files/...488_500_50_results_1-4- Mt.gpr` | n/a | `pytest tests/test_pbm_counts_and_splits.py` | yes |
 | 1.3 | 29,184 | unique designed probes after replicate aggregation | same | same | summary row "Aggregated Sequences" | `--stages qc` | yes |
 | 1.4 | 6 | replicate spots per probe | same | same | `replicate_count` column | `--stages qc` | yes, min = max = 6 |
 | 1.5 | 25,169 | probes retained after filtering (4,015 removed, 13.8%) | same | same | summary row "Filtered Sequences"; `MT_500_processed.csv` | `--stages qc` | yes |
 | 1.6 | 15,102 / 5,034 / 5,033 | train / validation / reserved split | `FlowPreprocessor._split_by_modulo_and_save` (`src/preprocessing/preprocessing_for_flow.py:154`) | `MT_500_aggregated_with_seq.csv` | `data/primase_MT_500_{train,val,test}_data.csv` | `--stages split` | yes |
+
+**The 720, resolved.** The decomposition is now exact, verified against the raw GenePix
+record rather than inferred:
+
+| Category | Spots | How it is identified |
+|---|---|---|
+| designed library | 175,104 | `Name` empty, ID unique: 29,184 probes x 6 replicates |
+| ERCC spike-in controls | 720 | `Name` empty, ID repeated 60x: 12 ERCC probes |
+| named controls | 1,806 | 600 NegativeControl + 600 `E1A_r60_*` + 606 other |
+| dark corner | 2,328 | `Name` = DarkCorner |
+| unassigned | 922 | `Name` = NA |
+| **total** | **180,880** | |
+
+The twelve are ERCC-00012_90, ERCC-00028_121, ERCC-00043_129, ERCC-00053_71, ERCC-00062_278,
+ERCC-00075_180, ERCC-00077_121, ERCC-00097_63, ERCC-00104_60, ERCC-00144_60, ERCC-00160_243
+and ERCC-00171_229: manufacturer spike-in controls that carry no `Name`, so a count of
+"designed spots" taken as "Name is empty" includes them and over-counts the library by
+exactly 720. Both figures are individually correct and describe **different populations**:
+175,824 is the empty-Name spot count; 175,104 is the designed library, which is 29,184 x 6
+exactly. Nothing here needs changing; the distinction needs stating. See the manuscript note
+in section 10.
 
 **Split rule.** Stable sort by `score` descending, then `index % 5`: groups {0,1,2} train, {3}
 validation, {4} reserved. Train and validation membership were checked ID for ID against the
@@ -219,3 +241,45 @@ confounds position with local composition in any positional analysis (see sectio
 | Optimizer terminology and kept identifiers | `tests/test_optimizer_terminology.py` |
 
 Run them all with `python -m pytest tests/ -q`.
+
+---
+
+## 10. Proposed manuscript corrections
+
+Reported only. **No manuscript, supplementary document or CV was modified.** Each item is a
+wording imprecision, not a wrong result; nothing below changes a conclusion.
+
+| # | Where | Current wording | Issue | Suggested |
+|---|---|---|---|---|
+| 10.1 | both manuscripts, array description | "175,824 designed library spots" | This is the count of spots whose GPR `Name` is empty. 720 of them are twelve ERCC spike-in controls at 60 replicates. The designed library is 175,104 = 29,184 x 6. | "175,104 designed library spots (29,184 probes in six replicates), alongside 720 ERCC spike-in control spots" |
+| 10.2 | both manuscripts, stacking paragraph | "Adding 43 such [stacking] features" / "43 retained stacking descriptors" | The 43 are 42 stacking descriptors **plus** `center_has_GC_step`. Both manuscripts then correctly note the indicator is present and is not a stacking descriptor, so the caveat is already there; only the count phrasing implies all 43 are geometric. | "42 retained stacking descriptors together with a binary central GC-step indicator" |
+| 10.3 | CV, modelling bullet | "validation R^2 = 0.724" next to "from 0.725 to 0.730" | 0.7247 truncates to 0.724 and rounds to 0.725, so the same baseline appears as two numbers in adjacent bullets. | use 0.725 in both, or 0.7247 once |
+| 10.4 | thesis Table 2 (not in either manuscript) | XGB_Cluster validation R^2 = 0.703 | Unresolved. See section 11; the current run gives 0.045 for a diagnosed reason. The nearest reproducible figure is 0.7054, the globally fitted XGBoost_Optuna in `improved_cluster_training/comparison.csv`. | no manuscript action; thesis is already deposited |
+
+## 11. Unresolved
+
+**The cluster-aware model (thesis Table 2, 0.703).** Diagnosed, not fixed. The training and
+validation cluster IDs come from different k-means fits: the partition is the same, but the
+labels are permuted (train to val 0->0 1->4 2->2 3->7 4->6 5->5 6->3 7->1; the mean-score
+difference falls from 0.0984 to 0.0043 once matched, and only clusters 0, 2 and 5 are fixed
+points). Cluster-specific models are keyed by ID, so five of eight are applied to a cluster
+they never saw, giving train R^2 0.97 against validation 0.045.
+
+Supporting evidence that the models themselves are sound:
+`cluster_diagnostics/per_cluster_stats.csv` gives within-cluster validation R^2 of 0.37 to
+0.81 with consistent labels, and `improved_cluster_training/comparison.csv` records 0.7054
+for the globally fitted XGBoost_Optuna.
+
+Repairing it requires re-running the clustering, which is not authorized. The expected-failure
+test is retained and carries the diagnosis; see `tests/test_cluster_label_consistency.py`.
+
+**Two MT validation cluster assignments exist** and agree on only 25.4% of labels
+(`pca_analysis/validation_cluster_assignments.csv`, December 2025, and
+`cluster_analysis/validation_cluster_assignments.csv`, March 2026). The stale copy should be
+removed once the clustering is re-run.
+
+**A stray T7 directory sits at the repository root.** `cluster_analysis/` at the top level is
+a byte-for-byte copy of T7's analysis (8 clusters, 9,786 probes, matching
+`primase_T7_700_new_train_data`), not MT's. An MT-focused reader will mistake it for MT; the
+authoritative MT copy is `results/primase_MT_500_train_data/cluster_analysis/` (15,102
+probes). Left in place, since the brief forbids reorganizing historical directories.
