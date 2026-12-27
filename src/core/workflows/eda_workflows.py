@@ -2524,7 +2524,7 @@ class EdaWorkflowsMixin:
     def run_synthesis_analysis(self, verbose=True):
         """
         Cross-reference all findings: center trinucleotides, flanking GT, clusters,
-        SHAP, directional reading, model residuals — into a unified biological model.
+        SHAP, positional composition, model residuals — into a unified biological model.
         Produces 7 publication-quality panels connecting all previous analyses.
 
         Key question: Is the GC dinucleotide step at positions 15-17 the core recognition unit?
@@ -2733,9 +2733,17 @@ class EdaWorkflowsMixin:
             print("  SKIPPED: No cluster assignments found")
 
         # ================================================================
-        # PLOT 3: Directional GT Reading — 5' to 3'
+        # PLOT 3: local G+T composition along the probe
         # ================================================================
-        print("\nPLOT 3: Directional GT reading")
+        # What is measured: the fraction of positions that are G or T inside a sliding
+        # 5-nucleotide window, correlated with binding score. That is base composition,
+        # NOT GT dinucleotide frequency (dinuc_GT) and NOT combined GT/TG frequency.
+        #
+        # What it does not show: a reading direction. The probe is asymmetric, 15
+        # nucleotides 5' of the centre and 12 nucleotides 3' of it, so any difference
+        # between the ends is confounded with how much sequence each end has. The output
+        # file keeps its historical name so archived runs stay readable.
+        print("\nPLOT 3: local G+T composition by position")
 
         window_size = 5
         window_centers = []
@@ -2767,8 +2775,8 @@ class EdaWorkflowsMixin:
                    edgecolor='white', linewidth=0.5)
         axes[0].axhline(0, color='black', linewidth=0.5)
         axes[0].axvspan(14.5, 17.5, alpha=0.15, color='red', label='Center (15-17)')
-        axes[0].set_ylabel('Pearson r (GT content vs Binding)', fontsize=11)
-        axes[0].set_title("5' to 3' Directional GT Reading: Where Does GT Matter Most?",
+        axes[0].set_ylabel('Pearson r (local G+T fraction vs binding)', fontsize=11)
+        axes[0].set_title("Local G+T composition vs binding, by window position",
                          fontsize=13)
         axes[0].legend(fontsize=10)
         axes[0].set_xlabel('Window Center Position', fontsize=11)
@@ -2784,8 +2792,9 @@ class EdaWorkflowsMixin:
                     linewidth=2, markersize=5, label='Low binders (bottom 25%)')
         axes[1].axvspan(14.5, 17.5, alpha=0.15, color='red', label='Center (15-17)')
         axes[1].set_xlabel('Window Center Position', fontsize=11)
-        axes[1].set_ylabel('Mean GT Fraction in Window', fontsize=11)
-        axes[1].set_title('GT Content: High Binders vs Low Binders by Position',
+        axes[1].set_ylabel('Mean G+T base fraction in window', fontsize=11)
+        axes[1].set_title('Local G+T composition: high vs low binders, by position\n'
+                          "(probe is asymmetric: 15 nt 5' of centre, 12 nt 3' of it)",
                          fontsize=12)
         axes[1].legend(fontsize=10)
 
@@ -2803,7 +2812,8 @@ class EdaWorkflowsMixin:
             plt.savefig(os.path.join(output_path, f'directional_gt_reading.{ext}'),
                        dpi=300, bbox_inches='tight', facecolor='white')
         plt.close()
-        print("  Saved: directional_gt_reading")
+        print("  Saved: directional_gt_reading (local G+T composition; the file name "
+              "is historical)")
 
         # ================================================================
         # PLOT 4: Model Residuals by Center Type
@@ -3038,16 +3048,24 @@ class EdaWorkflowsMixin:
         axes[2].set_xticklabels(['Q1\n(lowest)', 'Q2', 'Q3', 'Q4', 'Q5\n(highest)'],
                                fontsize=9)
         axes[2].set_ylabel('Delta Binding from Mean', fontsize=11)
-        axes[2].set_title('Marginal Effects: Center vs Flanking', fontsize=12)
+        axes[2].set_title('Marginal binding by quintile: centre and flanking', fontsize=12)
         axes[2].legend(fontsize=10)
         axes[2].axhline(0, color='black', linewidth=0.5)
 
         cq_range = cq_marginal.values.max() - cq_marginal.values.min()
         gt_range = gt_marginal.values.max() - gt_marginal.values.min()
+        # A ratio of the spread of two marginal curves. Not a ratio of effect sizes:
+        # the flanking marginal is not monotonic across quintiles, so its range does not
+        # measure a graded effect. Flagged on the figure so the number cannot travel alone.
+        _gt_vals = gt_marginal.values
+        _gt_monotonic = bool(np.all(np.diff(_gt_vals) >= 0) or np.all(np.diff(_gt_vals) <= 0))
         axes[2].text(0.02, 0.95,
-                    f'Center range: {cq_range:.4f}\nFlanking range: {gt_range:.4f}\n'
-                    f'Ratio: {cq_range / max(gt_range, 0.0001):.1f}:1',
-                    transform=axes[2].transAxes, va='top', fontsize=10,
+                    f'Centre marginal range: {cq_range:.4f}\n'
+                    f'Flanking marginal range: {gt_range:.4f}\n'
+                    f'Range ratio: {gt_range / max(cq_range, 0.0001):.1f}:1 '
+                    f'(spread, not effect size)\n'
+                    f'Flanking marginal monotonic: {"yes" if _gt_monotonic else "no"}',
+                    transform=axes[2].transAxes, va='top', fontsize=9,
                     bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
 
         plt.suptitle('The Two-Signal Model: Center Recognition + Flanking Amplification',
