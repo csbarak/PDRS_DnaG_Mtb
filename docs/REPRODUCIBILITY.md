@@ -302,3 +302,45 @@ a byte-for-byte copy of T7's analysis (8 clusters, 9,786 probes, matching
 `primase_T7_700_new_train_data`), not MT's. An MT-focused reader will mistake it for MT; the
 authoritative MT copy is `results/primase_MT_500_train_data/cluster_analysis/` (15,102
 probes). Left in place, since the brief forbids reorganizing historical directories.
+
+---
+
+## 12. Coverage across the four manuscript documents
+
+The four reviewer-facing documents, and which of this file's claims each one carries. "Main"
+is the corrected original manuscript, "Short" the shortened version, "SI" their respective
+supplementary documents.
+
+| Claim | Main | SI | Short | Short SI | Section here |
+|---|---|---|---|---|---|
+| Array counts (180,880 / 29,184 / 25,169) | yes | yes | yes | yes | 1 |
+| Designed-library decomposition incl. the 720 | no | no | no | no | 1 (new; see 10.1) |
+| Deterministic split 15,102 / 5,034 / 5,033 | yes | yes | yes | yes | 1 |
+| Strict GC step +11.3%, p = 5.2e-24, d = 0.26 | yes | yes | yes | yes | 2 |
+| CG-only null control | yes | yes | yes | yes | 2 |
+| Whole-probe GT frequency r = 0.52 | yes | yes | yes | yes | 3 |
+| Flanking G+T, non-monotonic, ratio 4.84 | yes | yes | yes | yes | 3 |
+| Validation R² 0.7247 (330 features) | yes | yes | yes | yes | 4 |
+| Augmented 0.7304, delta +0.0057 | yes | yes | yes | yes | 4 |
+| 0.7240 (270-feature locked-params refit) | no | no | no | no | 4 |
+| Twelve designed templates (8 + 4 controls) | yes | yes | yes | yes | 5 |
+| Spearman ρ = +0.622, p = 0.031, n = 12 | yes | yes | yes | yes | 5 |
+| Permutation p = 0.034, CI [−0.004, +0.936] | yes | yes | yes | yes | 5 |
+| Within-maximizer ρ = +0.33, p = 0.42 | yes | yes | yes | yes | 5 |
+| Group mean ratio 3.33, MWU p = 0.073 | yes | yes | yes | yes | 5 |
+| 59 oligonucleotides, p = 0.0096, r = +0.394 | yes | yes | yes | yes | 6 |
+| T7 control recovers GTC, 93-97% G+T | yes | yes | yes | yes | 2 |
+| Cluster-aware model R² 0.703 | **no** | **no** | **no** | **no** | 11 (thesis only) |
+
+**Coverage, stated without inflation.** Every quantitative claim that appears in any of the
+four documents is mapped in sections 1 to 7 above, and each was independently recalculated or
+verified against an archived output; the status column there says which. Three rows are in
+this file but in none of the documents: the designed-library decomposition and the 0.7240
+refit, both added by this audit, and the cluster-aware model, which appears in the deposited
+thesis only.
+
+Two caveats a reader should not have to infer. First, the two supplementary documents are
+supporting material for their manuscripts and repeat their parents' numbers rather than
+introducing independent ones, which is why the SI columns largely mirror the main columns.
+Second, a "yes" means the claim appears and is mapped, not that the wording is ideal: the
+three wording imprecisions in section 10 sit inside rows marked yes.
