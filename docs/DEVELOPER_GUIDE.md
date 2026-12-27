@@ -196,3 +196,36 @@ the model.
 | 1.5 µM gel absent | `data/lab_gel_quantification/` | any claim resting on the second concentration is not reproducible from this repository |
 | `db_export` untested | `src/pipeline/db_export.py` | optional stage, not exercised by the suite |
 | Duplicate import block | `sequence_workflows.py` lines 20-22 and 37-39 | harmless, pre-existing; left alone deliberately |
+
+---
+
+## Cluster assignment caches
+
+`assign_validation_to_clusters` caches its result, and the cache is validated by **content and
+provenance**, not by modification time. Each saved assignment is written with a sidecar,
+`<file>.provenance.json`, fingerprinting:
+
+| Recorded | Why |
+|---|---|
+| k-means cluster centres, k, feature count | identifies the fit, not the file |
+| the scaler's **learned** parameters | a refit scaler of the same class must not pass |
+| any further fitted transformation, e.g. a PCA | same reason, for the whole chain |
+| the feature ordering | scaling is per-column, so order is part of the definition |
+| the set of sequences | the cache must describe this population |
+| the sequence-to-cluster assignment | editing or swapping the labels is rejected |
+
+On load the fingerprint is recomputed and any mismatch is rejected with a reason. Labels are
+then joined to the caller's sequences **by sequence identifier**; the join must be unique and
+complete, and fails loudly on duplicate, missing, blank or surplus identifiers. Row order is
+never treated as identity, and reordering a file alone does not invalidate it: both the
+sequence and assignment digests are order-independent.
+
+**If you add a fitted step to the clustering chain**, pass it in `transforms` so it enters the
+fingerprint. An object that exposes none of the recognised learned attributes
+(`_FITTED_ATTRS`) is treated as unverifiable, and cache reuse is **disabled** for it rather
+than assumed harmless. Extend `_FITTED_ATTRS` to support a new transformation properly.
+
+Bumping `SCHEMA_VERSION` invalidates existing sidecars by design: the next run recomputes and
+rewrites them, which is cheap, while silently accepting an old record is not.
+
+Guards: `tests/test_cluster_assignment_cache.py`.

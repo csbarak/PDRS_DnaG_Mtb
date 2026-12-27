@@ -3272,6 +3272,13 @@ class ModelWorkflowsMixin:
                 if os.path.exists(_sc_path):
                     with open(_sc_path, 'rb') as f:
                         _sc = pickle.load(f)
+                # Any further fitted transformation (a PCA, for Counts_PCA) must enter the
+                # fingerprint too, otherwise a refit PCA would pass unnoticed.
+                _transforms = {}
+                _pca_path = os.path.join(cluster_output, f'clustering_pca_{_m}.pkl')
+                if os.path.exists(_pca_path):
+                    with open(_pca_path, 'rb') as f:
+                        _transforms['pca'] = pickle.load(f)
             except Exception as exc:
                 cached_labels, cache_reason = None, f"cannot load the fitted clustering ({exc})"
             else:
@@ -3282,6 +3289,7 @@ class ModelWorkflowsMixin:
                         val_cluster_file,
                         self.val_data['Sequence'].values,
                         _sc, _km, kmer_feature_names(),
+                        transforms=_transforms,
                     )
         else:
             cache_reason = "no cached validation_cluster_assignments.csv"
@@ -3427,6 +3435,7 @@ class ModelWorkflowsMixin:
             kmeans=kmeans_model,
             feature_names=kmer_feature_names(),
             scores=val_scores,
+            transforms=({"pca": pca_model} if pca_model is not None else {}),
             extra={"encoding_method": str(encoding_method),
                    "source": "assign_validation_to_clusters"},
         )

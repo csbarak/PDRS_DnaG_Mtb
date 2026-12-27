@@ -9,8 +9,16 @@ So each saved assignment carries a provenance sidecar recording a fingerprint of
 
   * the fitted k-means (cluster centres, k, feature count),
   * the fitted scaler (its learned parameters, not just its type),
-  * the feature ordering, which is load-bearing because scaling is per-column, and
-  * the set of sequences assigned.
+  * any further fitted transformation in the pipeline, such as a PCA, by its learned
+    parameters,
+  * the feature ordering, which is load-bearing because scaling is per-column,
+  * the set of sequences assigned, and
+  * the assignment itself: the sequence-to-cluster mapping, so editing or replacing the
+    labels without rewriting the provenance is rejected.
+
+A transformation whose learned parameters cannot be read is not assumed harmless: the
+provenance records that it was unverifiable, and cache reuse is then refused outright rather
+than resting on an unchecked assumption.
 
 On load the fingerprint is recomputed and compared. Anything that does not match is rejected
 with a reason rather than silently reused.
@@ -30,7 +38,7 @@ import numpy as np
 import pandas as pd
 
 PROVENANCE_SUFFIX = ".provenance.json"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _digest(*parts):
@@ -46,8 +54,57 @@ def _digest(*parts):
     return h.hexdigest()
 
 
-def fingerprint_clustering(scaler, kmeans, feature_names):
-    """Identify the fitted objects by what they learned, not by when they were written."""
+def assignment_digest(sequences, labels):
+    """Digest of the sequence-to-cluster mapping itself.
+
+    Taken over the pairs sorted by sequence, so it is independent of row order: a reordered
+    file still matches, while an edited label does not. This is what makes a hand-modified or
+    swapped-in labels file fail validation instead of being trusted.
+    """
+    sequences = [str(x) for x in sequences]
+    labels = np.asarray(labels)
+    if len(sequences) != len(labels):
+        raise ValueError("sequences and labels differ in length: %d vs %d"
+                         % (len(sequences), len(labels)))
+    pairs = sorted("%s=%s" % (s, l) for s, l in zip(sequences, labels))
+    return _digest(pairs)
+
+
+# Learned attributes by which a fitted transformation is identified. A transformation that
+# exposes none of these cannot be verified, and the cache is then not reused.
+_FITTED_ATTRS = (
+    "components_", "explained_variance_", "explained_variance_ratio_", "singular_values_",
+    "mean_", "var_", "scale_", "min_", "data_min_", "data_max_", "n_components_",
+)
+
+
+def fingerprint_transform(transform):
+    """Identify one fitted transformation by what it learned.
+
+    Returns (digest, verifiable). `verifiable` is False when the object exposes no learned
+    attribute, meaning its provenance cannot be established.
+    """
+    if transform is None:
+        return _digest("none"), True
+    parts = [type(transform).__name__]
+    found = False
+    for attr in _FITTED_ATTRS:
+        v = getattr(transform, attr, None)
+        if v is None:
+            continue
+        found = True
+        parts.append(attr)
+        parts.append(np.asarray(v, dtype=np.float64) if np.ndim(v) else str(v))
+    return _digest(*parts), found
+
+
+def fingerprint_clustering(scaler, kmeans, feature_names, transforms=None):
+    """Identify the fitted objects by what they learned, not by when they were written.
+
+    `transforms` holds any further fitted step between scaling and k-means, such as a PCA,
+    as a mapping of name to object. Each is fingerprinted by its learned parameters. If one
+    exposes none, `transforms_verifiable` comes back False and the cache is not reused.
+    """
     if kmeans is None or not hasattr(kmeans, "cluster_centers_"):
         raise ValueError("a fitted k-means with cluster_centers_ is required")
     if feature_names is None or len(feature_names) == 0:
@@ -64,6 +121,12 @@ def fingerprint_clustering(scaler, kmeans, feature_names):
                 scaler_parts.append(attr)
                 scaler_parts.append(np.asarray(v, dtype=np.float64))
 
+    transform_digests, verifiable = {}, True
+    for name, obj in sorted((transforms or {}).items()):
+        d, ok = fingerprint_transform(obj)
+        transform_digests[str(name)] = d
+        verifiable = verifiable and ok
+
     return {
         "schema_version": SCHEMA_VERSION,
         "n_clusters": int(kmeans.n_clusters),
@@ -72,6 +135,9 @@ def fingerprint_clustering(scaler, kmeans, feature_names):
         "scaler_digest": _digest(*scaler_parts),
         "feature_order_digest": _digest(list(feature_names)),
         "n_feature_names": int(len(feature_names)),
+        "transforms_digest": _digest(*[f"{k}:{v}" for k, v in sorted(transform_digests.items())]),
+        "transform_names": sorted(transform_digests),
+        "transforms_verifiable": bool(verifiable),
     }
 
 
@@ -92,7 +158,7 @@ def provenance_path(assignment_path):
 
 
 def write_assignment(assignment_path, sequences, labels, scaler, kmeans, feature_names,
-                     scores=None, extra=None):
+                     scores=None, extra=None, transforms=None):
     """Write the assignment and its provenance sidecar together."""
     sequences = [str(x) for x in sequences]
     labels = np.asarray(labels)
@@ -106,8 +172,9 @@ def write_assignment(assignment_path, sequences, labels, scaler, kmeans, feature
     frame["Cluster"] = labels
     pd.DataFrame(frame).to_csv(assignment_path, index=False)
 
-    record = dict(fingerprint_clustering(scaler, kmeans, feature_names))
+    record = dict(fingerprint_clustering(scaler, kmeans, feature_names, transforms))
     record.update(fingerprint_sequences(sequences))
+    record["assignment_digest"] = assignment_digest(sequences, labels)
     record["label_counts"] = {str(k): int(v) for k, v in
                               zip(*np.unique(labels, return_counts=True))}
     if extra:
@@ -117,7 +184,8 @@ def write_assignment(assignment_path, sequences, labels, scaler, kmeans, feature
     return record
 
 
-def validate_cached_assignment(assignment_path, sequences, scaler, kmeans, feature_names):
+def validate_cached_assignment(assignment_path, sequences, scaler, kmeans, feature_names,
+                               transforms=None):
     """Decide whether a cached assignment may be reused.
 
     Returns (labels_aligned_to_sequences, None) when it may, else (None, reason).
@@ -142,12 +210,22 @@ def validate_cached_assignment(assignment_path, sequences, scaler, kmeans, featu
                       % (stored.get("schema_version"), SCHEMA_VERSION))
 
     try:
-        current = fingerprint_clustering(scaler, kmeans, feature_names)
+        current = fingerprint_clustering(scaler, kmeans, feature_names, transforms)
     except ValueError as exc:
         return None, "cannot fingerprint the current clustering (%s)" % exc
 
+    # A transformation whose learned parameters cannot be read is not assumed harmless:
+    # refuse reuse rather than rest on an unchecked assumption.
+    if not current.get("transforms_verifiable", True):
+        return None, ("a fitted transformation (%s) exposes no learned parameters, so its "
+                      "provenance cannot be established; cache reuse is disabled for it"
+                      % ", ".join(current.get("transform_names") or ["unnamed"]))
+    if not stored.get("transforms_verifiable", True):
+        return None, "the cached assignment was written with an unverifiable transformation"
+
     for key, label in (("kmeans_digest", "the fitted k-means differs"),
                        ("scaler_digest", "the fitted scaler differs"),
+                       ("transforms_digest", "a fitted transformation differs"),
                        ("feature_order_digest", "the feature ordering differs"),
                        ("n_clusters", "k differs"),
                        ("n_features", "the feature count differs")):
@@ -164,6 +242,15 @@ def validate_cached_assignment(assignment_path, sequences, scaler, kmeans, featu
         labels = align_labels_by_sequence(assignment_path, sequences)
     except ValueError as exc:
         return None, str(exc)
+
+    # The labels themselves must be the ones the provenance was written for. Order-independent,
+    # so a reordered file still passes, while an edited or swapped-in label file does not.
+    if "assignment_digest" not in stored:
+        return None, "the provenance records no assignment digest"
+    if assignment_digest(sequences, labels) != stored["assignment_digest"]:
+        return None, ("the cached labels do not match the assignment the provenance was "
+                      "written for: the file was modified or replaced without rewriting its "
+                      "provenance")
     return labels, None
 
 
