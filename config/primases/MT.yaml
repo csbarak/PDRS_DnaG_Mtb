@@ -47,7 +47,7 @@ preprocessing:
   # (25,169 -> 25,170) and therefore every train/val/test assignment.
   defects:
     enabled: false
-    file: data-pipelines/protected-datasets/Mt-defective.json
+    file: data/slide_defects/Mt-defective.json
   # The committed split is the reference for every published number and contains
   # the sealed held-out test set. Preprocessing is re-run into the results folder
   # and COMPARED with it; the committed files are never rewritten.
