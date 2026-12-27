@@ -207,7 +207,7 @@ STAGES: List[Stage] = [
     # ------------------------------------------------------------ two signals
     Stage(
         name="synthesis", flow="synthesis",
-        title="Two-signal model: GC-step statistic, center x flank decomposition, directional GT reading",
+        title="Two-signal model: GC-step statistic, center x flank decomposition, positional G+T composition",
         requires=["eda"],
         outputs=["synthesis_analysis/two_signal_model.png", "synthesis_analysis/gc_step_statistics.csv"],
         est_minutes=1, thesis="Fig 22, 23, 24c; +11.3%, d=0.26",

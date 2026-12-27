@@ -3088,7 +3088,9 @@ class SequenceWorkflowsMixin:
         pad = 0.08 * (xs_all.max() - xs_all.min())
         x_line = np.linspace(xs_all.min() - pad, xs_all.max() + pad, 50)
         ax_c.plot(x_line, slope * x_line + intercept, "--", color="#999999", lw=1.6, zorder=1)
-        ax_c.set_xlabel("Predicted RL median binding score", fontsize=12)
+        # One scale for all 12 templates: Predicted_Score, not the centre-level RL_Median,
+        # which is NaN for the 4 minimization controls. See the 3.1-3.3 correction.
+        ax_c.set_xlabel("Predicted binding score", fontsize=12)
         ax_c.set_ylabel("Long-product intensity (k a.u.)", fontsize=12)
         ax_c.set_title("Model prediction vs gel quantification", fontsize=13, fontweight="bold", color=INK)
         ax_c.grid(True, color=GRID, linewidth=0.8)
@@ -3214,7 +3216,7 @@ class SequenceWorkflowsMixin:
         flag_row = tested.loc[flagship]
         handles = [
             Line2D([], [], color=FLAG, lw=3.4,
-                   label=f"{flagship}: highest measured AU (EDA #{flag_row['eda_rank']}, RL #{flag_row['rl_rank']})"),
+                   label=f"{flagship}: highest measured AU (EDA #{flag_row['eda_rank']}, optimizer #{flag_row['rl_rank']})"),
             Line2D([], [], color=class_colour["robust"], lw=1.8,
                    label=f"Robust (|rank change| <= {robust_max_abs_delta})"),
             Line2D([], [], color=class_colour["flanking-rescuable"], lw=1.8,

@@ -1118,7 +1118,7 @@ Top enriched:
         ax4.axhline(y=1.2, color='darkgreen', linestyle=':', linewidth=1.5, alpha=0.7, label='Strong (1.2x)')
         ax4.set_ylabel('Enrichment vs Background', fontsize=12)
         ax4.set_xlabel('Centers (sorted by enrichment)', fontsize=12)
-        ax4.set_title('RL Center Ranking by Enrichment', fontsize=14)
+        ax4.set_title('Optimizer Center Ranking by Enrichment', fontsize=14)
         ax4.set_xticks(range(len(centers)))
         ax4.set_xticklabels(centers, rotation=45, fontsize=11)
         ax4.legend(fontsize=10)
@@ -1210,7 +1210,7 @@ Top enriched:
         
         ax7.set_title('Performance Summary', fontsize=12, pad=20)
         
-        plt.suptitle('RL Pipeline Performance Assessment', fontsize=16, y=0.98)
+        plt.suptitle('Sequence-Optimizer Performance Assessment', fontsize=16, y=0.98)
         
         return fig
 

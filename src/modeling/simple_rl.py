@@ -1,3 +1,27 @@
+"""Sequence optimization by steepest-ascent hill climbing.
+
+WHAT THIS IS, AND WHAT IT IS NOT
+
+This module is named `simple_rl` and its class is `SimpleRLGenerator`, but the search it
+performs is NOT reinforcement learning. The names are kept because archived result files,
+output columns (`RL_Median`) and figure filenames refer to them, and renaming them would
+break the published artifacts. The algorithm itself is plain steepest-ascent hill climbing:
+
+  1. Start from a sequence.
+  2. Enumerate EVERY single-nucleotide neighbour of the free positions
+     (27 free positions x 3 substitutions = 81 neighbours when the 3-nt centre is fixed).
+  3. Score them all with the trained model and take the argmax.
+  4. Move there only if it is STRICTLY better; otherwise stop at a local optimum.
+
+There is no reward signal, no value function, no policy, no exploration/exploitation
+tradeoff and no temporal credit assignment. Nothing is learned during the search: the model
+is frozen and is used only as a scoring oracle. An "episode" here is one restart of this
+deterministic climb from a fresh random start, not an episode in the reinforcement-learning
+sense.
+
+Describe this as greedy local search, or steepest-ascent hill climbing, in anything written
+for other people. See docs/PIPELINE.md and REPRODUCE.md for the same statement.
+"""
 import numpy as np
 import pandas as pd
 from typing import List, Dict, Callable, Tuple
@@ -7,8 +31,10 @@ warnings.filterwarnings('ignore')
 
 class SimpleRLGenerator:
     """
-    Simple RL that uses your existing model to generate optimal sequences.
-    
+    Steepest-ascent hill climbing over sequence space, using the trained model as a frozen
+    scoring oracle. Not reinforcement learning; see the module docstring for why the name
+    stays.
+
     Three strategies:
     1. Fixed center + optimize background
     2. Fixed background + optimize center

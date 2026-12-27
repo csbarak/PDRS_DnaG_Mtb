@@ -577,7 +577,7 @@ class ValidationWorkflowsMixin:
             labels = [f"{r['center']}\n({r['method'].split('_')[0]})" for _, r in comp_df.iterrows()]
             ax.set_xticklabels(labels, fontsize=8, rotation=45, ha='right')
             ax.set_ylabel('Nucleotide %', fontsize=12)
-            ax.set_title(f'{primase_label} — RL-Generated TOP Sequence Composition', fontsize=14)
+            ax.set_title(f'{primase_label} — Optimized TOP Sequence Composition', fontsize=14)
             ax.legend(title='Nucleotide', loc='upper right')
             ax.set_ylim(0, 105)
 

@@ -1,6 +1,6 @@
 # Primases-Project
 
-Bioinformatics pipeline for comparative analysis of DNA primase sequence recognition. Combines high-throughput protein binding microarray (PBM) data with machine learning (XGBoost, SHAP, MI) and reinforcement-learning sequence generation to decode the DNA recognition preferences of bacterial DNA primases.
+Bioinformatics pipeline for comparative analysis of DNA primase sequence recognition. Combines high-throughput protein binding microarray (PBM) data with machine learning (XGBoost, SHAP, MI) and greedy local search over sequence space to decode the DNA recognition preferences of bacterial DNA primases.
 
 Primary organism: *Mycobacterium tuberculosis* DnaG, with bacteriophage T7 as a
 pipeline-validation control (the pipeline recovers T7's known GTC recognition
@@ -70,7 +70,7 @@ What reproduces, and how closely:
 - **Not reproducible by construction:** the original Optuna hyperparameter search
   was run without a fixed seed, so the search itself cannot be replayed. Its
   result is stored as the locked parameters (`LOCKED_XGB_PARAMS` in
-  `src/utils.py`), which is what every flow uses. RL sequence generation on a
+  `src/utils.py`), which is what every flow uses. Sequence optimization on a
   GPU also varies slightly between runs.
 
 **Verified on 2026-12-21.** The branch was cloned from GitHub into an empty
@@ -173,7 +173,7 @@ src/
     workflows/               eda_, feature_, model_, sequence_, validation_,
                              genome_frequency_workflows.py
   preprocessing/             Array QC, feature engineering, correlation filtering
-  modeling/                  XGBoost training, cluster-aware models, RL design
+  modeling/                  XGBoost training, cluster-aware models, sequence design
   analysis/                  EDA, statistical tests, PCA, plotting
   utils.py                   Seeds, the locked XGBoost parameters, plot style
 config/                      Analysis configs; config/primases/ one profile per primase

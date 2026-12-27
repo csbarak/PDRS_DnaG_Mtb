@@ -192,7 +192,7 @@ graph TD
 | 20 | `cluster_weighted` | Intervention: up-weight the two extreme clusters 2x | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
 | 21 | `cluster_id_onehot` | Intervention: add the cluster id as one-hot features | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
 | 22 | `cluster_id_ordinal` | Intervention: add the cluster rank as one ordinal feature | enhanced_best, pca_clustering | 1 | Cluster interventions (Delta R2) | seed 42 |
-| 23 | `synthesis` | Two-signal model: GC-step statistic, center x flank decomposition, directional GT reading | eda | 1 | Fig 22, 23, 24c; +11.3%, d=0.26 | none |
+| 23 | `synthesis` | Two-signal model: GC-step statistic, center x flank decomposition, positional G+T composition | eda | 1 | Fig 22, 23, 24c; +11.3%, d=0.26 | none |
 | 24 | `generate_seq` (slow) | Greedy RL sequence design per center (maximisers and minimisers) | eda | 78 | Table 4, Fig 5c, Fig 26b | depends on the global random stream and on GPU vs CPU prediction |
 | 25 | `center_validation` | Top centers, enrichment vs robustness, all-64 center ranking, cross-primase comparison | eda, deep_eda, robust_centers | 1 | Fig 5a, 5b, 11, 12, 24b, 33 | none |
 | 26 | `experimental_validation` | 59 genomic oligos: candidate-center density vs measured binding and activity | eda | 1 | Fig 28, 29 | none |
@@ -689,7 +689,7 @@ The direct test of the designed sequences: 8 predicted-best and 4 predicted-wors
   - `candidate_comparison/rl_template_validation_stats.csv`
   - `candidate_comparison/rl_template_validation.png`
   - `candidate_comparison/eda_vs_rl_rerank.csv`
-- **A healthy run:** Top 8 mean 113k AU vs worst 4 mean 34k AU (3.3x); one-sided Mann-Whitney p = 0.036 (two-sided 0.073); Spearman rho = 0.573, p = 0.051, n = 12. The best template is CAG (381k AU), which the per-center ranking alone placed 11th.
+- **A healthy run:** Top 8 mean 113k AU vs worst 4 mean 34k AU (3.3x); Mann-Whitney two-sided p = 0.073 (one-sided 0.036, secondary). Spearman rho = +0.622, p = 0.031, n = 12, on the uniform per-sequence Predicted_Score. The best template is CAG (381k AU), which the per-center ranking alone placed 11th. NOTE: rho = 0.573 / p = 0.051 in older notes came from mixing RL_Median with Predicted_Score across the 12 templates; RL_Median is NaN for the 4 minimization controls, so that vector was two scales at once. Do not restore it.
 - **Good to know:** The gel statistics are written only when the profile has `gel_densitometry_csv`.
 - **Counts as done when these exist:** `candidate_comparison/comparison_summary.csv`, `candidate_comparison/rl_template_validation_stats.csv`, `candidate_comparison/eda_vs_rl_rerank.csv`
 

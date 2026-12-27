@@ -47,9 +47,35 @@ which calls `src/preprocessing/Pbm_preprocessing_pipeline.py` and
 | `qc` | Raw GPR -> QC'd per-probe scores and the QC figures (controls, saturation, STD+median filtering, composition), in `<results>/<dataset>_train_data/preprocessing/` |
 | `split` | 60/20/20 split by rank modulo 5. For M. tuberculosis the split committed in `data/` is frozen: the stage regenerates it from the raw file and compares it with the committed one (a difference is reported as a warning in the run report); it never rewrites the committed files |
 
-The lab-validated RL candidates (`lab_validation_candidates.csv`) were produced by
+The lab-validated optimized candidates (`lab_validation_candidates.csv`) were produced by
 the earlier generator `src/core/generate_sequences.py`; `--flow generate_seq`
 is the current implementation of the same design loop.
+
+### On the `rl_` names
+
+The sequence optimizer is **greedy local search** (steepest-ascent hill climbing), not
+reinforcement learning. For each centre it enumerates every single-nucleotide neighbour of
+the free positions (27 x 3 = 81 when the 3-nt centre is fixed), scores them all with the
+frozen model, moves to the argmax only if it is strictly better, and stops at a local
+optimum. There is no reward signal, value function, policy or credit assignment, and
+nothing is learned during the search. An "episode" is one restart from a fresh random
+start, not an episode in the reinforcement-learning sense.
+
+The names `simple_rl.py`, `SimpleRLGenerator`, `RL_Median`, `rl_template_validation*` and
+`fig:rl_*` are kept deliberately, because archived results, committed figures and the
+manuscripts' labels refer to them. Treat them as historical identifiers, not as a claim
+about the method. Describe the method as greedy local search anywhere it is written up.
+
+Two score columns travel together and must not be mixed:
+
+| Column | Meaning | Defined for |
+|---|---|---|
+| `RL_Median` | per-centre median across optimization restarts | the 8 maximizer centres only; **NaN** for the 4 minimization controls |
+| `Predicted_Score` | per-sequence model prediction | all 12 templates |
+
+Any correlation or test across all 12 templates must use `Predicted_Score`. Combining the
+two produced the withdrawn rho = 0.573 / p = 0.051; the correct uniform-score result is
+rho = +0.622, p = 0.031.
 
 ---
 
@@ -57,22 +83,22 @@ is the current implementation of the same design loop.
 
 | Fig | Label | What it shows | Flow / command | Notes |
 |-----|-------|---------------|----------------|-------|
-| 1 | `fig:t7_validation` | T7 pipeline validation (recovers GTC; RL -> 93-97% G+T) | `--flow eda generate_seq --config config/T7_700_new_config.yaml` | Run on the **T7** config |
+| 1 | `fig:t7_validation` | T7 pipeline validation (recovers GTC; optimizer -> 93-97% G+T) | `--flow eda generate_seq --config config/T7_700_new_config.yaml` | Run on the **T7** config |
 | 2 | `fig:dataset` | PBM dataset overview; binding-score distribution (panel b) | `--flow eda` | Panel a is a FigureLab schematic (not code) |
 | 3 | `fig:clustering` | PCA, k=8 selection, UMAP, per-cluster violins | `--flow pca_clustering` | |
 | 4 | `fig:model` | Model architecture comparison (a) + stacking-augmented model (b) | `--flow model_comparison` (a) + `--flow shape_model` (b) | a = Table 1 source too |
 | 5 | `fig:twosignal` | GC-step center ranking + two-signal decomposition (5x5 heatmap) | `--flow synthesis` (decomposition) + `--flow center_validation` (center ranking/enrichment, panel b) | |
-| 6 | `fig:rl_composition` | RL design loop (a) + candidate nucleotide composition (b) | `--flow generate_seq` | Also produces the RL-candidates table |
-| 7 | `fig:exp_validation_rl` | Direct validation of 12 RL candidates (gel + AU quantification) | `--flow candidate_comparison` (stage `candidate_comparison`; writes `rl_template_validation*.csv/.png`) | Reads `gel_densitometry_csv` from the primase profile |
+| 6 | `fig:rl_composition` | Greedy design loop (a) + candidate nucleotide composition (b) | `--flow generate_seq` | Also produces the candidates table |
+| 7 | `fig:exp_validation_rl` | Direct validation of the 12 optimized candidates (gel + AU quantification) | `--flow candidate_comparison` (stage `candidate_comparison`; writes `rl_template_validation*.csv/.png`) | Reads `gel_densitometry_csv` from the primase profile |
 
 ## Tables
 
 | Table | What it shows | Flow / command |
 |-------|---------------|----------------|
-| 1 | Model comparison (5-fold CV + holdout R^2 across feature sets) | `--flow model_comparison` |
-| RL candidates | 8 maximizers + 4 minimizers (centers, RL median scores) | `--flow generate_seq` |
+| 1 | Model comparison (5-fold CV + validation R^2 across feature sets) | `--flow model_comparison` |
+| Optimized candidates | 8 maximizers + 4 minimizers (centers, per-centre median scores; column `RL_Median`) | `--flow generate_seq` |
 | Final held-out test | Test R^2/RMSE/MAPE with locked Optuna params (run **once**) | `--flow final_test`. **Not part of `run_pipeline.py`**, which only runs `final_test --val-only` |
-| EDA vs RL re-ranking | EDA rank, RL rank and measured activity of the 8 RL centers | `--flow candidate_comparison` (`eda_vs_rl_rerank.csv`) |
+| EDA vs optimizer re-ranking | EDA rank, optimizer rank and measured activity of the 8 maximizer centers | `--flow candidate_comparison` (`eda_vs_rl_rerank.csv`) |
 
 ---
 
@@ -100,11 +126,11 @@ is the current implementation of the same design loop.
 | `fig:s_gc_center_signal` | GC center signal (GC step vs CG control vs neither) | `--flow synthesis` (`gc_center_signal.png`, `gc_step_statistics.csv`) |
 | `fig:s_gc_vs_aa` | GC vs AA step stacking mechanism | `--flow shape_eda` (`eda_workflows.py`) |
 | `fig:s_cross_primase` | Cross-primase comparison (T7 vs MT) | `--flow center_validation --compare-config config/T7_700_new_config.yaml` |
-| `fig:s_directional_gt` | Directional 5'/3' GT reading | `--flow synthesis` (`eda_workflows.py`) |
+| `fig:s_directional_gt` | Local G+T composition along the probe (file name `directional_gt_reading` is legacy) | `--flow synthesis` (`eda_workflows.py`) |
 | `fig:s_gel_overview` | Genomic-validation gel overview | `--flow experimental_validation` |
 | `fig:s_exp_validation` | 59-oligo experimental validation | `--flow experimental_validation` |
-| `fig:s_rl_top8_per_motif` | RL top-8 per-motif | `--flow experimental_validation` (`rl_top8_per_motif.png/.csv`) |
-| `fig:s_rl_au_heatmap` | RL AU heatmap | `--flow candidate_comparison` |
+| `fig:s_rl_top8_per_motif` | Optimizer top-8 per-motif | `--flow experimental_validation` (`rl_top8_per_motif.png/.csv`) |
+| `fig:s_rl_au_heatmap` | Candidate AU heatmap | `--flow candidate_comparison` |
 | `fig:s_density_quartiles` | Candidate density vs binding quartiles | `--flow experimental_validation` |
 | `fig:s_59oligos_composite` | All 59 oligos composite (gels + heatmaps) | `--flow experimental_validation` |
 | `fig:s_section38_robustness` | RL-candidate correlation robustness (n=12) | `--flow candidate_comparison` |
@@ -120,7 +146,7 @@ is the current implementation of the same design loop.
 | EDA, statistics, two-signal synthesis, shape EDA | `eda`, `advanced_eda`, `stats`, `synthesis`, `shape_eda` | `src/core/workflows/eda_workflows.py` |
 | Modeling, feature reduction, shape-augmented model, **final test** | `model_comparison`, `feature_reduction`, `shape_model`, `final_test` | `src/core/workflows/model_workflows.py` |
 | Center & cross-primase validation, experimental gels | `center_validation`, `experimental_validation` | `src/core/workflows/validation_workflows.py` |
-| RL candidate design / comparison | `generate_seq`, `candidate_comparison` | `src/core/generate_sequences.py`, `src/core/workflows/sequence_workflows.py` |
+| Candidate design / comparison | `generate_seq`, `candidate_comparison` | `src/core/generate_sequences.py`, `src/core/workflows/sequence_workflows.py` |
 | PCA / clustering | `pca_clustering`, `cluster_diagnostics` | `src/core/workflows/` (cluster workflow) |
 
 ---

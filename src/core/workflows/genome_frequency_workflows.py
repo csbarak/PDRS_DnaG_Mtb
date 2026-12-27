@@ -1216,7 +1216,7 @@ class GenomeFrequencyWorkflowsMixin:
         ax.set_xscale("log"); ax.invert_xaxis()
         ax.set_xlabel("mean genome spacing (bp, log)  =  scan length / occurrences")
         ax.set_ylabel("PBM mean binding of the centred k-mer")
-        ax.set_title(f"{organism}: RL candidates vs genome ({k}-mer centred on each "
+        ax.set_title(f"{organism}: optimized candidates vs genome ({k}-mer centred on each "
                      f"recognition triplet)", fontsize=11)
         ax.legend(loc="lower left", fontsize=8, framealpha=0.9)
         fig.tight_layout()
