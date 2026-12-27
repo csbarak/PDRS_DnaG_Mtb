@@ -2878,6 +2878,27 @@ class SequenceWorkflowsMixin:
         per-sequence model prediction, defined for all twelve templates, and is
         the quantity this comparison is about.
 
+        ENZYME CONCENTRATION. The configured densitometry file for M. tuberculosis is
+        data/lab_gel_quantification/densitometry_750nM_refined.csv, from the single
+        750 nM gel (gel_750nM_18-02-2026.tiff). The separate 1.5 uM gel is NOT in this
+        repository and is NOT read here. The two concentrations are different
+        experimental conditions, not replicates of one condition: they must never be
+        pooled, averaged, or counted as n = 2 for the same template. Any statistic from
+        this function describes 750 nM alone, and n = 12 counts templates, not repeats.
+
+        LANES. Fourteen: a negative control (-c), an M13 positive control, the eight
+        maximizers (Top1..Top8) and the four minimizers (Worst9..Worst12). Only the
+        twelve Top*/Worst* lanes are matched to templates; the two controls are not
+        templates and carry no predicted score.
+
+        DENSITOMETRY. `long_au` is the integrated long-product band intensity in
+        arbitrary units, measured per lane from the TIFF. These are integrated areas,
+        not single pixel values, so they are not bounded by the 16-bit pixel ceiling and
+        a large value is not by itself evidence of clipping. This function does not
+        re-measure the image and cannot detect saturated pixels in it; do not describe
+        any exclusion or outlier here as detector saturation on the strength of the AU
+        values alone.
+
         Writes rl_template_validation.csv, rl_template_validation_stats.csv and
         rl_template_validation.png. Returns the per-template table, or None when
         no densitometry file is configured.
