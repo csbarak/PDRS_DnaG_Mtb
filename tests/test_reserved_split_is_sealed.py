@@ -71,6 +71,66 @@ def test_reserved_split_is_not_referenced_by_the_runner():
     )
 
 
+def test_the_only_read_sits_behind_the_eval_test_flag():
+    """Structural: the single read of the reserved path is inside `if eval_test:`."""
+    import inspect
+
+    from src.core.workflows.model_workflows import ModelWorkflowsMixin
+
+    src = inspect.getsource(ModelWorkflowsMixin.run_final_test)
+    assert src.count("test_data_path") >= 1
+
+    body = src[src.index("test_df = None"):]
+    guard = body.index("if eval_test:")
+    read = body.index('self.config.get("test_data_path")')
+    assert guard < read, (
+        "the reserved path is looked up before the eval_test guard; it must only be "
+        "reachable inside that branch"
+    )
+    assert "test_df = None" in src, "test_df must default to None, not to a loaded frame"
+
+
+def test_val_only_is_wired_to_eval_test():
+    """If this wiring breaks, every pipeline run silently becomes a test-set evaluation."""
+    text = io.open(os.path.join(REPO, "mainClass.py"), encoding="utf-8").read()
+    assert "--val-only" in text
+    assert "eval_test=not getattr(args, 'val_only', False)" in text or \
+           "eval_test=not args.val_only" in text, (
+        "mainClass.py no longer maps --val-only onto eval_test; the pipeline stages pass "
+        "--val-only and would stop having any effect"
+    )
+
+
+def test_no_other_module_reads_the_reserved_path():
+    """Only run_final_test may read it. profiles.py sets the key but must not read the file."""
+    import subprocess
+
+    out = subprocess.run(
+        ["grep", "-rn", "test_data_path", "--include=*.py", "."],
+        cwd=REPO, capture_output=True, text=True,
+    ).stdout
+    readers = []
+    for line in out.splitlines():
+        path = line.split(":", 1)[0].lstrip("./")
+        if path.startswith("tests/"):
+            continue
+        if "read_csv" in line:
+            readers.append(line)
+    assert len(readers) <= 1, (
+        "more than one module reads the reserved split path: %s" % readers
+    )
+
+
+def test_overlap_script_refuses_sealed_paths():
+    """check_sequence_overlap.py rewrites files in place, so it must refuse the sealed split."""
+    script = os.path.join(REPO, "check_sequence_overlap.py")
+    if not os.path.exists(script):
+        pytest.skip("check_sequence_overlap.py is not present")
+    text = io.open(script, encoding="utf-8").read()
+    assert 'SEALED = "_test_data"' in text
+    assert "def refuse_if_sealed" in text
+
+
 @pytest.mark.skipif(not os.path.exists(TEST_SPLIT), reason="reserved split is not present")
 def test_reserved_split_is_present_but_left_alone():
     """Existence and size only. The contents are not read, here or anywhere in the suite."""

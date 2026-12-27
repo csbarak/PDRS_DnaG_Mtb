@@ -55,9 +55,23 @@ not be described as one.
 | 2.4 | **R² = 0.724** | **baseline** validation R² | `run_shape_augmented_model`; also `final_test --val-only` | validation split | `shape_augmented_model/predictions.csv` | `--stages shape_model` | yes, 0.7247 |
 | 2.5 | R² = 0.7304 | shape-augmented validation R² (gain +0.0057) | same | same | same | `--stages shape_model` | yes |
 
-**Feature arithmetic.** 330 baseline + 45 augmented = 375, less 3 dropped by correlation
-filtering (`Stacking_mean`, `Slide_max`, `avg_mw_per_base`) = 372. The catalog's 381 is the
-designed count before the baseline's own filtering.
+**Feature arithmetic**, stated the way the manuscripts and CV state it, which is the precise
+way. Correlation filtering drops three features, and they do **not** all come from the
+augmented block:
+
+| | |
+|---|---|
+| designed augmented block | 45 (44 stacking summaries + `center_has_GC_step`) |
+| dropped from that block | 2 (`Slide_max`, `Stacking_mean`) |
+| **retained and added** | **43** |
+| dropped from the baseline | 1 (`avg_mw_per_base`) |
+| **baseline features surviving** | **329** of 330 |
+| **fitted augmented matrix** | **329 + 43 = 372** |
+
+Verified feature by feature against `X_train_augmented.csv` and
+`consensus_ranking_330.csv`. Saying "330 + 45 - 3" reaches the right total but misattributes
+one of the drops to the augmented block. The catalog's 381 is the designed count before the
+baseline's own filtering.
 
 **Two cautions.**
 

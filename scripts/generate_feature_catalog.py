@@ -108,8 +108,9 @@ def main():
     print("  As actually fitted on M. tuberculosis 500 nM:")
     print("    baseline            330 features  (validation R2 = 0.7247)")
     print("    shape-augmented     372 features  (validation R2 = 0.7304)")
-    print("    330 + 45 = 375, less 3 dropped by correlation filtering "
-          "(Stacking_mean, Slide_max, avg_mw_per_base) = 372.")
+    print("    decomposition: the 45-feature block loses 2 to correlation filtering")
+    print("    (Slide_max, Stacking_mean), so 43 are added; the baseline loses 1")
+    print("    (avg_mw_per_base), so 329 of 330 survive; 329 + 43 = 372.")
     print("  Both figures are the 5,034-probe VALIDATION split, which was used for model\n"
           "  selection. The 5,033-probe reserved split stays unopened, so neither is an\n"
           "  independent test score.")

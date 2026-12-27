@@ -104,10 +104,15 @@ control, not a weaker version of the signal.
 fraction over the whole probe, and flanking-only G+T over the 27 flanking positions. They are
 not interchangeable and the figures use different ones.
 
-**Two feature counts.** The baseline fits 330 features; the shape-augmented model fits 372
-(330 + 45 − 3 correlation-filtered). R² = 0.724 belongs to the **baseline**; the augmented
-model reaches 0.7304. And the 45-feature block is 44 geometric summaries plus
-`center_has_GC_step`, a binary **sequence** indicator, so the gain is not a geometry result.
+**Two feature counts.** The baseline fits 330 features; the shape-augmented model fits 372.
+The decomposition matters, because the three correlation-filtered features do not all come
+from the same side: the augmented block is 45 designed, loses 2 (`Slide_max`,
+`Stacking_mean`), so **43** are added; the baseline loses 1 (`avg_mw_per_base`), so **329**
+survive; 329 + 43 = 372. The manuscripts and CV say "43 retained descriptors alongside 329 of
+the 330 baseline features", which is the exact phrasing to copy. R² = 0.724 (more precisely
+0.7247) belongs to the **baseline**; the augmented model reaches 0.7304. And the 45-feature
+block is 44 geometric summaries plus `center_has_GC_step`, a binary **sequence** indicator, so
+the gain is not a geometry result.
 
 ---
 

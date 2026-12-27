@@ -2555,11 +2555,16 @@ class ModelWorkflowsMixin:
         (config key 'test_data_path'). The feature pipeline (structural + statistical
         features, correlation filters and motif list fit on TRAIN only, applied to val
         and test) is IDENTICAL to run_model_comparison, so Test R2 is directly
-        comparable to the reported Val/holdout R2 (~0.724).
+        comparable to the reported VALIDATION R2 (0.7247, the 330-feature baseline).
+        That validation figure is not an independent test score: the validation split
+        was used for model selection.
 
         If eval_test=False (--val-only), runs the identical train + feature + model
         pipeline but stops after the Val R2 - a sanity check that the locked model
-        reproduces the reported holdout - WITHOUT ever loading or touching the test split.
+        reproduces the reported validation figure - WITHOUT ever loading or touching the
+        test split. run_pipeline.py ALWAYS uses this mode; eval_test=True is reachable
+        only by invoking `mainClass.py --flow final_test` directly, without --val-only,
+        which is the single deliberate path to the sealed data.
 
         Reports: Train R2, 5-fold CV R2 (train), Val R2, and (full mode) TEST
         R2 / RMSE / MAE / MAPE / SMAPE. Saves per-probe predictions + a summary.

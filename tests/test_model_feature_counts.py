@@ -85,8 +85,27 @@ def test_augmented_matrix_is_372_and_carries_the_gc_indicator():
 
     dropped = set(pd.read_csv(os.path.join(SHAPE, "removed_features.csv"))["removed_feature"])
     assert dropped == DROPPED
-    # 330 + 45 = 375, less the 3 correlation-filtered features, is 372.
-    assert N_BASELINE + N_SHAPE_BLOCK - len(DROPPED) == N_AUGMENTED
+
+    # The precise decomposition, as the manuscripts and CV state it. The three dropped
+    # features do NOT all come from the augmented block: two do, one is a baseline feature.
+    # "330 + 45 - 3" reaches 372 but misattributes that third drop.
+    baseline_names = set(pd.read_csv(BASELINE_RANKING)["Unnamed: 0"])
+    added = [c for c in train if c not in baseline_names]
+    surviving = [c for c in train if c in baseline_names]
+
+    assert len(added) == 43, "the manuscripts say 43 retained descriptors were added"
+    assert len(surviving) == 329, "the manuscripts say 329 of the 330 baseline features survive"
+    assert len(added) + len(surviving) == N_AUGMENTED
+
+    assert {"Slide_max", "Stacking_mean"}.isdisjoint(baseline_names), (
+        "these two drops must come from the augmented block, not the baseline"
+    )
+    assert "avg_mw_per_base" in baseline_names, (
+        "this drop must come from the baseline, which is why 329 survive and not 330"
+    )
+    assert "center_has_GC_step" in added, (
+        "the GC indicator must be among the 43 added, so the 43 are 42 stacking + 1 indicator"
+    )
 
 
 @needs_shape
