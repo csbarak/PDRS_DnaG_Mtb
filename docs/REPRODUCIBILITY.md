@@ -1,0 +1,207 @@
+# Reproducibility mapping
+
+Every quantitative claim in the two manuscripts, traced to the function that computes it, the
+data it reads, the file it writes and the command that regenerates it.
+
+**Verified** means the value in the "as published" column was recomputed from this
+repository's own data during the 2026-12-27 audit and matched. **Withdrawn** means the value
+appeared in an earlier draft, could not be reproduced, and must not be restored.
+
+All commands assume the repository root and the *M. tuberculosis* profile unless stated:
+
+```bash
+python run_pipeline.py --primase MT --stages <stage>     # one stage
+python mainClass.py --flow <flow>                        # one flow directly
+```
+
+The reserved 5,033-probe test split is **never** read by `run_pipeline.py`. Only
+`--flow final_test` without `--val-only` would open it, and that is a deliberate one-time
+action that no stage performs.
+
+---
+
+## 1. Array, quality control and dataset splits
+
+| # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
+|---|---|---|---|---|---|---|---|
+| 1.1 | 180,880 | raw spot records on the array | `PbmPreprocessingPipeline` (`src/preprocessing/Pbm_preprocessing_pipeline.py`) | raw GenePix `.gpr` | `MT_500_processed_pipeline_summary.csv` row "Raw Sequences" | `--stages qc` | yes |
+| 1.2 | 175,824 / 1,806 / 3,250 | designed / control / dark-corner and unassigned spots | same | same | corner and control check PNGs | `--stages qc` | yes, sums to 180,880 |
+| 1.3 | 29,184 | unique designed probes after replicate aggregation | same | same | summary row "Aggregated Sequences" | `--stages qc` | yes |
+| 1.4 | 6 | replicate spots per probe | same | same | `replicate_count` column | `--stages qc` | yes, min = max = 6 |
+| 1.5 | 25,169 | probes retained after filtering (4,015 removed, 13.8%) | same | same | summary row "Filtered Sequences"; `MT_500_processed.csv` | `--stages qc` | yes |
+| 1.6 | 15,102 / 5,034 / 5,033 | train / validation / reserved split | `FlowPreprocessor._split_by_modulo_and_save` (`src/preprocessing/preprocessing_for_flow.py:154`) | `MT_500_aggregated_with_seq.csv` | `data/primase_MT_500_{train,val,test}_data.csv` | `--stages split` | yes |
+
+**Split rule.** Stable sort by `score` descending, then `index % 5`: groups {0,1,2} train, {3}
+validation, {4} reserved. Train and validation membership were checked ID for ID against the
+rule and match exactly, with no overlap. The reserved split's size was obtained by
+subtraction and its membership checked only negatively; the file was not opened.
+`_split_by_modulo_and_save` refuses to overwrite an existing split, because a changed quality
+control step shifts the modulo assignment and would mix the reserved probes into train.
+
+**On saturation.** Saturation is *measured*, as the fraction of spots at or above the 16-bit
+detector ceiling (`F488 Median >= 65000`, controls `== 65535`), and used as a pass/fail check
+(`saturation_rate < 10`). It is not a reason given for excluding individual probes, and must
+not be described as one.
+
+---
+
+## 2. Model training and evaluation
+
+| # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
+|---|---|---|---|---|---|---|---|
+| 2.1 | 381 | designed features in the catalog (336 base + 45 augmented block) | `scripts/generate_feature_catalog.py` | the block list in that script | `docs/feature_catalog.csv` | `python scripts/generate_feature_catalog.py` | yes |
+| 2.2 | 330 | features actually fitted by the baseline | `run_improved_cluster_training` (`src/core/workflows/model_workflows.py`) | train split | `improved_cluster_training/consensus_ranking_330.csv` | `--stages improved_cluster` | yes |
+| 2.3 | 372 | features fitted by the shape-augmented model | `run_shape_augmented_model` (`model_workflows.py:5085`) | train + validation splits | `shape_augmented_model/X_train_augmented.csv` | `--stages shape_model` | yes |
+| 2.4 | **R² = 0.724** | **baseline** validation R² | `run_shape_augmented_model`; also `final_test --val-only` | validation split | `shape_augmented_model/predictions.csv` | `--stages shape_model` | yes, 0.7247 |
+| 2.5 | R² = 0.7304 | shape-augmented validation R² (gain +0.0057) | same | same | same | `--stages shape_model` | yes |
+
+**Feature arithmetic.** 330 baseline + 45 augmented = 375, less 3 dropped by correlation
+filtering (`Stacking_mean`, `Slide_max`, `avg_mw_per_base`) = 372. The catalog's 381 is the
+designed count before the baseline's own filtering.
+
+**Two cautions.**
+
+1. **0.724 is the baseline, not the augmented model.** Quoting it as the augmented score
+   erases the +0.0057 the augmentation is there to demonstrate.
+2. **The 45-feature block is 44 geometric summaries plus `center_has_GC_step`,** a binary
+   sequence indicator. The gain therefore cannot be credited to geometric descriptors alone,
+   whatever the block is called.
+
+Both R² values are on the 5,034-probe **validation** split, which was used for model
+selection. Neither is an independent test score, and neither may be described as one.
+
+---
+
+## 3. The centre signal
+
+| # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
+|---|---|---|---|---|---|---|---|
+| 3.1 | +11.3%, p = 5.2e-24, d = 0.26 | strict 5'-GC-3' centres vs centres with neither step | `_gc_step_three_group_statistics` (`src/core/workflows/eda_workflows.py:2310`) | train split | `synthesis_analysis/` | `--stages synthesis` | yes, p = 5.16e-24 |
+| 3.2 | null | CG-only centres vs neither (+0.3%, p = 0.757) | same | same | same | `--stages synthesis` | yes |
+| 3.3 | +6.4% | pooled GC-**or**-CG vs neither | same | same | same | `--stages synthesis` | yes |
+
+**Group definitions.** Strict 5'-GC-3' = 8 trinucleotides (GCA, GCC, GCG, GCT, AGC, CGC, GGC,
+TGC). CG-only = 6. Neither = 50. CGC and GCG contain a GC step and belong to the strict group.
+
+**Why 6.4% < 11.3%.** CG-only centres behave like centres with neither step, so pooling them
+with the strict group dilutes the effect. The pooled figure is not a weaker measurement of the
+same thing; it is a measurement of a different, less meaningful grouping. Report +11.3%
+against the strict definition and keep CG-only as the internal control it is.
+
+---
+
+## 4. The flanking signal
+
+| # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
+|---|---|---|---|---|---|---|---|
+| 4.1 | ratio 4.9 | flanking marginal range / central marginal range | `run_synthesis_analysis` (`eda_workflows.py:2524`) | train split | `synthesis_analysis/directional_gt_reading.png` | `--stages synthesis` | yes, 4.84 |
+| 4.2 | non-monotonic | the flanking G+T relationship | same | same | same | `--stages synthesis` | yes |
+
+Central marginals 0.501 / 0.520 / 0.532 / 0.545 / 0.581 (range 0.080); flanking 0.565 / 0.429 /
+0.400 / 0.566 / 0.786 (range 0.386); 0.386 / 0.080 = 4.84.
+
+**Three things this figure is not.** It is a **spread**, not an effect size, so it is not a
+ratio of biological effects. The code previously computed it the other way up and printed
+"Ratio: 0.2:1". And the panel measures **local G+T composition along the probe**, which the
+library's asymmetric geometry confounds with position; it does not establish directional
+reading. The file name `directional_gt_reading.png` is legacy and is kept for compatibility.
+
+**Four distinct "GT" quantities** that must not be interchanged: `dinuc_GT` (GT dinucleotide
+over the whole 30-mer), combined GT+TG, G+T base fraction over the whole probe, and
+flanking-only G+T over the 27 flanking positions.
+
+---
+
+## 5. Bench validation of the 12 templates (Figure 7c)
+
+Source gel: **750 nM only** (`data/lab_gel_quantification/densitometry_750nM_refined.csv`,
+from `gel_750nM_18-02-2026.tiff`). 14 lanes = negative control, M13 positive control, Top1..Top8
+maximizers, Worst9..Worst12 minimizers. The separate 1.5 µM gel is **not in this repository**
+and is read by nothing here.
+
+| # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
+|---|---|---|---|---|---|---|---|
+| 5.1 | ρ = +0.622, p = 0.031, n = 12 | Spearman, predicted score vs long-product AU | `_rl_template_validation` (`src/core/workflows/sequence_workflows.py:2853`) | densitometry + candidates table | `candidate_comparison/rl_template_validation_stats.csv` | `--stages candidate_comparison` | yes |
+| 5.2 | permutation p = 0.034 | two-sided permutation null | `correlation_robustness` (`src/analysis/correlation_robustness.py`) | same | same | `--stages candidate_comparison` | yes |
+| 5.3 | 95% CI [−0.004, +0.936] | bootstrap percentile CI | same | same | same | `--stages candidate_comparison` | yes |
+| 5.4 | ρ = +0.333, p = 0.42 | within-maximizer correlation (n = 8) | `_rl_template_validation` | same | same | `--stages candidate_comparison` | yes |
+| 5.5 | p = 0.073 two-sided (0.036 one-sided) | Mann-Whitney U, 8 maximizers vs 4 minimizers | same | same | same | `--stages candidate_comparison` | yes |
+| 5.6 | 3.33x | group mean ratio (113k vs 34k AU) | same | same | same | `--stages candidate_comparison` | yes |
+
+**The score definition that makes 5.1 correct.** Two columns travel together and must never be
+mixed:
+
+| Column | Meaning | Defined for |
+|---|---|---|
+| `RL_Median` | per-centre median across optimization restarts | the 8 maximizers only; **NaN** for all 4 minimization controls |
+| `Predicted_Score` | per-sequence model prediction | all 12 templates |
+
+Any statistic across all 12 templates uses `Predicted_Score`. A vector that took `RL_Median`
+where available and `Predicted_Score` otherwise measured the maximizers and the controls on
+two different scales, so its correlation partly reported the offset between the scales.
+
+**Resampling is seeded** with `numpy.random.default_rng(0)`, B = P = 10000. The bootstrap is
+drawn first and the permutation from the same generator, so the call order matters. The
+permutation p uses the add-one estimator `(hits + 1) / (n + 1)`, which can never return zero.
+
+**Two concentrations are not replicates.** 750 nM and 1.5 µM are different experimental
+conditions. They must not be pooled, averaged or counted as n = 2 for one template; n = 12
+counts templates.
+
+**On clipping.** `long_au` is an integrated band area, not a pixel value, so it is not bounded
+by the 16-bit ceiling and a large reading is not evidence of saturation. This function never
+re-reads the TIFF and cannot detect saturated pixels, so no exclusion here may be attributed
+to detector saturation.
+
+---
+
+## 6. The 59 genomic oligonucleotides
+
+| # | As published | Quantity | Function | Input | Output | Reproduce | Verified |
+|---|---|---|---|---|---|---|---|
+| 6.1 | 28 / 31 | oligos with vs without a strict GC step | `_retrospective_gc_step_comparison` (`src/core/workflows/validation_workflows.py:619`) | experimental oligo table | `retrospective_gc_step_59oligos.csv` | `--stages experimental_validation` | yes |
+| 6.2 | 22,392 / 15,736 | group medians | same | same | same | `--stages experimental_validation` | yes |
+| 6.3 | **p = 0.0096** | Mann-Whitney U, two-sided | same | same | same | `--stages experimental_validation` | yes |
+| 6.4 | +0.394 | rank-biserial `2U/(n1·n2) − 1` | same | same | same | `--stages experimental_validation` | yes |
+
+The 36-mers are read as 14 nt flank | 8 nt centre window (positions `[14:22]` zero-based) |
+14 nt flank, with overlapping occurrence counts.
+
+---
+
+## 7. Withdrawn values. Do not restore.
+
+| Value | Where it came from | Why it is withdrawn |
+|---|---|---|
+| ρ = 0.573, p = 0.051 | Figure 7c on the mixed `RL_Median` / `Predicted_Score` vector | Two scales in one vector; `RL_Median` is NaN for the 4 controls. The uniform-score result is ρ = +0.622, p = 0.031. |
+| p = 0.001 (59 oligos) | an older 5-trinucleotide centre set, and attributed to activity | Wrong group definition, and wrongly attributed. The strict 8-trinucleotide comparison gives p = 0.0096, which stands. |
+| 78.5%, 5%, 16.5% | activity percentages in an early draft | No calculation in this repository produces them. |
+| "detector saturation" as an exclusion reason | — | Saturation is measured as a rate and used as a QC check; it is not why any probe was dropped. |
+| validation R² as "holdout" or test performance | stage label "Holdout R2 0.724" | The stage runs `--val-only` and never loads the reserved split. Now labelled "Validation R2". |
+
+---
+
+## 8. Probe and centre geometry
+
+The 30-mer probe is **15 nt 5' flank | 3 nt centre | 12 nt 3' flank**. The centre is
+`Sequence[15:18]` zero-based, which is biological positions 16-18. This asymmetry is a
+property of the library's design and **does not establish directional recognition**; it also
+confounds position with local composition in any positional analysis (see section 4).
+
+---
+
+## 9. Where the guards live
+
+| Area | Test file |
+|---|---|
+| Array counts, QC survivors, frozen splits | `tests/test_pbm_counts_and_splits.py` |
+| Feature counts, R², geometry-vs-indicator | `tests/test_model_feature_counts.py` |
+| The three centre definitions | `tests/test_center_definitions.py` |
+| The four GT quantities | `tests/test_gt_quantity_separation.py` |
+| Score definitions (`RL_Median` vs `Predicted_Score`) | `tests/test_score_definitions.py` |
+| Bootstrap / permutation robustness | `tests/test_correlation_robustness.py` |
+| The 59-oligo comparison | `tests/test_retrospective_59_oligos.py` |
+| Gel lanes and concentration | `tests/test_gel_densitometry.py` |
+| Optimizer terminology and kept identifiers | `tests/test_optimizer_terminology.py` |
+
+Run them all with `python -m pytest tests/ -q`.
