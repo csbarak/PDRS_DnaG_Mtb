@@ -609,6 +609,105 @@ class ValidationWorkflowsMixin:
         return summary
 
 
+    # Strict 5'-GC-3' step: eight trinucleotides. The superseded five-member set
+    # (AGC, GCT, TGC, GCC, GCA) is kept only to reproduce archived numbers.
+    GC_STEP_STRICT_8 = ("GCA", "GCC", "GCG", "GCT", "AGC", "CGC", "GGC", "TGC")
+    GC_STEP_LEGACY_5 = ("AGC", "GCT", "TGC", "GCC", "GCA")
+    # The 36-mers are read as 14 nt flank | 8 nt centre window | 14 nt flank.
+    OLIGO_CENTRE_WINDOW = (14, 22)
+
+    def _retrospective_gc_step_comparison(self, exp_df, output_path,
+                                          motifs=None, verbose=True):
+        """
+        Retrospective test of the centre GC step against PBM binding, on the 59 genomic
+        oligonucleotides.
+
+        This compares BINDING, not primer synthesis activity. The two are different
+        measurements and the distinction is the reason an earlier activity-based claim was
+        withdrawn: see the notes below.
+
+        Definitions, all fixed here rather than left to the caller:
+          * a GC step is the strict 5'-GC-3', eight trinucleotides. The archived
+            five-member set is a superseded definition and is available through
+            `motifs` for reproducing old numbers, never as the default.
+          * the centre window of each 36-mer is positions 14 to 22, zero-based, which
+            leaves 14 nucleotides of flank on each side.
+          * occurrences are counted overlapping.
+
+        Reproduces, on data/experimental_59_oligos.csv:
+            n with a centre GC step      28
+            n without                    31
+            median binding            22,392 AU  vs  15,736 AU
+            Mann-Whitney, two-sided    p = 0.0096
+            rank-biserial                 +0.394
+            Spearman, counts vs binding rho = +0.344, p = 0.0077
+
+        Deliberately NOT reported, because they could not be reproduced from the archived
+        data and procedure: an activity p of 0.001, and the 78.5 / 5 / 16.5 per-cent
+        activity classes, which depended on an activity threshold that is not documented
+        anywhere in the project. They are not restored by adding an alternative test.
+
+        Writes retrospective_gc_step_59oligos.csv. Returns the statistics as a dict, or
+        None when the experimental table has no usable binding column.
+        """
+        motifs = tuple(motifs) if motifs else self.GC_STEP_STRICT_8
+        lo, hi = self.OLIGO_CENTRE_WINDOW
+
+        cols = {c.lower(): c for c in exp_df.columns}
+        if "sequence" not in cols or "binding" not in cols:
+            if verbose:
+                print("  retrospective GC-step comparison: skipped "
+                      "(need `sequence` and `binding` columns)")
+            return None
+
+        seqs = exp_df[cols["sequence"]].astype(str)
+        binding = pd.to_numeric(exp_df[cols["binding"]], errors="coerce")
+        keep = seqs.str.len().ge(hi) & binding.notna()
+        if int(keep.sum()) < 4:
+            if verbose:
+                print("  retrospective GC-step comparison: skipped (too few usable rows)")
+            return None
+        seqs, binding = seqs[keep], binding[keep]
+
+        counts = np.array([
+            sum(len(re.findall("(?=%s)" % m, s[lo:hi])) for m in motifs) for s in seqs
+        ])
+        b = binding.to_numpy(float)
+        has = counts > 0
+        n_has, n_without = int(has.sum()), int((~has).sum())
+        if n_has < 2 or n_without < 2:
+            if verbose:
+                print("  retrospective GC-step comparison: skipped (a group is empty)")
+            return None
+
+        u, p_two = mannwhitneyu(b[has], b[~has], alternative="two-sided")
+        rank_biserial = 2.0 * u / (n_has * n_without) - 1.0
+        rho, p_rho = spearmanr(counts, b)
+
+        stats_d = {
+            "motif_set": "strict_8" if tuple(motifs) == self.GC_STEP_STRICT_8 else "custom",
+            "n_motifs": len(motifs),
+            "centre_window": "%d:%d" % (lo, hi),
+            "n_with_gc_step": n_has,
+            "n_without_gc_step": n_without,
+            "median_binding_with": float(np.median(b[has])),
+            "median_binding_without": float(np.median(b[~has])),
+            "mwu_U": float(u),
+            "mwu_p_two_sided": float(p_two),
+            "rank_biserial": float(rank_biserial),
+            "spearman_rho_counts_vs_binding": float(rho),
+            "spearman_p": float(p_rho),
+            "measurement": "PBM binding (not primer synthesis activity)",
+        }
+        pd.DataFrame([stats_d]).to_csv(
+            os.path.join(output_path, "retrospective_gc_step_59oligos.csv"), index=False)
+        if verbose:
+            print(f"  Retrospective GC step vs binding on {len(b)} oligos: "
+                  f"n={n_has} vs {n_without}, medians "
+                  f"{np.median(b[has]):,.0f} vs {np.median(b[~has]):,.0f} AU, "
+                  f"two-sided MWU p={p_two:.4f}, rank-biserial={rank_biserial:+.3f}")
+        return stats_d
+
     def run_experimental_validation(self, experimental_csv=None, candidates_csv=None, verbose=True):
         """
         Validate candidate sequences against independent experimental oligo data.
@@ -672,6 +771,10 @@ class ValidationWorkflowsMixin:
         if 'sequence' not in exp_df.columns or 'binding' not in exp_df.columns:
             print(f"ERROR: Experimental CSV must have 'sequence' and 'binding' columns. Found: {list(exp_df.columns)}")
             return None
+
+        # Retrospective test of the centre GC step against binding on this oligo set.
+        # Independent of the candidate comparison below, so it runs before it.
+        self._retrospective_gc_step_comparison(exp_df, output_path, verbose=verbose)
 
         # ===== LOAD CANDIDATES =====
         if candidates_csv is None:
