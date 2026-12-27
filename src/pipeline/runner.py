@@ -34,12 +34,19 @@ _PROBLEM_LINE = re.compile(r"^\s*(ERROR\b|NOT VERIFIED\b|❌|Traceback \(most re
 
 
 def _select(stage_names: Optional[List[str]], start: Optional[str], until: Optional[str],
-            skip: List[str], skip_slow: bool, profile: Dict[str, Any]) -> List[Stage]:
+            skip: List[str], skip_slow: bool, profile: Dict[str, Any],
+            include_optional: bool = False) -> List[Stage]:
     names = [s.name for s in STAGES]
     for n in list(stage_names or []) + [x for x in (start, until) if x] + list(skip):
         if n not in BY_NAME:
             raise SystemExit(f"Unknown stage '{n}'. Valid stages: {', '.join(names)}")
-    chosen = list(stage_names) if stage_names else names
+    if stage_names:
+        # Named explicitly: an optional stage is an explicit entry point, so it runs.
+        chosen = list(stage_names)
+    else:
+        # A default run reproduces the manuscript and nothing else. Optional stages
+        # (whole-genome scanning, MongoDB export) are left out unless asked for.
+        chosen = [n for n in names if include_optional or not BY_NAME[n].optional]
     if start:
         chosen = [n for n in chosen if names.index(n) >= names.index(start)]
     if until:
@@ -92,6 +99,7 @@ def _scan_log(log_path: str, limit: int = 8) -> List[str]:
 def run(primase: str, results_dir: str = "results", stage_names: Optional[List[str]] = None,
         start: Optional[str] = None, until: Optional[str] = None, skip: Optional[List[str]] = None,
         skip_slow: bool = False, seed: int = 42, dry_run: bool = False, stop_on_fail: bool = False,
+        include_optional: bool = False,
         resume: bool = False, redo: Optional[List[str]] = None, redo_downstream: bool = False,
         status_only: bool = False) -> int:
     profile = profiles.load_profile(primase)
@@ -135,7 +143,8 @@ def run(primase: str, results_dir: str = "results", stage_names: Optional[List[s
         print("  They are treated as done. Pass --redo-downstream to recompute them.\n")
 
     skip = list(skip or [])
-    selected = _select(stage_names, start, until, skip, skip_slow, profile)
+    selected = _select(stage_names, start, until, skip, skip_slow, profile,
+                       include_optional=include_optional)
     profile_skips = set(profile.get("skip_stages") or [])
 
     env = dict(os.environ, MPLBACKEND="Agg", PYTHONHASHSEED=str(seed), PYTHONUNBUFFERED="1",

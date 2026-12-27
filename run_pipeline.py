@@ -42,6 +42,9 @@ def main(argv=None):
     parser.add_argument("--until", help="stop after this stage")
     parser.add_argument("--skip", nargs="+", default=[], help="stages to leave out")
     parser.add_argument("--skip-slow", action="store_true", help="leave out the long stages (model_comparison, generate_seq)")
+    parser.add_argument("--include-optional", action="store_true",
+                        help="also run the optional stages (whole-genome scanning, MongoDB export). "
+                             "They are not needed to reproduce any reported result.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--dry-run", action="store_true", help="print the commands without running them")
     parser.add_argument("--stop-on-fail", action="store_true", help="stop at the first failed stage")
@@ -71,6 +74,7 @@ def main(argv=None):
     try:
         return runner.run(primase=args.primase, results_dir=args.results_dir, stage_names=args.stages,
                           start=args.start, until=args.until, skip=args.skip, skip_slow=args.skip_slow,
+                          include_optional=args.include_optional,
                           seed=args.seed, dry_run=args.dry_run, stop_on_fail=args.stop_on_fail,
                           resume=args.resume, redo=args.redo, redo_downstream=args.redo_downstream,
                           status_only=args.status)

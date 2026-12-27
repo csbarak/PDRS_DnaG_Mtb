@@ -6,7 +6,7 @@
 import os
 
 from .stage_guide import FIGURES, GROUPS, GUIDE, OTHER_FLOWS
-from .stages import BY_NAME, STAGES
+from .stages import BY_NAME, DEFAULT_STAGES, OPTIONAL_STAGES, STAGES
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -130,12 +130,19 @@ def build() -> str:
     lines = [HEADER.rstrip("\n").replace("MERMAID_PLACEHOLDER", mermaid())]
     for i, s in enumerate(STAGES, 1):
         slow = " (slow)" if s.slow else ""
+        slow += " (optional)" if s.optional else ""
         lines.append(f"| {i} | `{s.name}`{slow} | {s.title} | {', '.join(s.requires) or 'none'} | "
                      f"{s.est_minutes:g} | {s.thesis or ''} | {s.randomness} |")
-    total = sum(s.est_minutes for s in STAGES)
-    fast = sum(s.est_minutes for s in STAGES if not s.slow)
-    lines += ["", f"Total on the M. tuberculosis dataset: about {total / 60:.1f} h "
+    total = sum(s.est_minutes for s in DEFAULT_STAGES)
+    fast = sum(s.est_minutes for s in DEFAULT_STAGES if not s.slow)
+    lines += ["", f"The default workflow is the {len(DEFAULT_STAGES)} stages above that are not marked "
+                  f"optional. It takes about {total / 60:.1f} h on the M. tuberculosis dataset "
                   f"({fast:.0f} min with `--skip-slow`), measured on a 20-core laptop with an RTX 4060.",
+              "", f"The remaining {len(OPTIONAL_STAGES)} stages "
+                  f"({', '.join('`' + s.name + '`' for s in OPTIONAL_STAGES)}) reproduce no reported "
+                  "result and are left out of a default run. Each stays runnable on request: name it "
+                  "with `--stages`, or pass `--include-optional`. See "
+                  "[OPTIONAL_INFRASTRUCTURE.md](OPTIONAL_INFRASTRUCTURE.md).",
               "", "## What each stage does and what to expect", "",
               "File paths are relative to `<results-dir>/<dataset>_train_data/`. The expected values are from "
               "the M. tuberculosis DnaG dataset, full run of 2026-12-20, seed 42.", ""]
@@ -146,12 +153,16 @@ def build() -> str:
             s, g = BY_NAME[name], GUIDE[name]
             cmd = f"mainClass.py --flow {s.flow}{' ' + ' '.join(s.flow_args) if s.flow_args else ''}" if s.flow \
                 else "src/pipeline/preprocess.py"
-            lines += [f"#### {number[name]}. `{name}`" + (" (slow)" if s.slow else ""), "",
+            lines += [f"#### {number[name]}. `{name}`" + (" (slow)" if s.slow else "")
+                      + (" (optional)" if s.optional else ""), "",
                       g["what"], "",
                       f"- **Runs:** `{cmd}`, about {s.est_minutes:g} min",
                       f"- **Needs first:** {', '.join(f'`{r}`' for r in s.requires) or 'nothing'}"]
             if s.thesis:
                 lines.append(f"- **Feeds:** {s.thesis}")
+            if s.optional:
+                lines.append(f"- **Optional:** {s.optional_reason} "
+                             "It does not run in a default workflow.")
             lines.append("- **Open afterwards:**")
             lines += [f"  - `{f.split(' (')[0]}`" + (f" ({f.split(' (', 1)[1]}" if ' (' in f else "") for f in g["look_at"]]
             lines.append(f"- **A healthy run:** {g['expect']}")

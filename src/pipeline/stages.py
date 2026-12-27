@@ -34,6 +34,12 @@ class Stage:
     thesis: str = ""                # thesis figures / tables this stage feeds
     randomness: str = "none"        # reproducibility note
     passes: List[str] = field(default_factory=list)      # which dynamic args to add (see runner)
+    # Not part of the manuscript reproduction workflow. Optional stages are left out
+    # of a default run and only execute when named explicitly (--only / --start), or
+    # with --include-optional. They are preserved, documented and runnable; they are
+    # simply not needed to reproduce any reported result.
+    optional: bool = False
+    optional_reason: str = ""
 
 
 STAGES: List[Stage] = [
@@ -44,6 +50,8 @@ STAGES: List[Stage] = [
         needs_profile=["source.mongo"],
         outputs=["preprocessing/db_export_report.json"],
         est_minutes=2, thesis="", randomness="none",
+        optional=True,
+        optional_reason="MongoDB was built after the validation experiment and produced no reported result; reproducing the manuscript needs no database.",
     ),
     Stage(
         name="qc", kind="preprocess",
@@ -265,6 +273,8 @@ STAGES: List[Stage] = [
         outputs=["kmer_genome_distribution/kmer_distribution_k5.csv"],
         est_minutes=2, thesis="defense talk only",
         randomness="explicit default_rng(0)",
+        optional=True,
+        optional_reason="Whole-genome scanning is exploratory and is not a reported result in the thesis, either manuscript, or the supplementary information.",
     ),
     Stage(
         name="genome_recognition_frequency", flow="genome_recognition_frequency",
@@ -273,10 +283,17 @@ STAGES: List[Stage] = [
                      "genome_recognition_frequency.candidates_csv"],
         outputs=["genome_recognition_frequency/fixed_kmer_sweep.csv"],
         est_minutes=5, thesis="defense talk only",
+        optional=True,
+        optional_reason="Whole-genome scanning is exploratory and is not a reported result in the thesis, either manuscript, or the supplementary information.",
     ),
 ]
 
 BY_NAME = {s.name: s for s in STAGES}
+
+# The manuscript reproduction workflow: everything a reported result depends on.
+DEFAULT_STAGES = [s for s in STAGES if not s.optional]
+# Preserved, documented, runnable on request, and needed by no reported result.
+OPTIONAL_STAGES = [s for s in STAGES if s.optional]
 
 
 def stage_names() -> List[str]:

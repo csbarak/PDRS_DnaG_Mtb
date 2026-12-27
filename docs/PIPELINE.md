@@ -170,7 +170,7 @@ graph TD
 
 | # | Stage | What it does | Needs | Minutes | Feeds (thesis) | Randomness |
 |---|---|---|---|---|---|---|
-| 1 | `db_export` | Optional: pull one array from MongoDB and write it as a GenePix file for qc | none | 2 |  | none |
+| 1 | `db_export` (optional) | Optional: pull one array from MongoDB and write it as a GenePix file for qc | none | 2 |  | none |
 | 2 | `qc` | Array QC from the raw GenePix file: corners, controls, saturation, outlier filtering | none | 1 | Fig 1-4 (QC) | none |
 | 3 | `split` | Attach sequences, trim the 24-nt linker, MinMax-normalise, split 60/20/20 (rank modulo 5) | qc | 1 | Dataset sizes 15,102 / 5,034 / 5,033 | none |
 | 4 | `eda` | Exploratory analysis: score distribution, composition, logos, k-mer correlations, per-center statistics | none | 5 | Fig 6b, 7, 8, 9, 10, 13 | none |
@@ -197,10 +197,12 @@ graph TD
 | 25 | `center_validation` | Top centers, enrichment vs robustness, all-64 center ranking, cross-primase comparison | eda, deep_eda, robust_centers | 1 | Fig 5a, 5b, 11, 12, 24b, 33 | none |
 | 26 | `experimental_validation` | 59 genomic oligos: candidate-center density vs measured binding and activity | eda | 1 | Fig 28, 29 | none |
 | 27 | `candidate_comparison` | RL top-8 vs worst-4 templates against bench activity | eda | 1 | Fig 31, 32, Table 5 | none |
-| 28 | `kmer_genome_distribution` | k-mer occurrences and uniformity along the genome vs PBM binding | none | 2 | defense talk only | explicit default_rng(0) |
-| 29 | `genome_recognition_frequency` | Spacing of the RL-derived recognition word along the genome | none | 5 | defense talk only | none |
+| 28 | `kmer_genome_distribution` (optional) | k-mer occurrences and uniformity along the genome vs PBM binding | none | 2 | defense talk only | explicit default_rng(0) |
+| 29 | `genome_recognition_frequency` (optional) | Spacing of the RL-derived recognition word along the genome | none | 5 | defense talk only | none |
 
-Total on the M. tuberculosis dataset: about 4.7 h (50 min with `--skip-slow`), measured on a 20-core laptop with an RTX 4060.
+The default workflow is the 26 stages above that are not marked optional. It takes about 4.5 h on the M. tuberculosis dataset (41 min with `--skip-slow`), measured on a 20-core laptop with an RTX 4060.
+
+The remaining 3 stages (`db_export`, `kmer_genome_distribution`, `genome_recognition_frequency`) reproduce no reported result and are left out of a default run. Each stays runnable on request: name it with `--stages`, or pass `--include-optional`. See [OPTIONAL_INFRASTRUCTURE.md](OPTIONAL_INFRASTRUCTURE.md).
 
 ## What each stage does and what to expect
 
@@ -208,12 +210,13 @@ File paths are relative to `<results-dir>/<dataset>_train_data/`. The expected v
 
 ### 1. From the array to a dataset
 
-#### 1. `db_export`
+#### 1. `db_export` (optional)
 
 Optional, and off unless the primase profile has a `source.mongo` section. The lab keeps every scanned spot of every array in MongoDB, which is convenient for asking questions across organisms and scan gains. No stage reads that database directly, because a result that depends on the state of a live database cannot be regenerated later. This stage is the bridge: it runs one query and writes the answer as a GenePix file, which `qc` then reads like any array file copied from the scanner. The connection string comes from an environment variable the profile names, never from the profile itself.
 
 - **Runs:** `src/pipeline/preprocess.py`, about 2 min
 - **Needs first:** nothing
+- **Optional:** MongoDB was built after the validation experiment and produced no reported result; reproducing the manuscript needs no database. It does not run in a default workflow.
 - **Open afterwards:**
   - `preprocessing/db_export_report.json` (query, server, document count, SHA-256 of the file)
   - `preprocessing/from_db/` (the exported array)
@@ -703,13 +706,14 @@ The direct test of the designed sequences: 8 predicted-best and 4 predicted-wors
 
 ### 8. Genome
 
-#### 28. `kmer_genome_distribution`
+#### 28. `kmer_genome_distribution` (optional)
 
 Counts every k-mer along the genome and asks whether k-mers that bind strongly on the array are spread evenly along the chromosome.
 
 - **Runs:** `mainClass.py --flow kmer_genome_distribution`, about 2 min
 - **Needs first:** nothing
 - **Feeds:** defense talk only
+- **Optional:** Whole-genome scanning is exploratory and is not a reported result in the thesis, either manuscript, or the supplementary information. It does not run in a default workflow.
 - **Open afterwards:**
   - `kmer_genome_distribution/genome_uniformity_k8.png`
   - `kmer_genome_distribution/kmer_distribution_k5.csv`
@@ -721,13 +725,14 @@ Counts every k-mer along the genome and asks whether k-mers that bind strongly o
 
 *Uniformity of 8-mers along the genome. M. tuberculosis DnaG, full run of 2026-12-20.*
 
-#### 29. `genome_recognition_frequency`
+#### 29. `genome_recognition_frequency` (optional)
 
 Takes the recognition word suggested by the designed sequences (center plus flanks) and measures how often, and how regularly, it occurs along the genome.
 
 - **Runs:** `mainClass.py --flow genome_recognition_frequency`, about 5 min
 - **Needs first:** nothing
 - **Feeds:** defense talk only
+- **Optional:** Whole-genome scanning is exploratory and is not a reported result in the thesis, either manuscript, or the supplementary information. It does not run in a default workflow.
 - **Open afterwards:**
   - `genome_recognition_frequency/fixed_kmer_sweep.csv`
   - `genome_recognition_frequency/center_flank_kmer_spacing.png`
