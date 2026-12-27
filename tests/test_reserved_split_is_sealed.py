@@ -135,3 +135,69 @@ def test_overlap_script_refuses_sealed_paths():
 def test_reserved_split_is_present_but_left_alone():
     """Existence and size only. The contents are not read, here or anywhere in the suite."""
     assert os.path.getsize(TEST_SPLIT) > 0
+
+
+# --------------------------------------------------------------------------------------
+# Behavioral: the authorization gate must refuse by default. These call run_final_test with
+# eval_test=True on a stub whose config points at a path that does not exist, so a refusal
+# is observable and a non-refusal cannot read anything real either.
+# --------------------------------------------------------------------------------------
+
+
+class _Stub:
+    """Minimal stand-in carrying only what the gate touches before any data is read."""
+
+    def __init__(self, test_path):
+        self.config = {"test_data_path": test_path}
+        self.data = None
+        self.val_data = None
+
+    def load_data(self):
+        raise AssertionError(
+            "load_data() was reached: the authorization gate did not refuse first"
+        )
+
+
+def _run_gate(monkeypatch, env, tmp_path):
+    from src.core.workflows.model_workflows import ModelWorkflowsMixin
+
+    if env is None:
+        monkeypatch.delenv("PRIMASE_ALLOW_TEST_EVAL", raising=False)
+    else:
+        monkeypatch.setenv("PRIMASE_ALLOW_TEST_EVAL", env)
+
+    # A path that does not exist: if the gate ever lets execution past, the next step is a
+    # clean "not found" rather than a read of the real reserved split.
+    stub = _Stub(str(tmp_path / "definitely-not-the-reserved-split.csv"))
+    return ModelWorkflowsMixin.run_final_test(stub, eval_test=True)
+
+
+def test_gate_refuses_when_not_authorized(monkeypatch, tmp_path, capsys):
+    assert _run_gate(monkeypatch, None, tmp_path) is None
+    out = capsys.readouterr().out
+    assert "REFUSING to evaluate the reserved test split" in out
+    assert "--val-only" in out, "the refusal should point at the safe command"
+
+
+@pytest.mark.parametrize("value", ["", "0", "true", "yes", "TRUE", "2"])
+def test_gate_refuses_every_value_but_exactly_one(monkeypatch, tmp_path, capsys, value):
+    """Only the literal "1" authorizes; near-misses must not slip through."""
+    assert _run_gate(monkeypatch, value, tmp_path) is None
+    assert "REFUSING" in capsys.readouterr().out
+
+
+def test_val_only_never_consults_the_gate(monkeypatch, tmp_path, capsys):
+    """--val-only must work with no opt-in set, and must not load the split."""
+    from src.core.workflows.model_workflows import ModelWorkflowsMixin
+
+    monkeypatch.delenv("PRIMASE_ALLOW_TEST_EVAL", raising=False)
+    stub = _Stub(str(tmp_path / "unused.csv"))
+    with pytest.raises(AssertionError, match="load_data"):
+        # Reaching load_data proves it went down the val-only path rather than refusing:
+        # the stub raises there deliberately, since going further needs real data.
+        ModelWorkflowsMixin.run_final_test(stub, eval_test=False)
+    out = capsys.readouterr().out
+    # The banner is what prints before load_data(); the fuller "VAL-ONLY mode: the test
+    # split will NOT be loaded" line comes later, once real data is available.
+    assert "VAL SANITY ONLY - test untouched" in out
+    assert "REFUSING" not in out, "--val-only must never hit the authorization gate"

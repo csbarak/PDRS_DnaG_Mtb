@@ -2570,6 +2570,28 @@ class ModelWorkflowsMixin:
         R2 / RMSE / MAE / MAPE / SMAPE. Saves per-probe predictions + a summary.
         """
         import numpy as np
+
+        # AUTHORIZATION GATE, checked before ANY work. Scoring the reserved split is a
+        # one-time, deliberate act: doing it twice, or after seeing the result, turns it into
+        # another validation set and destroys its value as an independent estimate.
+        # Reproducing the manuscripts never requires it, since every published figure and
+        # statistic comes from the training and validation splits. The explicit opt-in keeps
+        # any ordinary run, script or pipeline invocation from reaching it by accident.
+        if eval_test and os.environ.get("PRIMASE_ALLOW_TEST_EVAL") != "1":
+            print("=" * 80)
+            print("REFUSING to evaluate the reserved test split.")
+            print("=" * 80)
+            print("This is not a reproduction step. No manuscript result depends on it,")
+            print("and it is valid only ONCE: running it again, or after seeing its")
+            print("result, makes it a second validation set.")
+            print("")
+            print("For the model numbers, use the safe default instead:")
+            print("    python mainClass.py --flow final_test --val-only")
+            print("")
+            print("If this evaluation is genuinely authorized, set the opt-in explicitly:")
+            print("    PRIMASE_ALLOW_TEST_EVAL=1 python mainClass.py --flow final_test")
+            return None
+
         start_time = time.time()
         mode = "(VAL SANITY ONLY - test untouched)" if not eval_test else "(FULL: train -> TEST, run once)"
         print("=" * 80)
@@ -2582,10 +2604,17 @@ class ModelWorkflowsMixin:
 
         test_df = None
         if eval_test:
+            # AUTHORIZATION GATE. Scoring the reserved split is a one-time, deliberate act.
+            # Doing it twice, or after seeing the result, turns it into another validation
+            # set and destroys its value as an independent estimate. Reproducing the
+            # manuscripts never requires it: every published figure and statistic comes from
+            # the training and validation splits. An explicit opt-in is required so that no
+            # ordinary run, script or pipeline invocation can reach it by accident.
             test_path = self.config.get("test_data_path")
             if not test_path or not os.path.exists(test_path):
                 print(f"ERROR: test_data_path not found in config / on disk: {test_path}")
                 return None
+            print("AUTHORIZED reserved-split evaluation (PRIMASE_ALLOW_TEST_EVAL=1).")
             test_df = pd.read_csv(test_path)
             print(f"Loaded TEST set: {len(test_df)} probes from {test_path}")
         else:

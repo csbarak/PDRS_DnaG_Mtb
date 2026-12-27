@@ -51,6 +51,29 @@ The lab-validated optimized candidates (`lab_validation_candidates.csv`) were pr
 the earlier generator `src/core/generate_sequences.py`; `--flow generate_seq`
 is the current implementation of the same design loop.
 
+### Reproducing results does NOT involve the reserved test split
+
+Every figure, table and statistic in the manuscripts comes from the training and validation
+splits. **No reproduction step needs the reserved 5,033-probe test split**, and no command in
+this document evaluates it.
+
+`run_pipeline.py` cannot reach it: its only `final_test` stage is `final_test_val`, which
+passes `--val-only`. To reproduce the model numbers, use
+
+```bash
+python mainClass.py --flow final_test --val-only      # safe: reserved split not loaded
+```
+
+> **Evaluating the reserved split is a one-time, deliberate act, not a reproduction step.**
+> `python mainClass.py --flow final_test` *without* `--val-only` loads and scores the reserved
+> probes. Running it a second time, or after seeing its result, turns the split into another
+> validation set and destroys its value as an independent estimate. Do not run it to check
+> whether a change helped. It needs Gal's explicit authorization, and the result should be
+> reported once and not iterated on.
+
+Note also that **validation R^2 is not a test score**: the validation split was used for model
+selection, so 0.7247 and 0.7304 are selection-time figures, not independent estimates.
+
 ### On the `rl_` names
 
 The sequence optimizer is **greedy local search** (steepest-ascent hill climbing), not
@@ -97,7 +120,8 @@ rho = +0.622, p = 0.031.
 |-------|---------------|----------------|
 | 1 | Model comparison (5-fold CV + validation R^2 across feature sets) | `--flow model_comparison` |
 | Optimized candidates | 8 maximizers + 4 minimizers (centers, per-centre median scores; column `RL_Median`) | `--flow generate_seq` |
-| Final held-out test | Test R^2/RMSE/MAPE with locked Optuna params (run **once**) | `--flow final_test`. **Not part of `run_pipeline.py`**, which only runs `final_test --val-only` |
+| Validation sanity check | Train + validation R^2 with the locked Optuna params; the reserved split is NOT loaded | `--flow final_test --val-only` (what `run_pipeline.py` runs) |
+| Final reserved-split test | See the warning below. **Not a reproduction step** and not part of `run_pipeline.py` | requires authorization |
 | EDA vs optimizer re-ranking | EDA rank, optimizer rank and measured activity of the 8 maximizer centers | `--flow candidate_comparison` (`eda_vs_rl_rerank.csv`) |
 
 ---
