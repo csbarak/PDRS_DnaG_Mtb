@@ -245,16 +245,20 @@ CLAIMS = [
          get=baseline("Linear Regression", "Combined", "cv_val_r2_mean")),
     dict(id="table2_linreg_holdout", thesis=0.589, digits=3, line=684, kind="exact",
          get=baseline("Linear Regression", "Combined", "holdout_val_r2")),
-    # DIAGNOSED 2026-12-27, still unresolved. The run gives 0.045 against a train R2 of
-    # 0.97 because the training and validation cluster IDs come from different k-means
-    # fits: the partition is the same, but the labels are permuted
-    # (train->val 0->0 1->4 2->2 3->7 4->6 5->5 6->3 7->1, mean score difference falling
-    # from 0.0984 to 0.0043 once matched). Five of the eight cluster-specific models are
-    # therefore applied to the wrong cluster. The per-cluster diagnostics in
-    # cluster_diagnostics/per_cluster_stats.csv, computed with consistent labels, give
-    # within-cluster val R2 of 0.37 to 0.81, and improved_cluster_training/comparison.csv
-    # records 0.7054 for the globally fitted XGBoost_Optuna. Fixing it needs the clustering
-    # re-run, which is not authorized. See tests/test_cluster_label_consistency.py.
+    # RESOLVED 2026-12-27, with a residual. This entry reads an ARCHIVED comparison table
+    # whose value (0.045) predates the fix, so the claim is still marked "corrected"; the
+    # underlying science is no longer in doubt.
+    #
+    # Cause: validation probes were assigned by a different k-means fit from the one the
+    # cluster-specific models were trained under, and those models are keyed by cluster ID.
+    # With validation assigned by the fitted training-split scaler and k-means, the models
+    # reach validation R2 0.7166, against this thesis value of 0.703 and the archived
+    # globally fitted XGBoost_Optuna at 0.7054. No hyperparameter was tuned to reach it.
+    #
+    # Two residuals are recorded rather than smoothed over: 0.7166 supports but does not
+    # exactly reproduce 0.703, and the historical 0.045 was not reproduced exactly either
+    # (the stale-label path gives 0.1279). See docs/CLUSTER_LABEL_VERIFICATION.md and
+    # docs/internal/SCIENTIFIC_CHANGELOG.md section 2.
     dict(id="table2_xgb_cluster_holdout", thesis=0.703, digits=3, line=678, kind="corrected",
          get=improved("XGB_Cluster", "all_330", "val_r2")),
     dict(id="fig16a_xgb_global_r2", thesis=0.723, digits=3, line=655, kind="seeded",

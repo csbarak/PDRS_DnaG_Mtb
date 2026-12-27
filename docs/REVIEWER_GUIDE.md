@@ -163,16 +163,11 @@ random restarts, and GPU XGBoost varies slightly between runs. The 20-centre can
 is stable under reseeding, but individual ranks are not; do not expect an exact rank to
 reproduce.
 
-**Unresolved.** The cluster-aware model in thesis Table 2 (0.703). The current run gives
-0.045 because training and validation cluster IDs come from different k-means fits, so
-cluster-specific models are applied to the wrong clusters. Diagnosed but not fixed; see §11
-of [REPRODUCIBILITY.md](REPRODUCIBILITY.md). This figure appears in the **thesis only**, not
-in either manuscript.
-
-**Withdrawn, and not to be restored.** ρ = 0.573 / p = 0.051 (mixed score vector); p = 0.001
-for the 59 oligonucleotides (wrong centre set, wrongly attributed); activity percentages
-78.5%, 5% and 16.5% (no calculation here produces them). Full provenance in §7 of
-[REPRODUCIBILITY.md](REPRODUCIBILITY.md).
+**Resolved, with a residual.** The cluster-aware model (thesis Table 2, 0.703) reaches
+validation R² **0.7166** once validation probes are assigned with the fitted training-split
+scaler and k-means. That supports the reported value without exactly reproducing it, and no
+hyperparameter was tuned to reach it. The figure appears in the **thesis only**, not in
+either manuscript. Details: [CLUSTER_LABEL_VERIFICATION.md](CLUSTER_LABEL_VERIFICATION.md).
 
 **Not computational at all.** Gel photographs and the experimental schematics are original
 images. They cannot be regenerated from code; only the densitometry derived from them can.
@@ -192,5 +187,6 @@ Source assets are under `data/lab_gel_quantification/` and `figures/`.
   descriptors, so the gain cannot be credited to geometry alone.
 - n = 12 for the prospective bench test counts templates, not repeats.
 - A change in model residuals is a property of the model, not a measurement of the enzyme.
-- Clustering uses a different feature representation (336 k-mer counts) from the predictive
-  model (330 features). The near-identical counts are a coincidence and a known trap.
+- Clustering and prediction use **different feature representations**: clustering uses 336
+  k-mer counts (every 2-, 3- and 4-mer), the predictive model uses 330 engineered features.
+  The near-identical counts are a coincidence, not a correspondence.

@@ -6,16 +6,23 @@ cluster-specific models, which are keyed by ID: train the model for cluster 4 on
 training rows labelled 4, then apply it to the validation rows labelled 4, and if the two
 labellings came from different fits the model meets a cluster it never saw.
 
-This is not hypothetical. For M. tuberculosis the archived validation assignment in
-`pca_analysis/` and the training assignment in `cluster_analysis/` describe essentially the
-SAME partition -- matching clusters by mean score drops the mean difference from 0.0984 to
-0.0043 -- under the non-identity permutation
+This is not hypothetical, and the mechanism was confirmed by the authorized verification of
+2026-12-27: with correctly assigned validation labels the cluster-specific models reach
+validation R2 0.7166, and with the stale ones 0.1279. The labels are the cause.
 
-    train -> val :  0->0  1->4  2->2  3->7  4->6  5->5  6->3  7->1
+CORRECTION, 2026-12-27. These tests match clusters by MEAN BINDING SCORE, which is weaker
+evidence than it looks: it reasons from the quantity the models predict, and it cannot tell
+a renamed partition from a similar but different one. On the evidence here this file once
+claimed the two labelings were the SAME partition under a pure permutation. That claim is
+WITHDRAWN. Checking in the feature space instead -- centroid distances and membership
+overlap, neither using a binding score -- shows ARI 0.748 with splits and a merge, so the
+stale labeling comes from a DIFFERENT FIT that found broadly similar structure, not from a
+renaming. See tests/test_cluster_label_verification.py, which supersedes this file's
+diagnosis, and the report under
+results/primase_MT_500_train_data/cluster_label_verification_2026-12-27/.
 
-Only clusters 0, 2 and 5 are fixed points. Five of eight cluster-specific models would
-therefore be applied to the wrong cluster, which is the mechanism behind XGB_Cluster's
-validation R-squared of 0.045 against a train R-squared of 0.97.
+What survives unchanged: ID-keyed models break when two labelings disagree, whatever the
+reason for the disagreement, so the guards below remain valid as guards.
 
 These tests compare label SEMANTICS, not label values, and read only saved assignment
 tables. They retrain nothing and never touch the reserved split.
@@ -109,10 +116,15 @@ def test_cluster_specific_models_need_id_consistent_labels():
     consistent = mapping == {i: i for i in range(8)}
     if not consistent:
         pytest.xfail(
-            "train and validation cluster ids disagree (best mapping %s, residual %.4f). "
-            "Cluster-specific models keyed by id are applied to the wrong clusters; this is "
-            "the known cause of XGB_Cluster val R2 = 0.045. Unresolved pending authorization "
-            "to re-run the clustering." % (mapping, residual)
+            "train and validation cluster ids disagree by this score-based match (best "
+            "mapping %s, residual %.4f). NOTE: score-based matching is weak evidence and is "
+            "superseded by tests/test_cluster_assignment_cache.py and "
+            "tests/test_cluster_label_verification.py, which check membership and centroids "
+            "in the feature space. The active MT assignment was corrected on 2026-12-27 and "
+            "now agrees exactly with the fitted training-split objects; cluster-specific "
+            "models reach validation R2 0.7166 with it. This xfail is retained because "
+            "ID-keyed models remain fragile whenever two labelings disagree."
+            % (mapping, residual)
         )
 
 

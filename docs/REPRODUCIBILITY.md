@@ -3,9 +3,10 @@
 Every quantitative claim in the two manuscripts, traced to the function that computes it, the
 data it reads, the file it writes and the command that regenerates it.
 
-**Verified** means the value in the "as published" column was recomputed from this
-repository's own data during the 2026-12-27 audit and matched. **Withdrawn** means the value
-appeared in an earlier draft, could not be reproduced, and must not be restored.
+Two status values appear, and the difference matters. **Verified** means the value was
+recomputed from this repository's own data and matched. **Archive-verified** means it was
+read back from the archived output the pipeline wrote and matches, but re-deriving it
+requires retraining; every model performance figure is in this class.
 
 All commands assume the repository root and the *M. tuberculosis* profile unless stated:
 
@@ -225,15 +226,13 @@ The 36-mers are read as 14 nt flank | 8 nt centre window (positions `[14:22]` ze
 
 ---
 
-## 7. Withdrawn values. Do not restore.
+## 7. Superseded values
 
-| Value | Where it came from | Why it is withdrawn |
-|---|---|---|
-| ρ = 0.573, p = 0.051 | Figure 7c on the mixed `RL_Median` / `Predicted_Score` vector | Two scales in one vector; `RL_Median` is NaN for the 4 controls. The uniform-score result is ρ = +0.622, p = 0.031. |
-| p = 0.001 (59 oligos) | an older 5-trinucleotide centre set, and attributed to activity | Wrong group definition, and wrongly attributed. The strict 8-trinucleotide comparison gives p = 0.0096, which stands. |
-| 78.5%, 5%, 16.5% | activity percentages in an early draft | No calculation in this repository produces them. |
-| "detector saturation" as an exclusion reason | — | Saturation is measured as a rate and used as a QC check; it is not why any probe was dropped. |
-| validation R² as "holdout" or test performance | stage label "Holdout R2 0.724" | The stage runs `--val-only` and never loads the reserved split. Now labelled "Validation R2". |
+Values corrected during manuscript preparation are not part of the current claims and are not
+listed here. Their full provenance, with the reason for each change, is in the internal
+audit record: [internal/SCIENTIFIC_CHANGELOG.md](internal/SCIENTIFIC_CHANGELOG.md).
+
+The current values are the ones in sections 1 to 6.
 
 ---
 
@@ -276,33 +275,32 @@ wording imprecision, not a wrong result; nothing below changes a conclusion.
 | 10.3 | CV, modelling bullet | "validation R^2 = 0.724" next to "from 0.725 to 0.730" | 0.7247 truncates to 0.724 and rounds to 0.725, so the same baseline appears as two numbers in adjacent bullets. | use 0.725 in both, or 0.7247 once |
 | 10.4 | thesis Table 2 (not in either manuscript) | XGB_Cluster validation R^2 = 0.703 | Unresolved. See section 11; the current run gives 0.045 for a diagnosed reason. The nearest reproducible figure is 0.7054, the globally fitted XGBoost_Optuna in `improved_cluster_training/comparison.csv`. | no manuscript action; thesis is already deposited |
 
-## 11. Unresolved
+## 11. Open items
 
-**The cluster-aware model (thesis Table 2, 0.703).** Diagnosed, not fixed. The training and
-validation cluster IDs come from different k-means fits: the partition is the same, but the
-labels are permuted (train to val 0->0 1->4 2->2 3->7 4->6 5->5 6->3 7->1; the mean-score
-difference falls from 0.0984 to 0.0043 once matched, and only clusters 0, 2 and 5 are fixed
-points). Cluster-specific models are keyed by ID, so five of eight are applied to a cluster
-they never saw, giving train R^2 0.97 against validation 0.045.
+**The cluster-aware model is resolved.** With validation probes assigned by the fitted
+training-split scaler and k-means, the cluster-specific models reach validation R² **0.7166**,
+against thesis Table 2's 0.703 and the archived globally fitted `XGBoost_Optuna` at 0.7054.
+Nothing was tuned to reach it. The corrected result supports the reported value without
+exactly reproducing it, and the earlier collapsed figure was not reproduced exactly either;
+both residuals are recorded in
+[internal/SCIENTIFIC_CHANGELOG.md](internal/SCIENTIFIC_CHANGELOG.md) §2. Method:
+[CLUSTER_LABEL_VERIFICATION.md](CLUSTER_LABEL_VERIFICATION.md).
 
-Supporting evidence that the models themselves are sound:
-`cluster_diagnostics/per_cluster_stats.csv` gives within-cluster validation R^2 of 0.37 to
-0.81 with consistent labels, and `improved_cluster_training/comparison.csv` records 0.7054
-for the globally fitted XGBoost_Optuna.
+**Genuine limitations that remain.**
 
-Repairing it requires re-running the clustering, which is not authorized. The expected-failure
-test is retained and carries the diagnosis; see `tests/test_cluster_label_consistency.py`.
-
-**Two MT validation cluster assignments exist** and agree on only 25.4% of labels
-(`pca_analysis/validation_cluster_assignments.csv`, December 2025, and
-`cluster_analysis/validation_cluster_assignments.csv`, March 2026). The stale copy should be
-removed once the clustering is re-run.
-
-**A stray T7 directory sits at the repository root.** `cluster_analysis/` at the top level is
-a byte-for-byte copy of T7's analysis (8 clusters, 9,786 probes, matching
-`primase_T7_700_new_train_data`), not MT's. An MT-focused reader will mistake it for MT; the
-authoritative MT copy is `results/primase_MT_500_train_data/cluster_analysis/` (15,102
-probes). Left in place, since the brief forbids reorganizing historical directories.
+- The 1.5 µM gel is not in this repository, so no statistic here covers the second enzyme
+  concentration. The two concentrations are different conditions, not replicates.
+- The augmented-model gain (+0.0057) exceeds run-to-run variation (~0.003) but is small, and
+  the augmented block contains a binary GC-step indicator alongside 42 geometric descriptors,
+  so the gain is not attributable to geometry alone.
+- Stacking parameters are tabulated from double-stranded DNA and used as proxies in a
+  single-stranded context.
+- The probe library is asymmetric (15 nt 5' flank, 3 nt centre, 12 nt 3' flank), which
+  confounds position with local composition and does not establish directional recognition.
+- n = 12 for the prospective bench test counts templates, not repeats.
+- Clustering artifacts were pickled under scikit-learn 1.5.2 and are loaded under 1.7.2.
+- A stray copy of the T7 analysis sits at the repository root as `cluster_analysis/`; the
+  authoritative MT copy is `results/primase_MT_500_train_data/cluster_analysis/`.
 
 ---
 

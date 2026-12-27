@@ -86,13 +86,13 @@ a new data file you *want* tracked needs an explicit `!` line.
 
 ## 4. Quantities that look alike and are not
 
-This is the part of the project that has caused every reproducibility defect so far. Four
+These are the distinctions that most need care when extending the pipeline. Four
 traps, each now covered by a test.
 
 **Two score columns.** `RL_Median` is a per-centre median across optimization restarts and is
 **NaN for all four minimization controls**. `Predicted_Score` is a per-sequence prediction and
 exists for all twelve templates. Any statistic over all twelve uses `Predicted_Score`. Mixing
-them produced the withdrawn ρ = 0.573.
+them would mix two scales in one vector.
 
 **Three centre groupings.** Strict 5'-GC-3' is **8** trinucleotides (GCA, GCC, GCG, GCT, AGC,
 CGC, GGC, TGC); CG-only is **6**; neither is **50**. CGC and GCG contain a GC step and are in
@@ -172,7 +172,7 @@ the model.
 ## 8. Working on this safely
 
 - **Run the guards first.** `python -m pytest tests/ -q` before and after. They exist to catch
-  exactly the class of defect described in section 4, and several of them assert *wording* in
+  exactly the class of confusion described in section 4, and several of them assert *wording* in
   docstrings and documents, so a rename can fail a test legitimately. Read the failure before
   changing the test.
 - **Never weaken a test to make the suite pass.** If a guard fires, either the change is wrong

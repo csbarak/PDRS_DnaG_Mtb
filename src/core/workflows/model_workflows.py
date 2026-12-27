@@ -3249,64 +3249,55 @@ class ModelWorkflowsMixin:
         cluster_output = self._path("cluster_analysis")
         val_cluster_file = os.path.join(cluster_output, "validation_cluster_assignments.csv")
 
-        # The cached file is only valid if it was derived from the CURRENT train
-        # clustering: it must be at least as new as cluster_assignments.csv and every
-        # saved artifact used to assign validation probes (encoding method, K-means
-        # model, scaler, PCA, k-mer structure). pca_clustering never refreshes this
-        # file, so an older cache belongs to a different clustering.
-        cache_ok = False
-        if os.path.exists(val_cluster_file):
-            cache_reason = None
-            cache_deps = [os.path.join(cluster_output, "cluster_assignments.csv"),
-                          os.path.join(cluster_output, 'encoding_method.pkl'),
-                          os.path.join(self._path("pca_analysis"), 'kmer_results.pkl')]
-            try:
-                with open(cache_deps[1], 'rb') as f:
-                    _cached_method = pickle.load(f)
-                cache_deps.append(os.path.join(cluster_output, f'kmeans_{_cached_method}_model.pkl'))
-                for _opt in (f'clustering_scaler_{_cached_method}.pkl',
-                             f'clustering_pca_{_cached_method}.pkl'):
-                    if os.path.exists(os.path.join(cluster_output, _opt)):
-                        cache_deps.append(os.path.join(cluster_output, _opt))
-            except Exception as e:
-                cache_reason = f"cannot read encoding_method.pkl ({e})"
-            if cache_reason is None:
-                cache_mtime = os.path.getmtime(val_cluster_file)
-                for dep in cache_deps:
-                    if not os.path.exists(dep):
-                        cache_reason = f"{os.path.basename(dep)} is missing"
-                        break
-                    if os.path.getmtime(dep) > cache_mtime:
-                        cache_reason = f"it is older than {os.path.basename(dep)}"
-                        break
-            if cache_reason is None and getattr(self, 'val_data', None) is not None:
-                with open(val_cluster_file, 'r') as f:
-                    n_cached = sum(1 for _ in f) - 1
-                if n_cached != len(self.val_data):
-                    cache_reason = (f"it has {n_cached} rows but the validation set has "
-                                    f"{len(self.val_data)}")
-            if cache_reason is None:
-                cache_ok = True
-                print("VALIDATION CLUSTER CACHE: REUSED "
-                      "(validation_cluster_assignments.csv is newer than the train clustering)")
-            else:
-                print(f"VALIDATION CLUSTER CACHE: RECOMPUTED (stale cache ignored: {cache_reason})")
-        else:
-            print("VALIDATION CLUSTER CACHE: RECOMPUTED (no cached validation_cluster_assignments.csv)")
+        # A cached assignment is reusable only when the SAME fitted objects assigned the
+        # SAME sequences. Modification time cannot establish either: a file can be newer
+        # than the model and still come from a different fit. So the cache is validated by
+        # content and provenance (k-means centres, the scaler's learned parameters, the
+        # feature ordering and the sequence set), and its labels are joined to the
+        # validation sequences BY SEQUENCE IDENTIFIER, never by row order.
+        from src.core.cluster_assignment_cache import (
+            validate_cached_assignment, write_assignment)
+        from src.analysis.cluster_label_verification import kmer_feature_names
 
-        if cache_ok:
-            print(f"✓ Loading existing validation cluster assignments:")
+        cached_labels = None
+        if os.path.exists(val_cluster_file):
+            try:
+                with open(os.path.join(cluster_output, 'encoding_method.pkl'), 'rb') as f:
+                    _m = pickle.load(f)
+                _km_path = os.path.join(cluster_output, f'kmeans_{_m}_model.pkl')
+                _sc_path = os.path.join(cluster_output, f'clustering_scaler_{_m}.pkl')
+                with open(_km_path, 'rb') as f:
+                    _km = pickle.load(f)
+                _sc = None
+                if os.path.exists(_sc_path):
+                    with open(_sc_path, 'rb') as f:
+                        _sc = pickle.load(f)
+            except Exception as exc:
+                cached_labels, cache_reason = None, f"cannot load the fitted clustering ({exc})"
+            else:
+                if getattr(self, 'val_data', None) is None:
+                    cache_reason = "validation data is not loaded, so the cache cannot be checked"
+                else:
+                    cached_labels, cache_reason = validate_cached_assignment(
+                        val_cluster_file,
+                        self.val_data['Sequence'].values,
+                        _sc, _km, kmer_feature_names(),
+                    )
+        else:
+            cache_reason = "no cached validation_cluster_assignments.csv"
+
+        if cached_labels is not None:
+            print("VALIDATION CLUSTER CACHE: REUSED "
+                  "(provenance and sequence identifiers both match the current clustering)")
             print(f"  {val_cluster_file}")
-            val_cluster_df = pd.read_csv(val_cluster_file)
-            
-            # Show distribution
-            print(f"\n📊 Validation cluster distribution:")
-            for cluster_id in sorted(val_cluster_df['Cluster'].unique()):
-                n = (val_cluster_df['Cluster'] == cluster_id).sum()
-                pct = 100 * n / len(val_cluster_df)
-                print(f"  Cluster {cluster_id}: {n:4d} sequences ({pct:5.1f}%)")
-            
-            return val_cluster_df['Cluster'].values
+            print("\n\U0001F4CA Validation cluster distribution:")
+            for cluster_id in sorted(np.unique(cached_labels)):
+                n = int((cached_labels == cluster_id).sum())
+                print(f"  Cluster {cluster_id}: {n:4d} sequences "
+                      f"({100 * n / len(cached_labels):5.1f}%)")
+            return cached_labels
+
+        print(f"VALIDATION CLUSTER CACHE: RECOMPUTED (rejected: {cache_reason})")
         
         # ===== STEP 1: Load encoding method =====
         print("\n" + "=" * 80)
@@ -3423,13 +3414,24 @@ class ModelWorkflowsMixin:
         print("STEP 8: Saving results...")
         print("=" * 80)
         
-        val_cluster_df = pd.DataFrame({
-            'Sequence': val_sequences,
-            'Score': val_scores,
-            'Cluster': cluster_labels_val
-        })
-        val_cluster_df.to_csv(val_cluster_file, index=False)
+        try:
+            with open(os.path.join(cluster_output, f'clustering_scaler_{encoding_method}.pkl'), 'rb') as f:
+                _save_scaler = pickle.load(f)
+        except Exception:
+            _save_scaler = scaler
+        write_assignment(
+            val_cluster_file,
+            sequences=val_sequences,
+            labels=cluster_labels_val,
+            scaler=_save_scaler,
+            kmeans=kmeans_model,
+            feature_names=kmer_feature_names(),
+            scores=val_scores,
+            extra={"encoding_method": str(encoding_method),
+                   "source": "assign_validation_to_clusters"},
+        )
         print(f"✓ Saved: {val_cluster_file}")
+        print(f"✓ Saved provenance: {val_cluster_file}.provenance.json")
         
         # Summary
         print("\n" + "=" * 80)

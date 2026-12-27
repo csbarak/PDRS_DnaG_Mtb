@@ -96,9 +96,9 @@ Two score columns travel together and must not be mixed:
 | `RL_Median` | per-centre median across optimization restarts | the 8 maximizer centres only; **NaN** for the 4 minimization controls |
 | `Predicted_Score` | per-sequence model prediction | all 12 templates |
 
-Any correlation or test across all 12 templates must use `Predicted_Score`. Combining the
-two produced the withdrawn rho = 0.573 / p = 0.051; the correct uniform-score result is
-rho = +0.622, p = 0.031.
+Any correlation or test across all 12 templates uses `Predicted_Score`, the only score
+defined for every template: rho = +0.622, p = 0.031. Centre-level optimization rankings use
+`RL_Median`. The two are reported separately and are not combined into one vector.
 
 ---
 

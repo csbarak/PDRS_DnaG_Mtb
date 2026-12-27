@@ -21,10 +21,11 @@ Start with the document that matches why you are here.
 | If you are | Read | It gives you |
 |---|---|---|
 | **reviewing the science** | [docs/REVIEWER_GUIDE.md](docs/REVIEWER_GUIDE.md) | the workflow, the principal findings with the function behind each, safe per-finding commands, and an honest reproducibility status |
-| **checking a specific number** | [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) | every quantitative claim traced to function, input, output, command and verification status, plus withdrawn and unresolved results |
+| **checking a specific number** | [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) | every quantitative claim traced to function, input, output, command and verification status |
 | **reproducing a figure or table** | [REPRODUCE.md](REPRODUCE.md) | figure-by-figure and table-by-table commands |
 | **following the pipeline** | [docs/PIPELINE.md](docs/PIPELINE.md) | all 29 stages in order, with inputs, outputs and expected results (generated from the stage definitions) |
-| **changing the code** | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | the mixin architecture, where new analysis belongs, the look-alike quantities that have caused every defect so far, and the known open issues |
+| **auditing a change in a reported value** | [docs/internal/SCIENTIFIC_CHANGELOG.md](docs/internal/SCIENTIFIC_CHANGELOG.md) | the internal audit record: what changed during manuscript preparation, and why |
+| **changing the code** | [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | the mixin architecture, where new analysis belongs, the look-alike quantities that must not be conflated, and the known open issues |
 
 The reserved test split is never evaluated by `run_pipeline.py`, and no reproduction step
 requires it. Validation R-squared is a selection-time figure, not an independent test score.

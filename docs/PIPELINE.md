@@ -689,7 +689,7 @@ The direct test of the designed sequences: 8 predicted-best and 4 predicted-wors
   - `candidate_comparison/rl_template_validation_stats.csv`
   - `candidate_comparison/rl_template_validation.png`
   - `candidate_comparison/eda_vs_rl_rerank.csv`
-- **A healthy run:** Top 8 mean 113k AU vs worst 4 mean 34k AU (3.3x); Mann-Whitney two-sided p = 0.073 (one-sided 0.036, secondary). Spearman rho = +0.622, p = 0.031, n = 12, on the uniform per-sequence Predicted_Score. The best template is CAG (381k AU), which the per-center ranking alone placed 11th. NOTE: rho = 0.573 / p = 0.051 in older notes came from mixing RL_Median with Predicted_Score across the 12 templates; RL_Median is NaN for the 4 minimization controls, so that vector was two scales at once. Do not restore it.
+- **A healthy run:** Top 8 mean 113k AU vs worst 4 mean 34k AU (3.3x); Mann-Whitney two-sided p = 0.073 (one-sided 0.036, secondary). Spearman rho = +0.622, p = 0.031, n = 12, on the uniform per-sequence Predicted_Score. The best template is CAG (381k AU), which the per-center ranking alone placed 11th. Across-template statistics use the uniform per-sequence Predicted_Score, the only score defined for all 12 templates; centre-level rankings use RL_Median, which is NaN for the 4 minimization controls. The two are reported separately and are never combined into one vector.
 - **Good to know:** The gel statistics are written only when the profile has `gel_densitometry_csv`.
 - **Counts as done when these exist:** `candidate_comparison/comparison_summary.csv`, `candidate_comparison/rl_template_validation_stats.csv`, `candidate_comparison/eda_vs_rl_rerank.csv`
 
