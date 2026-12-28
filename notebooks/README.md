@@ -55,22 +55,46 @@ result carries a badge:
 Where an artifact is missing, the notebook **says so and shows nothing**. No value is
 substituted, approximated or quietly skipped.
 
-### What is recomputed, and what it agrees with
+### Which original functions each notebook uses
 
-Four notebooks recompute published statistics from committed data and check them against
-the archived pipeline output. All agree exactly:
+Every notebook imports from `src/`. The table separates functions that are **executed**
+when the notebook runs from those **shown** with their real signature and call site but
+not executed, because they fit a model, run an optimisation, or write to the results tree.
 
-| Quantity | Recomputed | Archived / published |
+| # | Executed from `src/` | Shown, not executed |
 |---|---|---|
-| GC step vs neither: n, delta, d, p | 1,776; +11.33%; d 0.262; p 5.164e-24 | identical |
-| CG-only vs neither | 1,451; +0.28%; d 0.0066; p 0.757 | identical |
-| Flanking G+T quintile marginals | 0.565 / 0.429 / 0.400 / 0.566 / 0.786 | identical |
-| Marginal range ratio | 0.386 / 0.080 = 4.84 | 4.84 (published as ~4.9) |
-| 12 templates, Predicted_Score vs long product | rho +0.622, p 0.031 | identical |
-| Bootstrap CI, permutation p | [-0.004, +0.936], p 0.034 | identical |
-| 59 oligonucleotides, GC step | 28/31; medians 22,392/15,736; p 0.0096; r +0.394 | identical |
+| 01 | `src.pipeline.stages` registry | `FlowPreprocessor._split_by_modulo_and_save` |
+| 02 | `src.pipeline.stages` registry | — |
+| 03 | `ValidationWorkflowsMixin.GC_STEP_STRICT_8`, `StatisticalTester.test_motif_presence_enrichment` | — |
+| 04 | `StatisticalTester.test_dinucleotide_content_enrichment` | — |
+| 05 | `ExploratoryDataAnalysis.extract_kmer_count_features`, `.count_kmers_overlapping` | `PCAAnalyzer.prepare_features` |
+| 06 | — | `ModelWorkflowsMixin.run_shape_augmented_model` |
+| 07 | `generation_stability.has_gc_step`, `.pool_agreement` | `SequenceWorkflowsMixin.run_sequence_generation` |
+| 08 | `correlation_robustness`, `ValidationWorkflowsMixin._retrospective_gc_step_comparison` | — |
 
----
+Notebook 07 also prints the hill-climbing loop by reading it out of the live source file
+with `inspect`, so the code shown cannot drift from the code that runs.
+
+### What the executed calls reproduce
+
+| Quantity | Notebook | Recomputed | Published |
+|---|---|---|---|
+| GC step vs neither, two-sided p | 03 | 5.164e-24 | 5.16e-24 |
+| GC step vs neither, mean difference | 03 | +11.33% | +11.3% |
+| GC step vs neither, Cohen's d | 03 | +0.2620 | +0.26 |
+| Flanking G+T quintile range | 04 | 0.386 | 0.386 |
+| Marginal range ratio | 04 | 4.84 | 4.84 |
+| k-mer feature count | 05 | 336 | 336 |
+| 12 templates, Spearman rho | 08 | +0.6224 | +0.622 |
+| 12 templates, parametric p | 08 | 0.0307 | 0.031 |
+| Bootstrap 95% CI | 08 | [-0.004, +0.936] | [-0.004, +0.936] |
+| Permutation p, two-sided | 08 | 0.0339 | 0.034 |
+| 59 oligos, Mann-Whitney p | 08 | 0.0096 | 0.0096 |
+| 59 oligos, rank-biserial r | 08 | +0.394 | +0.394 |
+
+Values labelled **ARCHIVE-VERIFIED** are read from the historical run and results trees
+rather than recomputed. No model is retrained, no clustering is refitted and no
+optimisation is rerun by any notebook in this collection.
 
 ## Running them yourself
 

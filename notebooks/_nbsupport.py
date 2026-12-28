@@ -12,6 +12,8 @@ from an archived one:
 ``RECOMPUTED``       run now, by a canonical function from ``src/``, on committed inputs
 ``ARCHIVE_VERIFIED`` loaded from a verified historical artifact, with its source named
 ``EXISTING_FIGURE``  an existing verified figure, displayed as saved
+``USAGE_EXAMPLE``    an original function shown with its real signature and call, not
+                     executed here because it needs the full pipeline or a long run
 
 Results trees are large and are not committed, so a notebook finds them through the
 ``PRIMASE_RESULTS`` and ``PRIMASE_RUNS`` environment variables. When an artifact is
@@ -85,6 +87,7 @@ def provenance(kind: str, what: str, source=None, run=None, note=None) -> None:
         "RECOMPUTED": "**RECOMPUTED** (run now, canonical function)",
         "ARCHIVE_VERIFIED": "**ARCHIVE-VERIFIED** (loaded from a verified artifact)",
         "EXISTING_FIGURE": "**EXISTING FIGURE** (displayed as saved)",
+        "USAGE_EXAMPLE": "**USAGE EXAMPLE** (original function shown, not executed here)",
     }
     if kind not in badges:
         raise ValueError(f"unknown provenance kind: {kind}")
@@ -178,6 +181,43 @@ def source_link(relpath: str, line: int | None = None, label: str = "") -> str:
     anchor = f"#L{line}" if line else ""
     text = label or (f"`{relpath}`" + (f":{line}" if line else ""))
     return f"[{text}](../{relpath}{anchor})"
+
+
+def show_source(obj, note: str = "") -> None:
+    """
+    Print an original function's real signature and where it is defined.
+
+    The signature is read from the live object with ``inspect``, so it cannot drift from
+    the code: if the function changes, this output changes with it.
+    """
+    import inspect
+
+    try:
+        sig = inspect.signature(obj)
+    except (TypeError, ValueError):
+        sig = "(...)"
+    qual = getattr(obj, "__qualname__", getattr(obj, "__name__", str(obj)))
+    try:
+        file = Path(inspect.getsourcefile(obj)).resolve()
+        line = inspect.getsourcelines(obj)[1]
+        where = f"{_shorten(file)}:{line}"
+    except (TypeError, OSError):
+        where = "(source location unavailable)"
+    print(f"{qual}{sig}")
+    print(f"    defined at {where}")
+    if note:
+        print(f"    {note}")
+
+
+def show_doc(obj, lines: int = 14) -> None:
+    """Show the opening of an original function's own docstring, as written in ``src/``."""
+    import inspect
+    import textwrap
+
+    doc = inspect.getdoc(obj) or "(no docstring)"
+    kept = doc.splitlines()[:lines]
+    display(Markdown("```text\n" + "\n".join(kept) +
+                     ("\n..." if len(doc.splitlines()) > lines else "") + "\n```"))
 
 
 def section(title: str, body: str = "") -> None:
