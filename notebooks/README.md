@@ -69,7 +69,7 @@ not executed, because they fit a model, run an optimisation, or write to the res
 | 04 | `StatisticalTester.test_dinucleotide_content_enrichment` | — |
 | 05 | `ExploratoryDataAnalysis.extract_kmer_count_features`, `.count_kmers_overlapping` | `PCAAnalyzer.prepare_features` |
 | 06 | — | `ModelWorkflowsMixin.run_shape_augmented_model` |
-| 07 | `generation_stability.has_gc_step`, `.pool_agreement` | `SequenceWorkflowsMixin.run_sequence_generation` |
+| 07 | `generation_stability.has_gc_step` | `SequenceWorkflowsMixin.run_sequence_generation`, `generation_stability.pool_agreement` |
 | 08 | `correlation_robustness`, `ValidationWorkflowsMixin._retrospective_gc_step_comparison` | — |
 
 Notebook 07 also prints the hill-climbing loop by reading it out of the live source file
